@@ -392,7 +392,7 @@ paid/flagged. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## Author
 
-Created by **Matthew M. Emma / ibuilder** — built with [Claude Code](https://claude.com/claude-code) as AI assistant.
+Created by **Matthew M. Emma / iBuilder** — built with [Claude Code](https://claude.com/claude-code) as AI assistant.
 # Massing — in-browser BIM authoring · construction docs · GC portal · proforma
 
 ![Massing — one IFC model from acquisition to turnover](docs/img/og-image.png)
@@ -787,4 +787,4 @@ paid/flagged. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## Author
 
-Created by **Matthew M. Emma / ibuilder** — built with [Claude Code](https://claude.com/claude-code) as AI assistant.
+Created by **Matthew M. Emma / iBuilder** — built with [Claude Code](https://claude.com/claude-code) as AI assistant.
