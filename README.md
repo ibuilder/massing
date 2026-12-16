@@ -392,4 +392,4 @@ paid/flagged. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## Author
 
-Created by **Matthew M. Emma** — built with [Claude Code](https://claude.com/claude-code) as AI assistant.
+Created by **Matthew M. Emma / iBuilder** — built with [Claude Code](https://claude.com/claude-code) as AI assistant.
