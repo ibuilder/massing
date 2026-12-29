@@ -94,6 +94,25 @@ def _limit(cid, name, value, limit, unit, section, source, note="", at_least=Fal
     return _check(cid, name, "ok" if good else otherwise, round(value, 2), limit, unit, section, source, note)
 
 
+def _window_run(u: dict, fw: float, fd: float) -> float:
+    """Metres of the drawn ribbon windows this unit actually has. Each facade carries one ribbon, centred,
+    over 90% of its length, so a corner unit loses some of the long side and gains part of the short one."""
+    def overlap(centre: float, size: float, facade: float) -> float:
+        return max(0.0, min(centre + size / 2, 0.45 * facade) - max(centre - size / 2, -0.45 * facade))
+    run = overlap(u["cx"], u["w"], fw)
+    if fw / 2 - (abs(u["cx"]) + u["w"] / 2) < 0.15:      # its side wall is the building's end wall
+        run += overlap(u["cy"], u["d"], fd)
+    return run
+
+
+def _worse(new: dict, old: dict) -> bool:
+    """Whether `new` is the more adverse reading of the same rule."""
+    if new["status"] != old["status"]:
+        return new["status"] == "fail"
+    lower_is_worse = new["id"] in ("corridor_width", "exit_separation")
+    return new["value"] < old["value"] if lower_is_worse else new["value"] > old["value"]
+
+
 def _egress(plan: dict, fw: float, fd: float, floors: int, height_ft: float) -> list[dict]:
     """The chapter 10 checks, measured on one planned floor."""
     core, stair2 = plan["core"], plan["stair2"]
@@ -140,9 +159,15 @@ def screen(metrics: dict, plans: list[dict] | None, *, wwr: float, front_setback
     checks = [_limit("ceiling", "Floor to underside of slab", (f2f - slab_m) / FT, 8, "ft", "BC 1208.2", BC12,
                      "Ceiling finishes and ducts come out of this.", at_least=True)]
     if plans:
-        full = max(plans, key=lambda p: len(p["units"]))
-        if full["core"] and full["stair2"]:
-            checks += _egress(full, fw, fd, floors, height_ft)
+        if all(p["core"] and p["stair2"] for p in plans):
+            # every floor, keeping the worst: the floor with fewest units can have the longest walk
+            worst: dict[str, dict] = {}
+            for p in plans:
+                for c in _egress(p, fw, fd, floors, height_ft):
+                    old = worst.get(c["id"])
+                    if old is None or (c["status"], c["value"]) != (old["status"], old["value"]) and _worse(c, old):
+                        worst[c["id"]] = c
+            checks += worst.values()
         else:
             checks.append(_check("exits", "Two stairs per floor", "fail", 0, 2, "stairs", "BC 1006.3.1", BC10,
                                  "Turn on the service core to add stairs."))
@@ -160,7 +185,8 @@ def screen(metrics: dict, plans: list[dict] | None, *, wwr: float, front_setback
                 from aec_data.floor_layout import window_band  # type: ignore
                 sill, h = window_band(f2f, wwr)
                 counted = max(0.0, sill + h - max(sill, 0.762))      # only glass above 30 in counts
-                glass = min(0.9 * counted / u["d"] for u in units) * 100
+                lit = [_window_run(u, fw, fd) * counted / (u["w"] * u["d"]) for u in units]
+                glass = min(lit) * 100
                 checks += [
                     _limit("daylight", "Glass as a share of unit floor area", glass, 10, "%", "BC 1205.2.1", BC12,
                            "Measured on the whole unit; the rule is per room.", at_least=True),
@@ -168,11 +194,19 @@ def screen(metrics: dict, plans: list[dict] | None, *, wwr: float, front_setback
                            at_least=True)]
     if envelope:
         share = wwr * 0.9 * 100
-        status = "ok" if share <= 30 else "verify" if share <= 40 else "fail"
+        low_rise = floors <= 3               # R-2 of three storeys or fewer follows the residential provisions
+        status = "verify" if low_rise else "ok" if share <= 30 else "verify" if share <= 40 else "fail"
         checks.append(_check("window_share", "Windows as a share of outside wall", status, round(share, 1), 30, "%",
                              "2025 NYCECC C402.5.1", ECC,
-                             "Up to 40% needs daylight-responsive controls; more needs whole-building modelling."
+                             "At three stories or fewer the residential provisions apply instead; they were not checked."
+                             if low_rise else "Up to 40% needs daylight-responsive controls; more needs whole-building modelling."
                              if share > 30 else "Prescriptive limit under the commercial provisions."))
+    unchecked = list(NOT_COVERED)
+    if not plans or not any(p["units"] for p in plans):
+        unchecked.insert(0, "Egress, unit sizes, room depth and daylight: no corridor floor plan was laid out. Turn on "
+                            "units and the service core to check them")
+    if not envelope:
+        unchecked.insert(0, "Daylight and window share: the facade is switched off")
     set_back = front_setback_m / FT
     checks.append(_limit("fire_access", "Entrance set back from the street", set_back, 40, "ft", "FC 503.2", FC5,
                          "Beyond this a fire apparatus road at least 34 ft wide is generally needed.",
@@ -183,13 +217,13 @@ def screen(metrics: dict, plans: list[dict] | None, *, wwr: float, front_setback
         checks.append(_check("roof_access", "Clear 6 ft path across the roof", "verify", None, 6, "ft", "FC 504.4",
                              FC5, "Applies to flat roofs up to 100 ft high; keep it free of equipment and solar."))
     tally = {s: sum(c["status"] == s for c in checks) for s in ("ok", "fail", "verify")}
-    return {"jurisdiction": "nyc", "checks": checks, "counts": tally, "assumes": ASSUMES, "not_covered": NOT_COVERED,
+    return {"jurisdiction": "nyc", "checks": checks, "counts": tally, "assumes": ASSUMES, "not_covered": unchecked,
             "note": "An early-design screen, not a code review or approval. A registered design professional "
                     "must confirm it."}
 
 
 def district_of(lot_districts: list[str]) -> str | None:
-    """The residence district to size on, or None for commercial and manufacturing lots, whose
-    residential equivalent has to be looked up in the Zoning Resolution."""
-    first = lot_districts[0] if lot_districts else ""
+    """The residence district to size on. None for a lot split between districts, and for commercial and
+    manufacturing lots, whose residential equivalent has to be looked up in the Zoning Resolution."""
+    first = lot_districts[0] if len(set(lot_districts)) == 1 else ""
     return first if re.match(r"^R\d", first) and "/" not in first else None

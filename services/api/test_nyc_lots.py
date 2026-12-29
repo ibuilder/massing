@@ -38,6 +38,8 @@ for text, want in {
     "120 Broadway, New York, NY 10005": ("120 BROADWAY", None, "10005"),
     "120 broadway manhattan": ("120 BROADWAY", "MN", None),
     "251 E. 19th St., Brooklyn, NY 11226": ("251 EAST 19 STREET", "BK", "11226"),
+    "120 Broadway New York": ("120 BROADWAY", None, None),
+    "120 Grand Concourse The Bronx": ("120 GRAND CONCOURSE", "BX", None),
     "350 Fifth Ave": ("350 5 AVENUE", None, None),
     "30-10 41st Ave, Queens": ("30-10 41 AVENUE", "QN", None),
     "10 W 42nd St 10036": ("10 WEST 42 STREET", None, "10036"),
@@ -88,6 +90,14 @@ with TestClient(app) as c:
     answer[:] = [[], []]
     c.get("/opendata/nyc-lot", params={"address": "1 O'Brien%_ St' or 1=1 --"})
     assert all("%_" not in w and "1=1" not in w for w in calls[-2:]) and "O''BRIEN" in calls[-1], calls[-2:]
+
+    answer[:] = [[], []]
+    c.get("/opendata/nyc-lot", params={"address": "123 " + "A" * 35 + "'S STREET"})
+    assert calls[-1].count("'") % 2 == 0, ("unterminated literal", calls[-1])
+    # a lot split between two residence districts takes neither one's height or yards
+    answer[:] = [[{**EAST19, "zonedist1": "R8A", "zonedist2": "R6B"}]]
+    two = c.get("/opendata/nyc-lot", params={"bbl": "3051500041"}).json()["lot"]
+    assert not {"height_limit", "rear_setback", "coverage_max"} & set(two["massing_inputs"]), two
 
     for bad in ({}, {"address": "Broadway"}, {"bbl": "123"}, {"bbl": "9000477501"}):
         assert c.get("/opendata/nyc-lot", params=bad).status_code == 422, bad

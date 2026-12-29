@@ -42,6 +42,7 @@ with TestClient(app) as c:
     }
     for cid, (_, checks) in fails.items():
         assert checks[cid]["status"] == "fail", (cid, checks[cid])
+    assert run(wwr=0.6, height_limit=8)[1]["window_share"]["status"] == "verify", "low-rise is not under C402"
     assert run(wwr=0.4)[1]["window_share"]["status"] == "verify"
     assert run(lot_depth=40, coverage_max=1.0)[1]["room_depth"]["status"] == "verify"
     assert run(front_setback=15, lot_depth=35)[1]["fire_access"]["status"] == "verify"
@@ -54,6 +55,19 @@ with TestClient(app) as c:
            "core": {"cx": -20.0, "stair_dx": 1.6}, "stair2": {"cx": -28.6}}
     got = {k["id"]: k["status"] for k in ny.screen(base, [bad], wwr=0.3)["checks"]}
     assert got["dead_end"] == got["exit_separation"] == got["corridor_width"] == "fail", got
+    # the worst floor decides, wherever it sits in the list
+    near = {**bad, "corridor_w": 2.0, "units": [{**unit, "cx": -20.0}], "doors": [{"unit": 1, "x": -20.0, "y": 1.0, "wall": 0}]}
+    for order in ([near, bad], [bad, near]):
+        got = {k["id"]: k["status"] for k in ny.screen(base, order, wwr=0.3)["checks"]}
+        assert got["dead_end"] == got["corridor_width"] == "fail", (order, got)
+    # glazing is measured against the ribbons as drawn: 54 m of a 60 m facade, 18 m of a 20 m one
+    assert ny._window_run({"cx": 0.0, "cy": 5.4, "w": 8.0, "d": 8.7}, 60, 20) == 8.0
+    near_end = ny._window_run({"cx": 25.0, "cy": 5.4, "w": 6.0, "d": 8.7}, 60, 20)     # reaches x = 28, not the end
+    assert abs(near_end - 5.0) < 1e-9, near_end
+    corner = ny._window_run({"cx": 26.95, "cy": 5.4, "w": 5.9, "d": 8.7}, 60, 20)      # front x 24-27, side y 1.05-9
+    assert abs(corner - (3.0 + 7.95)) < 1e-9, corner
+    # what could not run is named
+    assert any("no corridor floor plan" in n for n in ny.screen(base, None, wwr=0.3)["not_covered"])
     tiny = {**bad, "units": [{**unit, "w": 2.0, "d": 5.0}]}
     got = {k["id"]: k["status"] for k in ny.screen(base, [tiny], wwr=0.3)["checks"]}
     assert got["unit_area"] == got["unit_width"] == "fail", got

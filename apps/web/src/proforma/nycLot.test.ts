@@ -56,6 +56,17 @@ describe("NYC lot lookup in the massing tab", () => {
     expect(await t.sent()).toMatchObject({ far: 4, jurisdiction: "nyc" });
   });
 
+  it("blanks dimensions the next lot does not record", async () => {
+    const t = tab({ lot: lot(), candidates: [] });
+    await t.search("201 East 19th St");
+    t.nycLot.mockResolvedValue({ lot: lot({ massing_inputs: { lot_area: 400, far: 2 } }), candidates: [] });
+    await t.search("9 Other St");
+    const p = await t.sent();
+    expect(p).toMatchObject({ lot_area: 400, far: 2 });
+    expect(p.lot_width).toBeUndefined();
+    expect(p.lot_depth).toBeUndefined();
+  });
+
   it("recognises a BBL", async () => {
     const t = tab({ lot: lot(), candidates: [] });
     await t.search("3-05150-0001");

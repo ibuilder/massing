@@ -41,9 +41,9 @@ def parse_address(text: str) -> tuple[str, str | None, str | None]:
     borough = next((code for name, code in _BOROUGHS.items()
                     if name != "NEW YORK" and re.search(rf"\b{name}\b", tail)), None)
     if borough is None:
-        for name, code in _BOROUGHS.items():             # "120 Broadway Manhattan", no comma
+        for name, code in sorted(_BOROUGHS.items(), key=lambda kv: -len(kv[0])):     # "120 Broadway Manhattan", no comma
             if head.endswith(" " + name):
-                head, borough = head[: -len(name)].strip(), code
+                head, borough = head[: -len(name)].strip(), None if name == "NEW YORK" else code
                 break
     # a bare "New York" is the mailing city for Manhattan, but people type it for all five boroughs,
     # so it does not narrow the search — a same-named street elsewhere comes back as a candidate
@@ -130,10 +130,10 @@ def lookup(address: str | None = None, bbl: str | None = None, use_type: str = "
             raise ValueError("enter a house number and street, e.g. 120 Broadway, Manhattan")
         extra = f" and borough='{borough}'" if borough else ""
         extra += f" and zipcode='{zipcode}'" if zipcode and not borough else ""
-        quoted = line.replace("'", "''")                 # charset already limited by parse_address
+        quoted, prefix = line.replace("'", "''"), line[:40].replace("'", "''")     # cut first, then escape
         rows = opendata._fetch(DOMAIN, DATASET, f"address='{quoted}'{extra}", None, None, MAX_CANDIDATES)
         if not rows:                                     # near misses are offered, never selected
-            near = opendata._fetch(DOMAIN, DATASET, f"address like '{quoted[:40]}%'{extra}", None, "address",
+            near = opendata._fetch(DOMAIN, DATASET, f"address like '{prefix}%'{extra}", None, "address",
                                    MAX_CANDIDATES)
             return {"lot": None, "candidates": [_normalize(r, use_type) for r in near]}
     lots = [_normalize(r, use_type) for r in rows]

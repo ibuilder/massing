@@ -53,7 +53,7 @@ export function nycLotControl(host: NycLotHost, onLot: (l: NycLot) => void): HTM
       line(r.candidates.length ? "Which lot?" : "No lot found at that address. Try the lot's main address or its BBL.");
       for (const c of r.candidates) {
         const b = document.createElement("button"); b.className = "tool-btn"; b.style.margin = "4px 4px 0 0";
-        b.textContent = `${c.address ?? c.bbl}, ${c.borough ?? ""} ${c.zip ?? ""}`.trim();
+        b.textContent = `${c.address ?? "Lot"}, ${c.borough ?? ""} ${c.zip ?? ""} (BBL ${c.bbl})`;
         b.onclick = () => choose(c);
         out.appendChild(b);
       }

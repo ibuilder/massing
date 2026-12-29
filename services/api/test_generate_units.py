@@ -38,4 +38,7 @@ with TestClient(app) as c:
     # not subdividing: there is nothing drawn to agree with, so the program figure stands untouched
     plain = c.post("/generate/massing/preview", json={**BODY, "units": False}).json()["metrics"]
     assert plain["units"] == gen["metrics"]["units_program"] and "units_program" not in plain, plain
+    # a sliver of coverage must be refused, not planned storey by storey
+    r = c.post("/generate/massing/preview", json={"lot_width": 50, "lot_depth": 40, "far": 2, "coverage_max": 1e-6})
+    assert r.status_code == 422 and "storeys" in r.text, (r.status_code, r.text[:200])
 print(f"GENERATE UNITS OK - preview == generate == proforma == IFC: {n} units")

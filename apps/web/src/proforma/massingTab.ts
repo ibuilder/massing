@@ -88,7 +88,11 @@ export function renderMassingTab(root: HTMLElement, ctx: MassingTabCtx): void {
       const inp = inputs[key];
       if (inp && !inp.disabled) inp.value = String(v);
     }
-    if (shown.height_limit === undefined && inputs.height_limit) inputs.height_limit.value = "";
+    // Blank what this lot does not supply: a previous lot's figure left behind would be sized with this one's.
+    for (const key of ["lot_width", "lot_depth", "height_limit"] as const) {
+      const inp = inputs[key];
+      if (shown[key] === undefined && inp && !inp.disabled) inp.value = "";
+    }
     nycLotArea = lot_area ?? null;
     isNyc = true;
   }));
@@ -102,6 +106,7 @@ export function renderMassingTab(root: HTMLElement, ctx: MassingTabCtx): void {
   let parcel: LoadedParcel | null = null;
   const boundary = parcelBoundaryControl({ api: ctx.api }, (p) => {
     parcel = p;
+    nycLotArea = null;                 // the parcel's outline now sets the area, and clearing it does not bring the lot back
     // SITE-1 — **persist the ring, because until now nothing did.** It lived in this local variable
     // and reached `compute_massing` as `lot_polygon`; a tab re-render dropped it and no other screen
     // could ask for it, which is why the 3D viewer had no lot line to draw. `dev_property` is where

@@ -28,6 +28,7 @@ add_data_src_to_path()
 router = APIRouter()
 
 M2_TO_SF = 10.7639
+MAX_STOREYS = 250
 # Controlled 422 detail for an invalid zoning envelope — returned instead of the raw ValueError string so
 # no exception text flows to the response (py/stack-trace-exposure).
 _ENVELOPE_422 = ("invalid or incomplete zoning envelope — provide lot_area, lot_width × lot_depth, "
@@ -548,6 +549,9 @@ def _structure_and_units(metrics: dict, body: MassingIn) -> dict:
     preview that skipped it would quote more units than the generated model draws."""
     from aec_data.floor_layout import plan_floors, reconcile_units, uses_corridor  # type: ignore
 
+    if metrics["floors"] > MAX_STOREYS:      # a sliver of coverage turns any FAR into millions of floors
+        raise HTTPException(422, f"this envelope needs more than {MAX_STOREYS} storeys; raise the coverage or "
+                                 "lower the FAR")
     from .. import structure as st
     rec = st.recommend(metrics["building_height_m"], metrics["floors"], body.bay_m, body.use_type)
     # lateral core sized on the REAL footprint (recommend() used a nominal plate); the generator
