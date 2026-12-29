@@ -16,12 +16,9 @@ A concept for a 6,000 m research submarine (Ondine) and the 4,000 m seabed stati
 | `ondine/naval.py` | Weight, trim, pressure, speed, control and power sums |
 | `tests/` | 64 checks on the sums and the models, plus a browser run of every page |
 
-## Turn on the website
+## See the website
 
-1. Settings > General > Change visibility > Public. GitHub's free plan needs this for Pages.
-2. Settings > Pages > Deploy from a branch > `main`, folder `/docs`.
-
-It will appear at `https://ibuilder.github.io/ondine/`.
+This lives on the `ondine` branch of the Massing repository, separate from Massing's own code and history. Massing already uses this repository's GitHub Pages site, so the pages here are not hosted yet. Moving this branch to its own public repository, with Pages set to `main` and `/docs`, would host them.
 
 To see it on your own computer: `python -m http.server -d docs`, then open `http://localhost:8000`.
 
