@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ondine drawings</title>
+<meta name="description" content="Read the PDF drawing set in the browser and download it.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600&family=Barlow:wght@400;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0b2f38;--deep:#07232b;--ink:#eaf3ef;--soft:#a9c6c5;--line:#2b5660;--hot:#ff6a3d;--pale:#d9e8e1}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:600;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,5vw,48px)}h2{font-size:clamp(28px,4vw,40px);margin-bottom:12px;text-wrap:balance}h3{font-size:22px}
+p{margin:0 0 14px;max-width:68ch}a{color:var(--pale)}
+.band{padding:clamp(32px,5vw,64px) max(16px,calc((100vw - 1200px)/2))}
+.deep{background:var(--deep)}.soft{color:var(--soft)}
+button,input{font:600 16px Barlow,system-ui,sans-serif}
+button{min-height:44px;padding:0 14px;border:1px solid var(--line);background:#0f3d48;color:var(--ink);border-radius:6px;cursor:pointer}
+button[aria-pressed=true]{background:var(--hot);border-color:var(--hot);color:#1d0a02}
+:focus-visible{outline:3px solid var(--pale);outline-offset:2px}
+input[type=range]{width:100%;height:44px;accent-color:var(--hot);margin:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+nav{display:flex;gap:4px 20px;flex-wrap:wrap;padding:6px 16px;background:var(--deep)}nav a{min-height:44px;display:flex;align-items:center;text-decoration:none}nav a[aria-current]{color:#ffb497;font-weight:600}
+</style></head><body>
+<nav><a href="index.html">Overview</a><a href="models.html">IFC models</a><a href="drawings.html" aria-current=page>Drawings</a><a href="https://github.com/ibuilder/ondine">Repository</a></nav>
+<style>
+header{padding:14px 16px;background:var(--deep)}#t{display:flex;flex-wrap:wrap;gap:8px;align-items:center;padding:10px 16px;background:var(--deep)}#t a{min-height:44px;display:inline-flex;align-items:center;padding:0 12px}select{font:600 16px Barlow,system-ui,sans-serif;min-height:44px;background:#0f3d48;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:0 10px;max-width:100%}
+#p{overflow:auto;height:calc(100dvh - 210px);min-height:420px;background:#24454d;padding:12px}#p canvas{display:block;margin:auto;background:#fff}
+</style>
+<header><h1>Drawings</h1></header><div id="t"><select id="s" aria-label="Sheet"></select><button id="a">Previous</button><button id="b">Next</button><button id="o" aria-label="Zoom out">−</button><button id="i" aria-label="Zoom in">+</button><button id="f">Fit</button><a id="d" download>Download sheet</a><a href="drawings/drawing-set.pdf" download>Download full set</a><span id="m" role="status"></span></div><div id="p" tabindex="0" aria-label="Drawing"><canvas id="c"></canvas></div>
+<script type="module">
+import * as J from './vendor/pdf.min.mjs';J.GlobalWorkerOptions.workerSrc=new URL('vendor/pdf.worker.min.mjs',location.href).href;
+const $=i=>document.getElementById(i),L=await (await fetch('drawings/index.json')).json();let n=Math.max(0,L.findIndex(x=>x.no===location.hash.slice(1))),z=0,doc,job;
+for(const x of L){const o=document.createElement('option');o.textContent=x.no+'  '+x.title;$('s').append(o)}
+async function paint(){const g=await doc.getPage(1),q=g.getViewport({scale:1}),fit=($('p').clientWidth-24)/q.width,k=z?fit*z:Math.max(fit,.0),dp=Math.min(devicePixelRatio||1,2),max=5000/q.width,sc=Math.min(k*dp,max),w=g.getViewport({scale:sc}),c=$('c');job?.cancel();c.width=w.width;c.height=w.height;c.style.width=q.width*k+'px';c.style.height=q.height*k+'px';job=g.render({canvasContext:c.getContext('2d'),viewport:w});try{await job.promise;document.body.dataset.ready=L[n].no}catch(e){if(e.name!=='RenderingCancelledException')throw e}}
+async function go(i){n=(i+L.length)%L.length;const f='drawings/'+L[n].no+'.pdf';$('s').selectedIndex=n;$('d').href=f;history.replaceState(null,'','#'+L[n].no);$('m').textContent='';try{doc=await J.getDocument(f).promise;await paint()}catch(e){$('m').textContent='This sheet could not be shown. Try the download.';console.error(e)}}
+$('s').onchange=()=>go($('s').selectedIndex);$('a').onclick=()=>go(n-1);$('b').onclick=()=>go(n+1);$('i').onclick=()=>{z=Math.min((z||1)*1.4,8);paint()};$('o').onclick=()=>{z=Math.max((z||1)/1.4,1);paint()};$('f').onclick=()=>{z=0;paint()};
+addEventListener('resize',()=>doc&&paint());$('p').addEventListener('keydown',e=>{if(e.key==='PageDown')go(n+1);if(e.key==='PageUp')go(n-1)});go(n);
+</script></body></html>

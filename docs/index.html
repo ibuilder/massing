@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ondine and Benthos Station</title>
+<meta name="claude:search" content="Interactive 3D concept of a deep-sea research submarine and the seabed station it docks at. Turn, cut open and tap parts, highlight systems, step through the build, and size a pressure hull by depth. Deep teal page with an orange submarine, bar charts, plan and section drawings.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600&family=Barlow:wght@400;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0b2f38;--deep:#07232b;--ink:#eaf3ef;--soft:#a9c6c5;--line:#2b5660;--hot:#ff6a3d;--pale:#d9e8e1}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:600;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,5vw,48px)}h2{font-size:clamp(28px,4vw,40px);margin-bottom:12px;text-wrap:balance}h3{font-size:22px}
+p{margin:0 0 14px;max-width:68ch}a{color:var(--pale)}
+.band{padding:clamp(32px,5vw,64px) max(16px,calc((100vw - 1200px)/2))}
+.deep{background:var(--deep)}.soft{color:var(--soft)}
+button,input{font:600 16px Barlow,system-ui,sans-serif}
+button{min-height:44px;padding:0 14px;border:1px solid var(--line);background:#0f3d48;color:var(--ink);border-radius:6px;cursor:pointer}
+button[aria-pressed=true]{background:var(--hot);border-color:var(--hot);color:#1d0a02}
+:focus-visible{outline:3px solid var(--pale);outline-offset:2px}
+input[type=range]{width:100%;height:44px;accent-color:var(--hot);margin:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+nav{display:flex;gap:4px 20px;flex-wrap:wrap;padding:6px 16px;background:var(--deep)}nav a{min-height:44px;display:flex;align-items:center;text-decoration:none}nav a[aria-current]{color:#ffb497;font-weight:600}
+</style></head><body>
+<style>
+#head{padding:18px 16px 12px;background:var(--deep)}#head p{margin:6px 0 0}
+#stage{position:relative;height:min(66vh,680px);min-height:380px;background:radial-gradient(120% 90% at 60% 20%,#1c6472,#0d3a45 55%,#07232b)}
+#stage canvas{display:block;touch-action:none}
+#load{position:absolute;inset:0;display:grid;place-content:center;text-align:center;padding:16px}
+#card{position:absolute;left:12px;bottom:12px;width:min(360px,calc(100% - 24px));background:#07232bee;padding:12px 14px;border-radius:8px;font-size:15px;line-height:1.4;max-height:46%;overflow:auto}
+#card b{font-size:17px;display:block}#card code{font-size:13px;color:var(--soft);overflow-wrap:anywhere}
+#tags span{position:absolute;transform:translate(-50%,-50%);font-size:13px;font-weight:600;background:#07232bd9;padding:1px 7px;border-radius:4px;white-space:nowrap;pointer-events:none}
+#ctl{background:var(--deep);padding:12px 16px 20px;display:grid;gap:12px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.row>span{flex:0 0 100%;color:var(--soft);font-size:14px}
+@media(min-width:900px){#ctl{grid-template-columns:minmax(0,1fr) minmax(0,1.6fr);gap:14px 40px;padding-inline:24px;align-items:start}#ctl>:last-child{grid-column:1/-1}#head{padding-inline:24px}}
+</style>
+<nav><a href="index.html" aria-current="page">Overview</a><a href="models.html">IFC models</a><a href="drawings.html">Drawings</a><a href="https://github.com/ibuilder/ondine">Repository</a></nav>
+<header id="head"><h1>Ondine and Benthos Station</h1><p class="soft">A 6,000 m research submarine and the 4,000 m seabed station that charges and supplies it. Original concept, modeled as IFC through Massing.</p></header>
+<div id="stage"><div id="load"><p id="msg">Loading the model</p></div><div id="tags"></div><div id="card" hidden></div></div>
+<div id="ctl">
+<div class="row" id="views"><span>View</span><button data-v="both" aria-pressed="true">Docked</button><button data-v="sub" aria-pressed="false">Submarine</button><button data-v="sta" aria-pressed="false">Station</button><button id="cut" aria-pressed="false">Cut open</button></div>
+<div class="row" id="sys"><span>Highlight a system</span></div>
+<div><label for="phase" class="soft" style="font-size:14px">Build sequence: <strong id="pn" style="color:var(--ink)">First docking, complete</strong></label><input id="phase" type="range" min="0" max="9" value="9"></div>
+</div>
+
+<style>
+.facts{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:22px 32px;margin-top:20px}
+.facts strong{display:block;font:600 38px/1 "Barlow Condensed",sans-serif;color:#ffb497}
+</style>
+<section class="band"><h2>Seven spheres carry the pressure. The shape around them carries nothing.</h2>
+<p>At 6,000 m the sea pushes with 61 MPa, about 600 times surface air pressure. A sphere is the shape that resists that with the least metal, so the crew live in a chain of titanium spheres inside a thin, flooded outer skin. The television seaQuest was about 307 m long with a 9 km crush depth and 212 people aboard. Ondine is 67 m overall and carries 12, because each added sphere has to float itself.</p>
+<div class="facts" id="facts"></div></section>
+
+<style>
+.moves{display:grid;gap:0}.moves div{display:grid;grid-template-columns:minmax(0,5fr) minmax(0,7fr);gap:8px 32px;padding:16px 0;border-top:1px solid var(--line)}
+.moves p{margin:0}@media(max-width:640px){.moves div{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="band deep"><h2>What the research changed</h2><div class="moves" id="moves"></div></section>
+
+<section class="band"><h2>Kept safe by staying away, not by fighting back</h2>
+<p>Ondine carries no weapons and nothing that shocks or blasts sound at animals. It is built to shrug off a strike, avoid a tangle and leave before anyone gets close.</p>
+<div class="moves" id="safe"></div></section>
+
+<style>
+.bars{display:grid;gap:14px;margin:18px 0}.bars>div{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px}
+.bars i{grid-column:1/-1;height:14px;background:#164752;border-radius:3px;overflow:hidden}.bars i::before{content:"";display:block;height:100%;width:var(--w);background:var(--c,#7fb8b6)}
+.bars small{grid-column:1/-1;font-size:14px;color:var(--soft)}.bars em{font-style:normal;font-weight:600}
+.steps{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:20px;margin-top:22px}.steps p{margin:6px 0 0}
+</style>
+<section class="band"><h2>Power: as passive as the load allows</h2>
+<p>The station averages about 650 kW including charging the submarine. Only two sources reach that on open abyssal plain: a small sealed reactor or a cable to shore. The truly motionless sources are real but small, so they get the jobs that must never stop.</p>
+<div class="bars" id="power"></div><p class="soft" style="font-size:14px">Each step right on the bars is ten times more power. Orange is in the design. Outputs are my estimates from the assumptions shown, except where a source is linked below.</p>
+<div class="steps" id="steps"></div>
+<h3 style="margin-top:34px">Heat as well as electricity</h3>
+<p>Each reactor makes about 3 MW of heat for 1 MW of electricity. Cogeneration puts the leftover to work on fresh water, cabin heat, laundry and warm sample tanks. It is worth doing, but the station leaks only about 27 kW through its insulated hulls, so most of the 2 MW still goes into the sea through finned coolers that rely on natural convection.</p></section>
+
+<style>
+#calc{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:24px;margin-top:16px}#calc strong{font:600 34px/1.1 "Barlow Condensed",sans-serif;display:block}
+</style>
+<section class="band deep"><h2>Try another depth</h2><p>Wall needed for a safety factor of 1.5 on yield, using the thick-sphere formula. The last line shows whether the bare sphere still floats.</p>
+<label for="dep">Depth <strong id="dv"></strong></label><input id="dep" type="range" min="200" max="11000" step="100" value="6000"><div id="calc"></div></section>
+
+<section class="band"><h2>Range on one charge</h2><p>20 MWh of oil-filled lithium batteries in two pods, 80% used, with 70 kW running the ship.</p><div class="bars" id="range"></div>
+<p>The inductive pads refill it in about 36 hours.</p></section>
+
+<style>.paper{background:#fff;border-radius:6px;overflow-x:auto;margin:16px 0 28px}.paper img{display:block;width:100%;min-width:760px}</style>
+<section class="band deep"><h2>What testing found and fixed</h2><div class="moves" id="fixed"></div><p style="margin-top:18px"><a href="drawings.html">Open the 14-sheet drawing set</a> or <a href="models.html">load the IFC models</a>.</p></section>
+
+<style>ul{padding-left:20px;max-width:75ch}li{margin-bottom:10px}</style>
+<section class="band"><h2>What a real project would have to prove</h2><ul>
+<li><strong>These are concept calculations.</strong> Simple formulas set the walls. Sphere joints, hatches, windows and fatigue need finite-element analysis, scale-model collapse tests and a class society.</li>
+<li><strong>Nobody sells these spheres.</strong> A 6 m titanium sphere with a 180 mm wall needs its own forging and welding development. Fendouzhe's crew sphere is 1.8 m across.</li>
+<li><strong>The submarine's weight is limited.</strong> It needs about 338 m³ of foam and has room for 432 m³. That leaves about 35 t for growth, and real projects always grow.</li>
+<li><strong>A flooded sphere is survivable on paper only.</strong> It adds about 97 t. Dropping the iron ballast and both battery pods gives back about 107 t, so the boat still rises. If an end sphere floods, it rises tilted about 63 degrees. That needs a better answer.</li>
+<li><strong>Docking locks hard.</strong> Seawater clamps the mated seal with about 9,400 t. Undocking means flooding the lock first, so that valve has to be fail-safe.</li>
+<li><strong>The reactor does not exist yet at sea.</strong> eVinci reached criticality in 2026 test form on land. A seabed unit would need nuclear licensing, marine approval and a recovery plan.</li></ul>
+<h3 style="margin-top:28px">Sources</h3><p id="src"></p></section>
+
+<script src="vendor/three.min.js"></script>
+<script src="vendor/OrbitControls.js"></script>
+<script>{
+const $=i=>document.getElementById(i),fmt=n=>Math.round(n).toLocaleString('en-US');
+$('facts').innerHTML=[['180 mm','titanium wall on 5.6 m spheres, safety factor 1.54 on yield'],['200 mm','steel wall on the station spheres, heavy on purpose so they stay down'],['12 + 16','crew aboard the submarine and in the station'],['3 × 8','escape seats; two pods still hold all 16'],['522 m²','of deck across 23 rooms'],['14.6 knots','top speed, with 3 MW of motors'],['534','IFC parts in the docked model; same part, same ID in every file']].map(([a,b])=>`<div><strong>${a}</strong>${b}</div>`).join('');
+$('moves').innerHTML=[
+['Losharik: titanium spheres in a chain, with the rear two reportedly left to the reactor and machinery','The aft sphere is a machinery space nobody lives in. The docking lock sits mid-ship so either half can reach it.'],
+["China's cold-seep lab: five spheres, 2,000 m, six crew, wet lithium batteries, escape capsule on top",'Batteries moved outside the crew spheres into pressure-tolerant pods, and escape pods sit on top of the station.'],
+['USS Thresher: a seawater pipe joint likely failed, and the air blow iced up','No seawater pipe enters a crewed sphere. Heat leaves through closed fresh-water loops. Emergency ascent uses dropped weight, since blowing tanks is impractical at 61 MPa.'],
+['NR-1: wheels, viewing ports, work basket and four ducted thrusters','Retractable bottoming wheels, five viewports, two arms, a sample basket and thrusters at bow and stern.'],
+['Submarine air systems: electrolysis for oxygen, regenerating amine scrubbers, CO and hydrogen burners','Two full air plants in each vessel, in different spheres. The station plants make oxygen for both.'],
+['Tier III data centers: two routes, spare capacity, any part serviced while running','Power A and Power B run on opposite sides from separate yards. Ring mains feed every sphere from two directions.'],
+['Project Natick: sealed, nitrogen-filled, sea-cooled servers failed at one-eighth the land rate','Two unattended compute vessels sit outside the crew ring and are swapped whole.'],
+['Cross-dock tilt-up warehouses: docks on both sides, one straight aisle, repeated panels, crane and laydown planned first','Cargo enters at the west lock, the submarine at the east, with one aisle through the hub. Seven identical spheres. Landers come down clear of the hulls and a crawler brings canisters in.'],
+['Tilt-up lifts: the heaviest pick sets the crane','A station sphere is about 372 t in air but 47 t under water, so getting it through the surface decides the ship.']
+].map(([a,b])=>`<div><p class="soft">${a}</p><p>${b}</p></div>`).join('');
+$('safe').innerHTML=[
+['A swordfish rammed Alvin in 1967 and its sword jammed in a seam of the outer skin','The skin is smooth with sealed seams. 45 mm titanium bars cross the bow, each able to absorb 5.0 kJ against about 4.6 kJ for that fish at 10 m/s. Clear shields stand off every window.'],
+['The Russian minisub AS-28 was trapped in 2005 by a net wound around its propeller','Guards cover every duct and tunnel, a cutter rides on the shaft, the mast folds flat, and the battery pods can be dropped.'],
+['Boats, divers and drones','Flank and chin sonar hear them early. Ondine reaches 13 knots in about two minutes, outruns fishing boats at work and small underwater drones, and works deeper than either normally goes. It cannot outrun a naval submarine.'],
+['Close work beside fragile sites','Nine thrusters give control in all six directions, even with any one lost. The boat holds still across a one-knot current.'],
+['The station cannot move','Depth protects it: 4,000 m is far below trawling. Six listening posts, two separate cable routes and hatches that always open from inside cover the rest.']
+].map(([a,b])=>`<div><p class="soft">${a}</p><p>${b}</p></div>`).join('');
+const pw=[['Two heat-pipe fission reactors',1000,'1,000 kW each','No coolant pumps. One turbine per unit is the only moving part.',1],['Shore cable',1000,'1,000 kW','Passive at the station end. Kept as the backup on side B.',1],['Turbine on a hydrothermal vent',945,'about 945 kW','Only beside a vent: 5 kg/s of 350 °C water at 15% efficiency. A 2026 seabed test was net positive for 8.7 seconds.',0],['Thermoelectric bypass on the reactor',60,'60 kW','Solid state. Carries air, lights and control while the core runs.',1],['Solar on a surface raft',40,'about 40 kW average','1,000 m² of panel. No sunlight reaches the seabed, so it needs a 4,000 m tether.',1],['Wave converters on the raft',24,'about 24 kW average','Four 20 kW units at 30% output.',1],['Heat of the plain seabed',.5,'0.5 kW of heat','A whole hectare of ordinary abyssal floor. Not usable.',0],['Radioisotope unit',.1,'0.1 kW each','Nothing moves for decades. Four units run beacons and sensors.',1],['Thermoelectrics in a vent',.0039,'0.0039 kW','Measured at 2,765 m. Good for an instrument.',0],['Deep current turbine',.0005,'0.0005 kW per m²','Deep currents of about 0.1 m/s hold almost no energy.',0],['Fusion',0,'none yet','No plant has made net electricity. The first planned units are 50 to 400 MW, far larger than this station needs.',0]];
+$('power').innerHTML=pw.map(([n,k,t,d,u])=>`<div><b>${n}</b><em>${t}</em><i style="--w:${k?Math.max(1,(Math.log10(k)+3.6)/6.6*100):0}%${u?';--c:var(--hot)':''}"></i><small>${d}</small></div>`).join('');
+$('steps').innerHTML=[['Always on','Radioisotope units, insulated hulls and natural-convection coolers. No motion at all.'],['Life safety','Thermoelectric bypass, then 40 MWh of station batteries: about 22 days at 60 kW.'],['Everyday','Either reactor carries the whole station and the charging pads.'],['Last resort','Shore cable, then the raft trickle, then the escape pods.']].map(([a,b])=>`<div><h3>${a}</h3><p>${b}</p></div>`).join('');
+$('fixed').innerHTML=[['The boat sat 19 degrees tail-down once the motors were weighed','Foam moved aft and batteries forward. Trim is now under one degree.'],['Three passage tubes and vessels could buckle','Walls went from 100 to 120 mm on the trunks and 140 to 170 mm on the compute vessels.'],['Ballast boxes were half the size of the iron they had to hold','Resized as solid cast iron, 28 t each side of the lock.'],['Service pipes stuck out through the skin near the bow','Rerouted. A collision check now runs on every part.'],['Losing a vertical thruster cost control','Two became four, plus two sideways tunnels and turning vanes on the pods.'],['On one power source the station had no spare','Submarine charging drops from 500 to 300 kW, which leaves 20% in hand.'],['Part IDs changed on every build and other viewers showed grey','IDs now stay fixed, and every part carries a material and a color.']].map(([a,b])=>`<div><p class="soft">${a}</p><p>${b}</p></div>`).join('');
+$('range').innerHTML=[['3 knots, survey',871,157],['5 knots, transit',713,77],['8 knots, hurry',395,27],['14 knots, leaving',153,6]].map(([n,k,h])=>`<div><b>${n}</b><em>${k} km in ${h} hours</em><i style="--w:${k/8.71}%;--c:var(--hot)"></i></div>`).join('');
+const S=[['seaQuest DSV 4600','https://en.everybodywiki.com/SeaQuest_DSV_4600'],['Losharik','https://www.hisutton.com/Spy-20Sub-20-20Project-2010831-20Losharik.html'],['Cold-seep seabed lab','https://www.globalsecurity.org/military/world/china/asq-newcon-8.htm'],['NR-1','https://man.fas.org/dod-101/sys/ship/nr-1.htm'],['Fendouzhe','https://english.idsse.cas.cn/pf/uv/202412/t20241219_895465.html'],['Limiting Factor hull','https://fivedeeps.com/?p=425'],['Thresher findings','https://usnhistory.navylive.dodlive.mil/Recent/Article/2687020'],['Submarine power compared','https://www.globalmilitary.net/news/nuclear-vs-aip-how-submarines-run-without-air-japan-explainer/'],['Submarine air systems','https://ussnautilus.org/wp-content/uploads/2022/03/harris-_How-Do-Submariners-Breathe-Underwater.pdf'],['Tier III design','https://evstudio.com/tier-iii-data-center-design-considerations/'],['Project Natick','https://natick.research.microsoft.com/'],['eVinci test','https://ans.org/news/2026-08-26/article-8341/evinci-completes-cold-criticality-test-at-ncerc'],['Alvin and the swordfish','https://www.whoi.edu/oceanus/feature/alvin-submersible-vs-the-swordfish/'],['AS-28 rescue','https://www.kongsberg.com/maritime/news-and-events/news-archive/2005/the-priz-as-28-russian-submarine-crew-safely-rescued'],['Seabed geothermal test','https://www.sciencealert.com/world-first-underwater-volcano-off-us-coast-generates-net-positive-electricity'],['Vent thermoelectrics','https://ideas.repec.org/a/eee/appene/v164y2016icp620-627.html'],['SeaRAY wave power','https://www.energy.gov/node/4815556'],['Flexblue subsea reactor','https://www.epj-n.org/10.1051/epjn/e2015-50030-x'],['Fusion status','https://www.environmentenergyleader.com/articles/42911-the-facts-about-fusion-energy']];
+$('src').innerHTML=S.map(([a,u])=>`<a href="${u}">${a}</a>`).join(' · ');
+const calc=()=>{const d=+$('dep').value,p=1028*9.81*d*(1+2.2e-6*d)/1e6,w=1.028+4.5e-6*d,V=r=>4/3*Math.PI*r**3;$('dv').textContent=fmt(d)+' m, '+p.toFixed(1)+' MPa';
+$('calc').innerHTML=[['Titanium, 5.6 m inside',2.8,828,4.43],['HY-100 steel, 8 m inside',4,690,7.85]].map(([n,ri,sy,rho])=>{const k=1.5*p/(sy/1.5),ro=ri/(1-k)**(1/3),m=(V(ro)-V(ri))*rho,b=V(ro)*w;return `<div>${n}<strong>${fmt((ro-ri)*1000)} mm wall</strong><span class="soft">Weighs ${fmt(m)} t, displaces ${fmt(b)} t. ${b>m?`Floats with ${fmt(b-m)} t to spare.`:`Sinks, ${fmt(m-b)} t heavy.`}</span></div>`}).join('')};$('dep').oninput=calc;calc();
+
+const PH=['Seabed survey','Suction caissons and legs','Hub sphere','Cross-dock spine: R1 and R4','Rest of the ring','Trunks and both locks','Reactors, yards and ring mains','Escape pods and cradle','Compute vessels and cargo','First docking, complete'];
+const SYS={Structure:['pressure','collar','hatch','dock'],Power:['power','powerb','battery','reactor','core','te','raft'],Cooling:['cool'],'Oxygen and water':['supply_o2','supply_w'],Data:['data'],Buoyancy:['foam','ballast'],Protection:['guard','shield','sonar'],Escape:['escape']};
+const COL={pressure:0xb9c7c4,collar:0x8b9d9c,hatch:0xf2c14e,dock:0xf2c14e,fairing_port:0xff6a3d,fairing_starboard:0xff6a3d,pods:0xf4efe2,trim:0xdfe7e2,frame:0x5e7c80,foot:0x486367,foam:0xf3dfae,battery:0x7cc36a,power:0x8ddc6f,powerb:0xd58cf0,reactor:0xe7e2d2,core:0xff4f3a,te:0xffa24d,raft:0x8ddc6f,cool:0x52b7ff,supply_o2:0xffffff,supply_w:0x4a8fe0,data:0x9aa8ff,plant:0x9ed0b5,fitout:0xcfa878,deck:0x7d9493,rov:0xd8dc57,arm:0xe3b23c,ballast:0x9c5a3c,light:0xfff6cf,glass:0x9fe6ff,rotor:0x39484a,escape:0xffd23f,guard:0x2f3b3d,shield:0xbfeaf5,sonar:0x2f86c4,pipe:0x4a8fe0};
+const INNER=new Set(['deck','fitout','plant','hatch','core','te','power','powerb','cool','supply_o2','supply_w']);
+let view='both',cut=false,sys='',phase=9;
+for(const n of Object.keys(SYS)){const b=document.createElement('button');b.textContent=n;b.setAttribute('aria-pressed','false');b.onclick=()=>{sys=sys===n?'':n;[...$('sys').querySelectorAll('button')].forEach(x=>x.setAttribute('aria-pressed',x.textContent===sys));apply()};$('sys').append(b)}
+const stage=$('stage');let R,scene,cam,ctl,items=[],rooms=[],pend=false,sel=null;
+const draw=()=>{if(!pend){pend=true;requestAnimationFrame(()=>{pend=false;ctl.update();R.render(scene,cam);labels()})}};
+const home=()=>{const n=stage.clientWidth<600?(view==='sub'?2:1.45):1;const [t,o]=view==='sub'?[[30,-6.5,22],[66,-26,22]]:view==='sta'?[[-2,2,8],[42,-62,46]]:[[8,0,10],[70,-76,48]];ctl.target.set(...t);cam.position.set(t[0]+o[0]*n,t[1]+o[1]*n,t[2]+o[2]*n);draw()};
+const clipS=()=>new THREE.Plane(new THREE.Vector3(-1,0,0),30.02),clipB=()=>new THREE.Plane(new THREE.Vector3(0,1,0),.02);let PS,PB;
+const vis=e=>(view==='both'||(view==='sub')===!!e.sub)&&e.ph<=phase;
+function apply(){for(const it of items){const e=it.e,m=it.m;m.visible=vis(e);const on=!sys||SYS[sys].includes(e.k);m.material=mat(e.k,e.sub,on)}
+draw()}
+const M={};function mat(k,sub,on){const c=cut&&!INNER.has(k)&&!(k==='foot'),id=[k,sub,on,c].join();return M[id]||(M[id]=new THREE.MeshStandardMaterial({color:new THREE.Color(on?(COL[k]||0xaaaaaa):0x5f8a90).convertSRGBToLinear(),roughness:.62,metalness:.08,side:THREE.DoubleSide,transparent:!on,opacity:on?1:.13,depthWrite:on,emissive:new THREE.Color(sys&&on?(COL[k]||0):0).convertSRGBToLinear(),emissiveIntensity:.25,clippingPlanes:c?[sub?PS:PB]:[]}))}
+function labels(){const T=$('tags');T.innerHTML='';if(!cut||view==='both')return;const W=stage.clientWidth,H=stage.clientHeight,used=[];for(const r of rooms){if((view==='sub')!==!!r.sub||r.lvl==='Lower deck')continue;const v=new THREE.Vector3(r.at[0],r.at[1],r.at[2]+(r.sub?3.4:5)).project(cam);if(v.z>1)continue;const x=(v.x+1)/2*W,y=(1-v.y)/2*H,w=r.n.length*7+16;if(x-w/2<4||x+w/2>W-4||y<12||y>H-12||used.some(u=>Math.abs(u[0]-x)<(u[2]+w)/2&&Math.abs(u[1]-y)<22))continue;used.push([x,y,w]);const s=document.createElement('span');s.textContent=r.n;s.style.left=x+'px';s.style.top=y+'px';T.append(s)}}
+function pick(ev){const b=R.domElement.getBoundingClientRect(),p=new THREE.Vector2((ev.clientX-b.left)/b.width*2-1,1-(ev.clientY-b.top)/b.height*2),rc=new THREE.Raycaster();rc.setFromCamera(p,cam);const h=rc.intersectObjects(items.filter(i=>i.m.visible&&(!sys||SYS[sys].includes(i.e.k))).map(i=>i.m)).find(h=>h.object.material.clippingPlanes.every(q=>q.distanceToPoint(h.point)>=0));
+if(sel){scene.remove(sel);sel=null}const C=$('card');if(!h){C.hidden=true;draw();return}const e=h.object.userData;sel=new THREE.BoxHelper(h.object,0xffffff);scene.add(sel);C.hidden=false;C.textContent='';const add=(t,s)=>{const x=document.createElement(t);x.textContent=s;C.append(x);return x};add('b',e.n);if(e.d)add('div',e.d);const P=Object.entries(e.p).map(([k,v])=>k.replace(/_/g,' ').replace(/([a-z])([A-Z])/g,'$1 $2')+' '+v);if(e.y)P.unshift('System '+e.y);if(P.length)add('div',P.join(', ')).className='soft';add('code',e.c+' '+e.g);draw()}
+async function start(){const r=await fetch('model.json'),rd=r.body.getReader(),ch=[];let n=0;for(;;){const {done,value}=await rd.read();if(done)break;ch.push(value);n+=value.length;$('msg').textContent='Loading the model, '+(n/1e6).toFixed(1)+' MB'}
+const D=JSON.parse(await new Blob(ch).text()),un=(s,T)=>{const b=atob(s),u=new Uint8Array(b.length);for(let i=0;i<b.length;i++)u[i]=b.charCodeAt(i);return new T(u.buffer)},V=un(D.V,Int16Array),I=un(D.I,Uint16Array);
+R=new THREE.WebGLRenderer({antialias:true,alpha:true});R.setPixelRatio(Math.min(devicePixelRatio,2));R.localClippingEnabled=true;R.outputEncoding=THREE.sRGBEncoding;stage.prepend(R.domElement);scene=new THREE.Scene();cam=new THREE.PerspectiveCamera(38,1,.5,900);cam.up.set(0,0,1);PS=clipS();PB=clipB();
+ctl=new THREE.OrbitControls(cam,R.domElement);ctl.maxPolarAngle=1.52;ctl.minDistance=6;ctl.maxDistance=260;ctl.addEventListener('change',draw);
+scene.add(new THREE.HemisphereLight(0xd8f4f2,0x1a3a40,.95));const l=new THREE.DirectionalLight(0xffffff,.95);l.position.set(60,-50,90);scene.add(l);const l2=new THREE.DirectionalLight(0x7fd0e0,.35);l2.position.set(-60,40,20);scene.add(l2);
+const floor=new THREE.Mesh(new THREE.RingGeometry(0,130,96,40),new THREE.MeshStandardMaterial({color:new THREE.Color(0x6f8a84).convertSRGBToLinear(),roughness:1}));{const q=floor.geometry.attributes.position;for(let i=0;i<q.count;i++){const x=q.getX(i),y=q.getY(i),d=Math.hypot(x,y),k=Math.min(1,Math.max(0,(d-58)/30));q.setZ(i,-.05+k*(1.6*Math.sin(x*.09)*Math.cos(y*.07)+.8*Math.sin(x*.21+y*.17)))}floor.geometry.computeVertexNormals()}scene.add(floor);scene.fog=new THREE.Fog(new THREE.Color(0x0d3a45).convertSRGBToLinear(),110,250);
+for(const e of D.el){if(e.k==='room'){rooms.push(e);continue}const a=V.subarray(e.v[0]*3,(e.v[0]+e.v[1])*3),f=new Float32Array(a.length);for(let i=0;i<a.length;i++)f[i]=a[i]/D.scale;const G=new THREE.BufferGeometry();G.setAttribute('position',new THREE.BufferAttribute(f,3));G.setIndex(new THREE.BufferAttribute(I.subarray(e.i[0],e.i[0]+e.i[1]),1));G.computeVertexNormals();const m=new THREE.Mesh(G);m.userData=e;scene.add(m);items.push({e,m})}
+const ro=new ResizeObserver(()=>{const w=stage.clientWidth,h=stage.clientHeight;R.setSize(w,h);cam.aspect=w/h;cam.updateProjectionMatrix();draw()});ro.observe(stage);$('load').remove();apply();home();
+let dn;R.domElement.addEventListener('pointerdown',e=>dn=[e.clientX,e.clientY]);R.domElement.addEventListener('pointerup',e=>{if(dn&&Math.hypot(e.clientX-dn[0],e.clientY-dn[1])<6)pick(e)});
+$('views').querySelectorAll('[data-v]').forEach(b=>b.onclick=()=>{view=b.dataset.v;$('views').querySelectorAll('[data-v]').forEach(x=>x.setAttribute('aria-pressed',x===b));if(view==='sub'){phase=9;$('phase').value=9;$('pn').textContent=PH[9]}floor.visible=view!=='sub';apply();home()});
+$('cut').onclick=()=>{cut=!cut;$('cut').setAttribute('aria-pressed',cut);apply()};$('phase').oninput=()=>{phase=+$('phase').value;$('pn').textContent=PH[phase];apply()}}
+start().catch(e=>{const m=$('msg');if(m)m.textContent='The 3D view could not start in this browser. The rest of the page still works.';console.error(e)});
+}</script></body></html>

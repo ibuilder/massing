@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Ondine IFC models</title>
+<meta name="description" content="Load the submarine and station IFC files in the browser and download them.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600&family=Barlow:wght@400;600&display=swap">
+<style>
+:root{color-scheme:dark;--bg:#0b2f38;--deep:#07232b;--ink:#eaf3ef;--soft:#a9c6c5;--line:#2b5660;--hot:#ff6a3d;--pale:#d9e8e1}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Barlow,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3{font-family:"Barlow Condensed",Barlow,sans-serif;font-weight:600;line-height:1.05;margin:0}
+h1{font-size:clamp(32px,5vw,48px)}h2{font-size:clamp(28px,4vw,40px);margin-bottom:12px;text-wrap:balance}h3{font-size:22px}
+p{margin:0 0 14px;max-width:68ch}a{color:var(--pale)}
+.band{padding:clamp(32px,5vw,64px) max(16px,calc((100vw - 1200px)/2))}
+.deep{background:var(--deep)}.soft{color:var(--soft)}
+button,input{font:600 16px Barlow,system-ui,sans-serif}
+button{min-height:44px;padding:0 14px;border:1px solid var(--line);background:#0f3d48;color:var(--ink);border-radius:6px;cursor:pointer}
+button[aria-pressed=true]{background:var(--hot);border-color:var(--hot);color:#1d0a02}
+:focus-visible{outline:3px solid var(--pale);outline-offset:2px}
+input[type=range]{width:100%;height:44px;accent-color:var(--hot);margin:0}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+nav{display:flex;gap:4px 20px;flex-wrap:wrap;padding:6px 16px;background:var(--deep)}nav a{min-height:44px;display:flex;align-items:center;text-decoration:none}nav a[aria-current]{color:#ffb497;font-weight:600}
+</style></head><body>
+<nav><a href="index.html">Overview</a><a href="models.html" aria-current=page>IFC models</a><a href="drawings.html">Drawings</a><a href="https://github.com/ibuilder/ondine">Repository</a></nav>
+<style>
+#bar{padding:12px 16px;background:var(--deep);display:flex;flex-wrap:wrap;gap:8px;align-items:center}#bar a.dl,#bar label{min-height:44px;display:inline-flex;align-items:center;padding:0 14px;border:1px solid var(--line);border-radius:6px;font-weight:600;cursor:pointer;text-decoration:none}
+#v{position:relative;height:calc(100dvh - 190px);min-height:420px;background:radial-gradient(120% 90% at 60% 20%,#1c6472,#0d3a45 55%,#07232b)}#v canvas{display:block;touch-action:none}#say{position:absolute;left:12px;bottom:12px;max-width:min(420px,calc(100% - 24px));background:#07232bee;padding:10px 14px;border-radius:8px;margin:0;overflow-wrap:anywhere}
+#file{position:absolute;opacity:0;width:1px}#file:focus-visible+span{outline:3px solid var(--pale)}
+</style>
+<header style="padding:14px 16px;background:var(--deep)"><h1>IFC models</h1></header>
+<div id="bar"></div><div id="v"><p id="say" role="status">Starting</p></div>
+<script src="vendor/three.min.js"></script><script src="vendor/OrbitControls.js"></script><script src="vendor/web-ifc-api-iife.js"></script>
+<script>{
+const F=[['ondine-submarine','Submarine'],['benthos-station','Station'],['station-with-submarine-docked','Docked']],$=i=>document.getElementById(i),say=t=>$('say').textContent=t,v=$('v');
+$('bar').innerHTML=F.map(([f,n])=>`<button data-f="${f}" aria-pressed="false">${n}</button>`).join('')+'<a class="dl" id="dl" download>Download this IFC</a><label><input type="file" id="file" accept=".ifc"><span>Open your own IFC</span></label>';
+const R=new THREE.WebGLRenderer({antialias:true,alpha:true});R.outputEncoding=THREE.sRGBEncoding;R.setPixelRatio(Math.min(devicePixelRatio,2));v.prepend(R.domElement);
+const S=new THREE.Scene(),C=new THREE.PerspectiveCamera(40,1,.1,3000),O=new THREE.OrbitControls(C,R.domElement);S.add(new THREE.HemisphereLight(0xe6f7f5,0x24444b,1));const L=new THREE.DirectionalLight(0xffffff,.8);L.position.set(1,2,1.4);S.add(L);
+let G=new THREE.Group(),box=null,api,busy=false;S.add(G);const draw=()=>R.render(S,C);O.addEventListener('change',draw);
+const ro=new ResizeObserver(()=>{R.setSize(v.clientWidth,v.clientHeight);C.aspect=v.clientWidth/v.clientHeight;C.updateProjectionMatrix();draw()});ro.observe(v);
+async function show(buf,name){if(!api){api=new WebIFC.IfcAPI();api.SetWasmPath(new URL('vendor/',location.href).href,true);await api.Init()}
+say('Reading '+name);await new Promise(r=>setTimeout(r,30));const id=api.OpenModel(new Uint8Array(buf)),mats={};if(box){S.remove(box);box=null}G.traverse(o=>o.geometry&&o.geometry.dispose());S.remove(G);G=new THREE.Group();S.add(G);let n=0;
+api.StreamAllMeshes(id,m=>{n++;for(let i=0;i<m.geometries.size();i++){const p=m.geometries.get(i),g=api.GetGeometry(id,p.geometryExpressID),a=api.GetVertexArray(g.GetVertexData(),g.GetVertexDataSize()),ix=api.GetIndexArray(g.GetIndexData(),g.GetIndexDataSize()),N=a.length/6,P=new Float32Array(N*3),Q=new Float32Array(N*3);for(let k=0;k<N;k++)for(let j=0;j<3;j++){P[k*3+j]=a[k*6+j];Q[k*3+j]=a[k*6+3+j]}
+const B=new THREE.BufferGeometry();B.setAttribute('position',new THREE.BufferAttribute(P,3));B.setAttribute('normal',new THREE.BufferAttribute(Q,3));B.setIndex(new THREE.BufferAttribute(new Uint32Array(ix),1));const c=p.color,key=[c.x,c.y,c.z,c.w].join();mats[key]=mats[key]||new THREE.MeshStandardMaterial({color:new THREE.Color(c.x,c.y,c.z).convertSRGBToLinear(),transparent:c.w<1,opacity:c.w,side:THREE.DoubleSide,roughness:.65});
+const M=new THREE.Mesh(B,mats[key]);M.applyMatrix4(new THREE.Matrix4().fromArray(p.flatTransformation));const e=m.expressID;M.userData.e=e;G.add(M);g.delete()}});
+for(const M of G.children){if(!M.userData.n){try{const l=api.GetLine(id,M.userData.e);M.userData={n:l.Name?.value||'Unnamed',g:l.GlobalId?.value||'',d:l.Description?.value||''}}catch{}}}api.CloseModel(id);
+const b=new THREE.Box3();for(const M of G.children)if(!/Seabed datum|raft tether/.test(M.userData.n||''))b.expandByObject(M);const s=b.getSize(new THREE.Vector3()).length(),c=b.getCenter(new THREE.Vector3());O.target.copy(c);C.position.set(c.x+s*.55,c.y+s*.38,c.z+s*.62);C.near=s/500;C.far=s*20;C.updateProjectionMatrix();O.update();draw();document.body.dataset.parts=n;say(name+': '+n+' parts. Tap one to name it.')}
+async function pick(f){if(busy)return;busy=true;[...document.querySelectorAll('[data-f]')].forEach(b=>b.setAttribute('aria-pressed',b.dataset.f===f));$('dl').href='ifc/'+f+'.ifc';$('dl').hidden=false;try{say('Downloading '+f+'.ifc');const r=await fetch('ifc/'+f+'.ifc');if(!r.ok)throw Error(r.status);await show(await r.arrayBuffer(),f+'.ifc')}catch(e){say('This model could not be opened here. You can still download it.');console.error(e)}busy=false}
+document.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>pick(b.dataset.f));$('file').onchange=async e=>{const f=e.target.files[0];if(!f||busy)return;busy=true;$('dl').hidden=true;document.querySelectorAll('[data-f]').forEach(b=>b.setAttribute('aria-pressed','false'));try{await show(await f.arrayBuffer(),f.name)}catch(x){say('That file could not be read as IFC.')}busy=false};
+let d;R.domElement.addEventListener('pointerdown',e=>d=[e.clientX,e.clientY]);R.domElement.addEventListener('pointerup',e=>{if(!d||Math.hypot(e.clientX-d[0],e.clientY-d[1])>6)return;const b=R.domElement.getBoundingClientRect(),k=new THREE.Raycaster();k.setFromCamera(new THREE.Vector2((e.clientX-b.left)/b.width*2-1,1-(e.clientY-b.top)/b.height*2),C);const h=k.intersectObjects(G.children)[0];if(box){S.remove(box);box=null}if(h){const u=h.object.userData;box=new THREE.BoxHelper(h.object,0xffffff);S.add(box);say([u.n,u.d,u.g].filter(Boolean).join('. '))}draw()});
+pick((location.hash.slice(1)&&F.some(f=>f[0]===location.hash.slice(1)))?location.hash.slice(1):F[0][0]);
+}</script></body></html>

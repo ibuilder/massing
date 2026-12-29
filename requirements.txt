@@ -1,0 +1,11 @@
+ifcopenshell==0.9.0.post1
+numpy==2.5.3
+trimesh==5.2.6
+manifold3d==4.0.0
+shapely==2.2.0
+scipy==1.18.1
+networkx==3.7
+mapbox_earcut==2.1.0
+CairoSVG==2.9.1
+pytest==9.1.1
+playwright==1.63.0
