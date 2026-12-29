@@ -980,6 +980,9 @@ let roomTabsActive = "model";
  * here would be a temporal-dead-zone `ReferenceError` on boot. `applyPersona` pushes instead.
  */
 let personaRoomOrder: readonly string[] | null = null;
+// Declared here, not beside `connectNotifications`, for the reason above: the first paint reads them on boot.
+let notifStream: { retry: () => void; close: () => void } | null = null;
+let notifLive: { room: string; count: number; refused: string | null } | null = null;
 
 function paintRoomTabs(active?: string) {
   if (active) roomTabsActive = active;
@@ -2061,9 +2064,6 @@ async function applyCapabilities() {
  * element the strip rebuilds on every render. The count and the refusal land on the room
  * `preselectedRoom("construction")` resolves to — derived, never a second list.
  */
-let notifStream: { retry: () => void; close: () => void } | null = null;
-let notifLive: { room: string; count: number; refused: string | null } | null = null;
-
 function connectNotifications() {
   if (!projectId) return;
   notifStream?.close();

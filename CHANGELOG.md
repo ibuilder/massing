@@ -12,6 +12,11 @@ Several finished branches and an outside dependency contribution were waiting un
 entries below for: the audit sweep (DASH-TERMINAL onward), generated apartment floors with the NYC lot lookup and code
 screen, trade scopes, and the edit-gizmo extraction from `app.ts`.
 
+**Fixed: the web app failed to start.** The audit sweep's notification badge added a variable the first paint reads
+about a thousand lines before it was declared, so every page load threw and the viewer never mounted. It never
+reached a release. Typecheck, lint, the build and every unit test passed, because none of them ran the entry
+module; `apps/web/src/boot.test.ts` now does.
+
 **Fixed: composed sheets ran views through the title block.** Both sheet composers moved the drawing area down by
 the title block's height while the renderers draw that block at the bottom of the page, so every composed sheet
 had an empty band on top and its last row under the title block. `sheet_regions` reported the block at the top as

@@ -245,6 +245,12 @@ Both sheet composers placed views as if the title block were at the top of the p
 the bottom. Each composer had tests, and the tests compared composer with composer. **Assert against the consumer
 that draws, prints or ships the result.** When you fix one of a pair, open the other before you close the item.
 
+### Open the app before you call a web change done
+
+On 2026-12-29 a branch with 5,013 passing tests, a clean typecheck and a clean build did not start: `main.ts` read a
+`let` before its declaration, through a function call, which TypeScript does not report. `boot.test.ts` now imports
+the entry module, which covers evaluation and nothing after it. Load the page and read its console as well.
+
 ### An advisory with no fix still has an answer
 
 "No fixed release" ends the version question, not the exposure question. Ask which *code path* is affected and
