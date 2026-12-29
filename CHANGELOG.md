@@ -42,6 +42,18 @@ missed `ready`. `live_states` is the **complement** of terminal rather than a se
 because the allowlist is the half that went stale: a state is live or finished, with no third set to
 forget.
 
+**Added — a scope for every trade.** Generating a building now writes a bid package per trade (up to 18), each
+with its scope clauses and specification sections, in place of four broad packages. The model adjusts them: no structural
+steel on a concrete frame, no elevator package without an elevator. The Bids panel checks the set for trades with
+no package, sections nobody or two packages carry, firestopping a trade dropped, and exclusions that hand work to a trade
+not on the job. A subcontract awarded from a bid prints that package's scope, and the exhibit composer opens on it.
+Clauses and section catalog come from ScopeMaker; `scripts/gen_scope_sections.py` refreshes the catalog.
+
+**Fixed — the model-to-package scope check failed** on any package whose specification sections were entered in the
+register's own table.
+
+Other layouts keep their previous behaviour, including the first three defects above.
+
 Both sets are resolved per module from the workflow **in force**, so a project that overrode its
 workflow gets its own answer — asserted through the route: the same RFI in the same `answered`
 state, past due, is open on one project and finished on another purely because of the transitions

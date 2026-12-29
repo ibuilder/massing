@@ -121,6 +121,15 @@ def contract_document(pid: str, key: str, rid: str, doc: str = "agreement",
                     headers={"Content-Disposition": f'inline; filename="{doc}-{rid}.pdf"'})
 
 
+@router.get("/projects/{pid}/contracts/{key}/{rid}/exhibit")
+def contract_exhibit_clauses(pid: str, key: str, rid: str, db: Session = Depends(get_db),
+                             _: str = Depends(require_role("viewer"))):
+    """The clause ids this record's Exhibit A prints when nobody overrides them: its own stored selection,
+    else the one on the bid package it was awarded from, else the default for its trade. The composer opens
+    on these, so opening it and saving cannot quietly swap an agreed scope for the trade's default."""
+    return {"clauses": contracts.exhibit_clause_ids(db, key, pid, rid)}
+
+
 @router.get("/projects/{pid}/contracts/{key}/{rid}/exhibit.docx")
 def contract_exhibit_docx(pid: str, key: str, rid: str, clauses: str | None = None,
                           attach: bool = False, db: Session = Depends(get_db),

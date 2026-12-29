@@ -148,6 +148,10 @@ export function withContracts<TBase extends Ctor<HttpCore>>(Base: TBase) {
     const q = new URLSearchParams(clauses ? { clauses } : {}).toString();
     return this.url(`/projects/${pid}/contracts/${key}/${rid}/exhibit.docx${q ? `?${q}` : ""}`);
   }
+  /** The clause ids this record's Exhibit A prints: its own selection, the awarded package's, or the trade default. */
+  recordExhibit(pid: string, key: string, rid: string) {
+    return this.json<{ clauses: string[] }>(`/projects/${pid}/contracts/${key}/${rid}/exhibit`);
+  }
   /** Scope-of-work clause library for composing Exhibit A (ids + titles, no bodies).
    *
    * `trade` or `division` narrows the catalog. Pass one whenever the record has a trade: the library

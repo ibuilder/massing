@@ -207,6 +207,21 @@ export interface SubmittalRegister {
   rows: SubmittalRow[];
 }
 
+interface SectionFinding { section: string; title: string; division: string; packages: string[] }
+/** What `/bidding/scope-coverage` found. `model_checked` false means missing trades could not be tested. */
+export interface ScopeCoverage {
+  packages: { id: string; ref: string | null; name: string; trade: string | null; division: string | null;
+    budget: number | null; basis: string | null; section_count: number }[];
+  model_checked: boolean; finding_count: number;
+  missing_trades: { division: string; name: string; trade: string; discipline: string; cost_code: string | null;
+    basis: string; why: string; sections: number }[];
+  gaps: SectionFinding[]; dropped_shared: SectionFinding[]; overlaps: SectionFinding[]; shared: SectionFinding[];
+  handoffs: { package: string; division: string; division_name: string | null; text: string }[];
+  by_others: { package: string; text: string }[];
+  same_division: { division: string; packages: string[] }[];
+  unrecognised: string[]; unbudgeted: string[]; decisions: string[]; note: string;
+}
+
 export function withProcurement<TBase extends Ctor<HttpCore>>(Base: TBase) {
   return class Procurement extends Base {
   /** PROCURE-LEVEL: group QTO line items into buyout packages (each with an RFQ scope to send out). */
@@ -427,6 +442,15 @@ export function withProcurement<TBase extends Ctor<HttpCore>>(Base: TBase) {
    *  and the per-discipline one, nested, was not. */
   scopeGap(pid: string) {
     return this.json<ScopeGapResult>(`/projects/${pid}/bidding/scope-gap`);
+  }
+  /** scopeCoverage — the trade packages checked against the building and each other. */
+  scopeCoverage(pid: string) {
+    return this.json<ScopeCoverage>(`/projects/${pid}/bidding/scope-coverage`);
+  }
+  /** writeTradeScopes — a bid package for every trade the building needs and the project lacks. */
+  writeTradeScopes(pid: string) {
+    return this.json<{ created: string[]; already_present: string[]; decisions: string[]; coverage: ScopeCoverage }>(
+      `/projects/${pid}/bidding/trade-scopes`, { method: "POST" });
   }
   /** inviteBidders — record companies invited to bid on a package. */
   inviteBidders(pid: string, packageId: string, companies: string[]) {
