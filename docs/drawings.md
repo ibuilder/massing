@@ -4,7 +4,8 @@
 to [client-vs-server.md](client-vs-server.md): drawing generation is entirely server-side, and this
 doc explains what runs where inside that half.*
 
-Everything below was measured against the tree at v0.3.913, not summarised from memory. Where the
+Everything below was measured against the tree, first at v0.3.913 and again on 2026-12-29, not summarised
+from memory. Where the
 code and this page could drift, the enforcing test is named — prose is not a check.
 
 ---
@@ -14,7 +15,7 @@ code and this page could drift, the enforcing test is named — prose is not a c
 A drawing is **derived from the IFC**, never captured from the screen. The model is baked once into
 triangle meshes, each keeping its `GlobalId`; a *view* is a geometric operation over those meshes
 (cut, project, silhouette) that yields polylines; a *sheet* places views into a page layout with a
-titleblock; a *renderer* writes that layout as SVG, DXF or PDF. Because every stage carries the
+title block along the **bottom** edge; a *renderer* writes that layout as SVG, DXF or PDF. Because every stage carries the
 GlobalId through, a drawing is clickable and reconcilable against the model — which is the whole
 reason it is not a screenshot.
 
@@ -51,14 +52,15 @@ All under `/projects/{pid}/drawings/`.
 | `plan.svg` · `section.svg` · `elevation.svg` | a single view |
 | `plan.dxf` · `section.dxf` · `elevation.dxf` | the same, as CAD linework |
 | `sheet.svg` · `sheet.dxf` · `sheet.pdf` | a composed sheet with titleblock |
+| `layout.svg` · `layout.pdf` | POST paper-space viewports: fixed scale, cropped, class freeze |
 | `{drawing_id}/revise` | issue a revision |
 
-The `sheet.*` endpoints take `sheet` (number, e.g. `A-101`), `page`, `purpose`, `rev` and `scale`.
-**They do not take view specs** — the views are chosen server-side by `default_sheet()`, which samples
-up to four storeys evenly plus a section and an elevation. A caller cannot currently say *which*
-views it wants; see [ADR-001](internal/adr-001-sheet-composition.md).
+The `sheet.*` endpoints take `sheet` (number, e.g. `A-101`), `page`, `purpose`, `rev`, `storey` and `views`.
+Leave `views` out and `default_sheet()` chooses: up to four storeys sampled evenly, plus a section and an
+elevation. Or name them in order, `views=plan@0,plan@3.5,section:x@12.5,axon`, so a sheet stays a link you can
+send. A token it cannot parse is a 400 that names the token; it never drops a view quietly.
 
-Pages are `A4`, `A3` (default) and `A1`, in points — `PAGES` in
+Pages are `A0` to `A4` (`A3` is the default) and `ARCH-A` to `ARCH-D`, in points — `PAGES` in
 [`services/data/src/aec_data/drawings.py`](../services/data/src/aec_data/drawings.py).
 
 ---
@@ -92,17 +94,10 @@ projection angle — which is why the axonometric's angle had to be called `elev
 that the *spec key* is `azimuth`/`elevation_angle` while the *function parameters* on
 `axon_outlines()` are `azimuth_deg`/`elevation_deg`. Read the call site, not the neighbouring key.
 
-**2. An unknown `kind` currently renders a PLAN.** `_view_for_spec()` branches on `section`, then
-`elevation`, then falls through. Measured at v0.3.913:
-
-```
-spec kind='plan'   ->  label='PLAN'      sub='cut @ 1.20 m'
-spec kind='axon'   ->  label='ISO VIEW'  sub='cut @ 1.20 m'    ← a plan, titled ISO VIEW
-```
-
-The title comes from the caller, so a sheet can **say one thing and draw another**. This is a known
-defect with a decision recorded against it — [ADR-001](internal/adr-001-sheet-composition.md),
-action items 1–2. Do not rely on the fall-through.
+**2. An unknown `kind` raises.** `_view_for_spec()` refuses a kind it does not know and names the ones it does.
+It used to fall through to a plan, so a sheet could be titled ISO VIEW and draw a plan. Keep the refusal: the
+title comes from the caller, so nothing on the page would show the substitution.
+[`services/api/test_view_kind_dispatch.py`](../services/api/test_view_kind_dispatch.py) holds it.
 
 **3. An axonometric has no paper scale.** It must report `NTS` and must not claim a
 denominator — a scale bar on an axonometric is a false statement on a document an engineer may seal.
@@ -118,13 +113,13 @@ This is the subsystem's one real architectural wrinkle, and it will bite you if 
 |---|---|---|
 | layout | uniform fit-to-cell grid (`cols`) | paper-space viewports (`rect`, `scale`, `classes`, clipping) |
 | dispatch | `_view_for_spec()` | `_view_polys()`, falling back to `_view_for_spec()` |
-| knows `axon` | **no** | **yes** |
-| used by | `sheet.svg` · `sheet.dxf` · `sheet.pdf` | the sheet-regions endpoint, presets |
+| knows `axon` | yes | yes |
+| used by | `sheet.svg` · `sheet.dxf` · `sheet.pdf` | `layout.svg` · `layout.pdf` · the sheet-regions endpoint, presets |
 
-`sheet_layout.py` describes itself as *"the mature endpoint of that idea"* and is five weeks newer,
-but the three user-facing sheet routes still run the older grid composer. **A view kind added only to
-`_view_polys` is invisible to every shipping sheet route** — which is exactly how `axon` came to work
-in one path and silently render a plan in the other.
+They share the view dispatcher now, and a test asserts they agree on every kind. **They do not share placement**,
+and that is where the next pair of defects hid: both moved the drawing area down by the title block's height while
+the renderers draw the block at the bottom, so the last row of views ran through it. A change to margins, the
+title block or the drawable area has to be made in both, and `sheet_regions()` has to report the same rectangles.
 
 **If you are adding a view kind:** put it in `_view_for_spec()`, the shared helper, so both composers
 see it. Full reasoning and the decision on whether to unify the two:

@@ -37,8 +37,8 @@ arbitrary executable hooks.
   to our *existing* `ruff --fix` / `eslint --fix` — no third-party bodies, no network. (Opt-in: it would run
   automatically on every edit for anyone with the repo, so decide as a team before committing it.)
 - **No wholesale `/plugin marketplace add` + install** of unreviewed marketplaces.
-- **No PR-diff security-review Action** — `main` ships **direct-to-main (no PRs)**, so it wouldn't fire;
-  CodeQL + `.github/workflows/security.yml` + the `security-monitoring` skill already cover it.
+- **No PR-diff security-review Action** — releases still ship **direct-to-main**, so it would miss them, and on
+  the pull requests that now exist it would repeat what already runs there: CodeQL + `.github/workflows/security.yml` + the `security-monitoring` skill already cover it.
 
 ## Authoring more
 Put a new skill at `.claude/skills/<name>/SKILL.md` with YAML frontmatter (`name`, `description`) + a concise

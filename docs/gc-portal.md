@@ -85,6 +85,15 @@ Each step is gated by the acting party's role, linked with `POST /modules/{key}/
 and stamped to the activity timeline. **Approved/executed CORs flow into the contract sum**
 (G702 line 2) and the revised budget (Cost Summary).
 
+## Trade scopes and scope coverage
+
+`POST /projects/{id}/bidding/trade-scopes` writes a bid package, with clauses and specification sections, for
+every trade the model's building needs and the project does not have. `GET …/bidding/scope-coverage` compares the
+packages with the building and with each other: missing trades, sections nobody carries, work bought twice, and
+exclusions that point at a trade not on the job. Coverage works without a model, reports `model_checked: false`,
+and then skips the missing-trade check. The engine is `services/api/src/aec_api/trade_scopes.py`; the panel is
+described in [Records and registers](user-guide/modules.md#trade-scopes-who-carries-what).
+
 ## Financials
 
 - **Project Budget (GMP)** — `GET /projects/{id}/budget/gmp` assembles the Guaranteed Maximum

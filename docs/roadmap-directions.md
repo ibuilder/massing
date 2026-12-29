@@ -230,6 +230,28 @@ mid-construct. A resolution once passed every marker grep and failed to compile.
 
 **Resolve, then compile.** A presence check is necessary and not sufficient.
 
+**Prose has no compiler, so read the resolved region.** On 2026-12-29 a "keep both" in `CHANGELOG.md` put one
+item's entry in the middle of another's, under the wrong heading, and carried across a sentence whose subject
+existed only on the source branch. Every doc gate passed. Give a new entry its own `###` heading: a bare bold
+paragraph has nothing for a merge to anchor to.
+
+**Two branches can solve the same problem without conflicting enough to say so.** `nyc_lots.py` and `nyc_site.py`
+were written days apart for the same lookup. Before merging a second branch, list its new files beside the ones
+already merged and compare what they are *for*. Take one engine, and record which one was left and why.
+
+### Two implementations of one layout agree with each other and can both be wrong
+
+Both sheet composers placed views as if the title block were at the top of the page, and the renderers drew it at
+the bottom. Each composer had tests, and the tests compared composer with composer. **Assert against the consumer
+that draws, prints or ships the result.** When you fix one of a pair, open the other before you close the item.
+
+### An advisory with no fix still has an answer
+
+"No fixed release" ends the version question, not the exposure question. Ask which *code path* is affected and
+whether we need it. `orjson` had two unfixed heap overflows behind every API response, and one serializer option
+avoided both. Record it in `docs/internal/dependency-advisories.md` with what it cost and what would reverse it,
+and act on the re-review dates already there: the first one had passed seven weeks before anybody opened the file.
+
 ### Undoing an edit — `checkout --` restores from a STALE HEAD here
 
 `git checkout -- <file>` restores from **HEAD**, not from "before my last change", so it discards every

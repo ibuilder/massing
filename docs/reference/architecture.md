@@ -60,13 +60,13 @@ in-browser CAD kernel. That is the single most consequential decision in the cod
 ## Repository layout
 
 ```
-apps/web/              Vite + TS app — viewer, authoring, shell (297 TS files, 77 vitest files)
+apps/web/              Vite + TS app — viewer, authoring, shell (881 TS files, 371 of them vitest)
 apps/editor-bridge/    Bonsai-MCP config + authoring recipes (desktop path)
 apps/web/src-tauri/    Desktop packaging
 services/converter/    IFC→.frag (Node) + optional RVT→IFC via APS (paid, flagged)
-services/api/          FastAPI — 66 routers: BCF, properties, exports, clash/validate,
+services/api/          FastAPI — 68 routers: BCF, properties, exports, clash/validate,
                          drawings, edit/publish, GC portal, cost, schedule, dashboard
-services/api/modules/  133 module.json definitions — one register each
+services/api/modules/  139 module.json definitions — one register each
 services/data/         IfcOpenShell — index, QTO, COBie, spaces, schedule, clash, IDS,
                          drawings, edit, massing (zoning→IFC), families
 packages/shared-types/ Types shared between web and services

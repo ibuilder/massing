@@ -395,7 +395,10 @@ try:
         # OPT_NON_STR_KEYS mirrors stdlib json (int-keyed rollups, e.g. escalation's by_level {3:1});
         # OPT_SERIALIZE_NUMPY mirrors it for numpy.float64 — a float SUBCLASS stdlib accepted
         # silently, which the analysis engines (takeoff/finance/geometry) emit throughout.
-        _OPTS = _orjson.OPT_NON_STR_KEYS | _orjson.OPT_SERIALIZE_NUMPY
+        # OPT_INDENT_2 is a SECURITY choice, not formatting: orjson's compact serializer has two unfixed
+        # out-of-bounds writes reachable from response content (CVE-2026-111186, CVE-2026-120506; see
+        # docs/internal/dependency-advisories.md). The indented serializer is a separate code path.
+        _OPTS = _orjson.OPT_NON_STR_KEYS | _orjson.OPT_SERIALIZE_NUMPY | _orjson.OPT_INDENT_2
 
         def render(self, content: object) -> bytes:
             return _orjson.dumps(content, option=self._OPTS)

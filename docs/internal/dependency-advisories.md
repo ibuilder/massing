@@ -13,7 +13,8 @@ An entry here is a decision with a re-review date, not a dismissal.
 
 ## `diskcache` 5.6.3 — CVE-2025-69872 / PYSEC-2026-2447 — MODERATE — **carried**
 
-*Recorded 2026-08-09. Re-review 2026-11-09, or immediately if a fixed release appears.*
+*Recorded 2026-08-09. Re-reviewed 2026-12-29: still no fixed release, `AEC_BAKE_SHARE_DIR` is still unset by
+default, still carried. Re-review 2027-03-29, or immediately if a fixed release appears.*
 
 **The advisory.** diskcache deserializes cached values with `pickle`. Anything that can write into
 the cache directory can therefore run code in the process that next reads it. No fix is published;
@@ -66,6 +67,44 @@ which would remove the fact this entry mostly rests on.
 **Follow-up worth doing separately:** run the containers with a read-only root filesystem and an
 explicit writable mount. Not a response to this advisory — it is ordinary hardening that nothing in
 this repo currently does, discovered while checking a claim made about it.
+
+---
+
+## `orjson` 3.12.0 — four advisories, no fix as of 3.13.0 — **vulnerable paths not used**
+
+*Recorded 2026-12-29. Re-review 2027-01-29, or immediately if a fixed release appears.*
+
+| advisory | what it is | reachable here before? |
+|---|---|---|
+| CVE-2026-111186 (3.12.0, 3.13.0) | `dumps`, compact format: strings eat the space reserved for later numbers, heap overflow | **yes**, every default API response |
+| CVE-2026-120506 (3.10.6 to 3.13.0) | `dumps`, compact format: closing brackets of nested arrays written past the buffer | **yes**, same path |
+| CVE-2026-111182 | `loads` reuses a cached key on a hash match without comparing it | yes, the property index of an uploaded model |
+| CVE-2026-111189 | `loads` on a released `memoryview` | no, we never pass one |
+
+**This one was not carried on an exposure argument, because the argument fails.** Response bodies contain record
+text that any project member can write, next to numbers. So the code stops using the affected paths instead:
+
+- both `dumps` calls (`main.py`, `model_index.py`) pass `OPT_INDENT_2`. The first two advisories place the defect
+  in the compact serializer, and the indented one is separate code. That rests on the advisories' description of
+  the defect. It was not confirmed by reproducing the overflow.
+- `model_index._loads` is the standard library's `json.loads`.
+
+**Cost, measured on a 2 MB response:** 3.7 ms becomes 5.5 ms, against 30.8 ms for the standard library, and 222 KB
+becomes 245 KB after gzip. Reading a 924 KB property index takes about 8 ms longer, once per cache load.
+
+**Why not downgrade.** Releases before 3.10.6 predate both overflows, but they carry older recursion advisories and
+the key-cache defect. **What would change it:** a fixed release. Take it, then drop `OPT_INDENT_2` and restore
+`orjson.loads` in the same change. `test_orjson_paths.py` holds the two calls until then.
+
+---
+
+## `pillow` 13.0.0 — CVE-2026-137940 — **carried**
+
+*Recorded 2026-12-29. Re-review 2027-03-29, or immediately if a fixed release appears.*
+
+`ImageMath` integer division of `INT32_MIN` by `-1` crashes the process. Nothing in `services/` calls `ImageMath`,
+and neither do `reportlab` or `pypdf`, which are the packages that hand images to Pillow here (searched
+2026-12-29). **What would change it:** any use of `ImageMath` on an uploaded image.
 
 ---
 

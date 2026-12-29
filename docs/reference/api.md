@@ -3,7 +3,7 @@
 **The authoritative reference is `/docs` on a running instance** — FastAPI generates it from the code, so
 it cannot be stale. This page is the map: what exists, grouped by what you are trying to do.
 
-66 routers. The selection below is the significant surface, not the complete one.
+68 routers. The selection below is the significant surface, not the complete one.
 
 ## Conventions
 
@@ -42,6 +42,7 @@ GET    /reference/authoring-matrix            recipe coverage matrix
 ```
 POST   /projects/{id}/generate/massing        zoning → IFC massing + acquisition proforma
 POST   /generate/massing/preview              stateless: program + proforma, no model written
+GET    /opendata/nyc-lot?address=|bbl=        NYC tax lot → size, zoning, base FAR, massing inputs
 GET    /families/catalog                      starter IFC family library
 GET    /content/catalog                       site content (logistics / furniture / landscaping)
 ```
@@ -141,6 +142,8 @@ POST   /projects/{id}/capital-call            pro-rata investor allocation
 POST   /projects/{id}/distribution
 GET    /projects/{id}/bidding/itb             ITB coverage tracking
 POST   /projects/{id}/bidding/packages/{id}/invite
+POST   /projects/{id}/bidding/trade-scopes    write a package for every trade the model needs
+GET    /projects/{id}/bidding/scope-coverage  missing trades, uncarried sections, double-buys
 ```
 
 ## Exports

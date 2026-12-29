@@ -4,12 +4,39 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 (Windows / macOS / Linux); the updater always serves the latest. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/).
 
-## Dependency security
-
-- Refresh the web toolchain and affected transitive packages, and rebuild the Python runtime lock for the published security fixes.
-- Apply PDF stamps and professional seals to a writer-owned page for compatibility with pypdf 7.
-
 ## Unreleased
+
+### Every pending line of work on one branch, dependencies current, docs re-measured
+
+Several finished branches and an outside dependency contribution were waiting unmerged. They are combined here, with
+entries below for: the audit sweep (DASH-TERMINAL onward), generated apartment floors with the NYC lot lookup and code
+screen, trade scopes, and the edit-gizmo extraction from `app.ts`.
+
+**Fixed: composed sheets ran views through the title block.** Both sheet composers moved the drawing area down by
+the title block's height while the renderers draw that block at the bottom of the page, so every composed sheet
+had an empty band on top and its last row under the title block. `sheet_regions` reported the block at the top as
+well. Held by `test_view_kind_dispatch.py`.
+
+**Security: every dependency advisory with a published fix is cleared** in the npm, Python and Rust locks,
+including the critical one in the iOS bridge (CAP-IOS-CRIT, now `@capacitor/ios` 8.7.2). PDF stamps and seals are
+applied to a writer-owned page, as pypdf 7 requires. The base images are on current digests.
+
+**Security: API responses no longer use orjson's compact serializer.** It has two unfixed out-of-bounds writes
+that response content can reach. Responses and the stored property index are written indented, which is a separate
+code path, and the index is read back with the standard library. On a 2 MB payload that is 5.5 ms instead of
+3.7 ms, and about 10% more bytes after gzip. The reasoning is in `docs/internal/dependency-advisories.md`.
+
+### TRADE-SCOPES — a scope for every trade, checked for gaps and double-buys
+
+Generating a building now writes a bid package per trade (up to 18), each
+with its scope clauses and specification sections, in place of four broad packages. The model adjusts them: no structural
+steel on a concrete frame, no elevator package without an elevator. The Bid leveling panel checks the set for trades with
+no package, sections nobody or two packages carry, firestopping a trade dropped, and exclusions that hand work to a trade
+not on the job. A subcontract awarded from a bid prints that package's scope, and the exhibit composer opens on it.
+Clauses and section catalog come from ScopeMaker; `scripts/gen_scope_sections.py` refreshes the catalog.
+
+**Fixed — the model-to-package scope check failed** on any package whose specification sections were entered in the
+register's own table.
 
 ### DASH-TERMINAL — the GC dashboard's headline KPIs ran on two hardcoded state sets across 139 module workflows
 
@@ -46,18 +73,6 @@ CORs, `open_issues` missed `resolved`/`assigned`, `open_quality` missed `disposi
 missed `ready`. `live_states` is the **complement** of terminal rather than a second allowlist,
 because the allowlist is the half that went stale: a state is live or finished, with no third set to
 forget.
-
-**Added — a scope for every trade.** Generating a building now writes a bid package per trade (up to 18), each
-with its scope clauses and specification sections, in place of four broad packages. The model adjusts them: no structural
-steel on a concrete frame, no elevator package without an elevator. The Bids panel checks the set for trades with
-no package, sections nobody or two packages carry, firestopping a trade dropped, and exclusions that hand work to a trade
-not on the job. A subcontract awarded from a bid prints that package's scope, and the exhibit composer opens on it.
-Clauses and section catalog come from ScopeMaker; `scripts/gen_scope_sections.py` refreshes the catalog.
-
-**Fixed — the model-to-package scope check failed** on any package whose specification sections were entered in the
-register's own table.
-
-Other layouts keep their previous behaviour, including the first three defects above.
 
 Both sets are resolved per module from the workflow **in force**, so a project that overrode its
 workflow gets its own answer — asserted through the route: the same RFI in the same `answered`

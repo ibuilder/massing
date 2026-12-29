@@ -99,7 +99,8 @@ element for its **5D** cost readout, then the **cost heatmap** coloring the buil
 5. **Finance** → cost budget → **Apply** → **Sources & Uses** → tune drivers → read the returns bar.
 6. **📄 Investment memo** + **📊 Pitch deck** PDFs. Then the capital chain: **sync the GMP** to hard cost, model **construction-loan draws**, export the **lender draw-request** PDF.
 7. **Planning** room — *take it off, estimate it, bid it, buy it out, contract it and get it approved.*
-   Run a **takeoff** against the model, build the **estimate** from it, send a **bid package**, level
+   Run a **takeoff** against the model, build the **estimate** from it, read **Trade scopes** for work
+   nobody carries or two trades both carry, send a **bid package**, level
    the returns, and buy the scope out into a subcontract. This is the room where a quantity becomes a
    number somebody has agreed to.
 8. **＋ New** project → **Schedule** room → create an RFI → **4D sequence** scrub → **Ask AI**.

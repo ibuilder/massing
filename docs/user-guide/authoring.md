@@ -83,6 +83,20 @@ statelessly, writing no model — useful for screening sites.
 This is the "generate, then model by hand" path: the generator gets you a defensible starting envelope,
 and the Draft tools take it from there.
 
+**Apartment floors are planned before they are drawn.** The corridor, core and both stairs are placed first, and
+units take the frontage that is left, with demising walls, corridor walls and a door for each. The proforma prices
+the units that were drawn. On a tight plate that can be fewer than the zoning arithmetic allows; when it is, the
+result shows both numbers.
+
+**On a New York City site**, enter the address or BBL in the zoning form and press **Look up lot**. It fills lot
+size, zoning and base FAR from the city's tax-lot file, plus height, rear yard and coverage where the zoning
+district alone decides them. Anything it leaves blank was not in the file. Several matches are listed for you to
+choose from. The lookup needs an internet connection; the rest of the form does not.
+
+NYC residential schemes also get a **code screen**: the plan measured against cited sections of the 2022 Building
+Code, 2022 Fire Code and 2025 Energy Code. Each line reads `ok`, `fail` or `verify`, and the result lists what was
+not checked. It is an early-design screen, not a code review.
+
 ## Bringing in other geometry
 
 | Input | Becomes |

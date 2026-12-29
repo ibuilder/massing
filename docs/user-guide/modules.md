@@ -1,7 +1,7 @@
 # Records and registers
 
 A **module** is a record type: RFIs, submittals, change orders, pay applications, punch items, leases,
-work orders — anything with a form, a list and a workflow. There are **133** of them, and each is one
+work orders — anything with a form, a list and a workflow. There are **139** of them, and each is one
 folder of plain JSON. No code.
 
 ## How a module works
@@ -65,6 +65,24 @@ Grouped by the room they live in. This is a map, not the catalog — `GET /modul
 | **Cost** | Budget, cost codes, change orders, pay applications (G702/G703), T&M tickets, WIP, earned value, ledger, certified payroll (WH-347) |
 | **Work** | The queue itself — not a register |
 | **Operate** | CMMS work orders, preventive maintenance, asset register, facility condition assessment, utility meters, reserve study and capital plan, CAM reconciliation, post-occupancy evaluation |
+
+## Trade scopes: who carries what
+
+**Planning → AI Assist → ⚖️ Bid leveling → Trade scopes.** Generating a building writes one bid package per trade, up to 18, each with
+its scope clauses and specification sections. The model adjusts the set: no structural steel on a concrete frame,
+no elevator package without an elevator. For a model you uploaded or drew, press **Write missing trade scopes**;
+packages you already have are left alone.
+
+The panel then reads the packages against the building and each other, and lists:
+
+- a trade the building needs that has no package;
+- a specification section nobody carries, or that two packages both carry;
+- shared work a trade dropped, such as its own firestopping;
+- an exclusion that hands work to a trade that is not on the job.
+
+Choices the model cannot settle, such as a fire pump or the facade system, come back under **Decide before
+sending** and are never defaulted into a contract. **Without a model the panel cannot see a missing trade, and it
+says so.** A subcontract awarded from a bid prints that package's scope as its Exhibit A.
 
 ## Documents and reporting
 
