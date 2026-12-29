@@ -12,6 +12,6 @@ jobs:
       - uses: actions/setup-python@v5
         with: { python-version: "3.13" }
       - run: pip install -r requirements.txt
-      - run: python -m pytest -q
+      - run: python -m pytest -q tests
         env: { PYTHONPATH: massing/services/data/src }
       - run: python tests/browser.py

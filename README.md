@@ -31,7 +31,7 @@ export PYTHONPATH=massing/services/data/src
 python build.py            # docs/ifc
 python tools/export.py     # docs/model.json for the overview page
 python draw.py             # docs/drawings, about four minutes
-python -m pytest           # sums and models
+python -m pytest tests         # sums and models
 python tests/browser.py    # needs Chrome
 ```
 
