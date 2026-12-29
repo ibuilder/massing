@@ -16,7 +16,9 @@ afterEach(() => { vi.unstubAllGlobals(); document.body.innerHTML = ""; });
 
 it("main.ts boots against index.html without throwing", async () => {
   const html = readFileSync(resolve(process.cwd(), "index.html"), "utf8");
-  document.body.innerHTML = (/<body[^>]*>([\s\S]*)<\/body>/.exec(html)?.[1] ?? "").replace(/<script[\s\S]*?<\/script>/g, "");
+  const page = new DOMParser().parseFromString(html, "text/html");
+  page.querySelectorAll("script").forEach((s) => s.remove());
+  document.body.replaceChildren(...page.body.childNodes);
   expect(document.querySelector("#container"), "index.html did not load; the import below would prove nothing").toBeTruthy();
   vi.stubGlobal("fetch", () => new Promise<Response>(() => undefined));
   await import("./main");

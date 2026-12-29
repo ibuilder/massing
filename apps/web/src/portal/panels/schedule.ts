@@ -213,7 +213,7 @@ export async function renderScheduleViews(ctx: PanelContext, m: ModuleDef) {
         ? a.alerts.map((al) => `<div class="meta" style="margin:2px 0">${dot[al.level] ?? "•"} <b>${esc(al.title)}</b> — ${esc(al.detail)}${al.ref ? ` <span style="opacity:.6">[${esc(al.ref)}]</span>` : ""}</div>`).join("")
         : `<div class="meta">🟢 No schedule alerts.</div>`;
       showDrawer(`<div class="dash-card"><div class="section-title">🔔 Schedule alerts · ${a.counts.high} high · ${a.counts.medium} medium · ${a.counts.low} low</div>${rows}</div>`);
-    } catch (e) { showDrawer(`<div class="dash-card"><div class="meta">Alerts unavailable: ${(e as Error).message}</div></div>`); }
+    } catch (e) { showDrawer(`<div class="dash-card"><div class="meta">Alerts unavailable: ${esc((e as Error).message)}</div></div>`); }
   };
   statusBtn.onclick = async () => {
     showDrawer(`<div class="dash-card"><div class="meta">Reading the schedule…</div></div>`);
@@ -247,7 +247,7 @@ export async function renderScheduleViews(ctx: PanelContext, m: ModuleDef) {
           ? `<div class="meta" style="margin-top:6px">${ignored.length} activity(s) had an actual date AFTER the data date, which was disregarded: ${esc(ignored.map((a) => a.ref).join(", "))}</div>`
           : "")
         + `<div class="meta" style="margin-top:6px;opacity:.7">${esc(r.note)}</div></div>`);
-    } catch (e) { showDrawer(`<div class="dash-card"><div class="meta">Status unavailable: ${(e as Error).message}</div></div>`); }
+    } catch (e) { showDrawer(`<div class="dash-card"><div class="meta">Status unavailable: ${esc((e as Error).message)}</div></div>`); }
   };
   esBtn.onclick = async () => {
     showDrawer(`<div class="dash-card"><div class="meta">Computing earned schedule…</div></div>`);
@@ -260,13 +260,13 @@ export async function renderScheduleViews(ctx: PanelContext, m: ModuleDef) {
         + ` · SV(t) ${es.sv_t_periods.toFixed(1)} periods`
         + (es.forecast_finish ? ` · forecast finish <b>${esc(es.forecast_finish)}</b>` : "")
         + (es.note ? `<br><span style="opacity:.7">${esc(es.note)}</span>` : "") + `</div></div>`);
-    } catch (e) { showDrawer(`<div class="dash-card"><div class="meta">Earned schedule unavailable: ${(e as Error).message}</div></div>`); }
+    } catch (e) { showDrawer(`<div class="dash-card"><div class="meta">Earned schedule unavailable: ${esc((e as Error).message)}</div></div>`); }
   };
   const drawBaselines = async () => {
     showDrawer(`<div class="dash-card"><div class="meta">Loading baselines…</div></div>`);
     let list;
     try { list = (await ctx.host.api.scheduleBaselines(pid)).baselines; }
-    catch (e) { showDrawer(`<div class="dash-card"><div class="meta">Baselines unavailable: ${(e as Error).message}</div></div>`); return; }
+    catch (e) { showDrawer(`<div class="dash-card"><div class="meta">Baselines unavailable: ${esc((e as Error).message)}</div></div>`); return; }
     const card = document.createElement("div"); card.className = "dash-card";
     card.appendChild(Object.assign(document.createElement("div"), { className: "section-title", textContent: "📌 Named baselines" }));
     const form = document.createElement("div"); form.style.cssText = "display:flex;gap:6px;margin:4px 0;flex-wrap:wrap";
