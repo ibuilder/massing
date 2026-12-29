@@ -173,7 +173,7 @@ def _suffix(path: str) -> str:
 # ---------------------------------------------------------------------------------------------
 # The served page, split into its script and its markup
 
-_SCRIPT_RE = re.compile(r"<script>(.*?)</script>", re.S)
+_SCRIPT_RE = re.compile(r"<script>(.*?)</script>", re.S | re.I)
 
 
 def split_page(html: str) -> tuple[str, str]:

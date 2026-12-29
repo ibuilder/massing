@@ -2980,6 +2980,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/opendata/nyc-lot": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Nyc Lot
+         * @description A New York City address or BBL -> its tax lot: size, zoning district, base FAR, and the
+         *     `massing_inputs` to size a building on. Several matches come back as `candidates` with `lot` null;
+         *     height limit and setbacks are not in the city's file and are reported as missing, not guessed.
+         */
+        get: operations["nyc_lot_opendata_nyc_lot_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/opendata/permit-cities": {
         parameters: {
             query?: never;
@@ -4836,6 +4858,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{pid}/bidding/scope-coverage": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Scope Coverage
+         * @description TRADE-SCOPES — what the trade packages say, checked against the building and each other: trades with
+         *     no package, specification sections nobody carries or two packages carry, shared work a trade dropped
+         *     (its own firestopping), and exclusions that hand work to a trade not on the job. Works without a model,
+         *     with `model_checked` false and no missing-trade check.
+         */
+        get: operations["scope_coverage_projects__pid__bidding_scope_coverage_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{pid}/bidding/scope-gap": {
         parameters: {
             query?: never;
@@ -4854,6 +4899,28 @@ export interface paths {
         get: operations["scope_gap_analysis_projects__pid__bidding_scope_gap_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{pid}/bidding/trade-scopes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Write Trade Scopes
+         * @description TRADE-SCOPES — write a bid package, with clauses and specification sections, for every trade the
+         *     model's building needs and the project does not have. Existing packages are left as they are.
+         *     409 without a source IFC.
+         */
+        post: operations["write_trade_scopes_projects__pid__bidding_trade_scopes_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6250,6 +6317,28 @@ export interface paths {
          *     saved as an attachment on the record.
          */
         get: operations["contract_document_projects__pid__contracts__key___rid__document_pdf_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/projects/{pid}/contracts/{key}/{rid}/exhibit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Contract Exhibit Clauses
+         * @description The clause ids this record's Exhibit A prints when nobody overrides them: its own stored selection,
+         *     else the one on the bid package it was awarded from, else the default for its trade. The composer opens
+         *     on these, so opening it and saving cannot quietly swap an agreed scope for the trade's default.
+         */
+        get: operations["contract_exhibit_clauses_projects__pid__contracts__key___rid__exhibit_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -23873,6 +23962,12 @@ export interface components {
              */
             parking: number;
             /**
+             * Jurisdiction
+             * @default
+             * @enum {string}
+             */
+            jurisdiction: "" | "nyc";
+            /**
              * Land Cost
              * @default 2500000
              */
@@ -29683,6 +29778,44 @@ export interface operations {
             };
         };
     };
+    nyc_lot_opendata_nyc_lot_get: {
+        parameters: {
+            query?: {
+                address?: string | null;
+                bbl?: string | null;
+                use_type?: string;
+            };
+            header?: {
+                "x-user"?: string | null;
+                authorization?: string | null;
+            };
+            path?: never;
+            cookie?: {
+                aec_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     permit_cities_opendata_permit_cities_get: {
         parameters: {
             query?: never;
@@ -32870,6 +33003,42 @@ export interface operations {
             };
         };
     };
+    scope_coverage_projects__pid__bidding_scope_coverage_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-user"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                pid: string;
+            };
+            cookie?: {
+                aec_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     scope_gap_analysis_projects__pid__bidding_scope_gap_get: {
         parameters: {
             query?: never;
@@ -32888,6 +33057,42 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    write_trade_scopes_projects__pid__bidding_trade_scopes_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-user"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                pid: string;
+            };
+            cookie?: {
+                aec_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -35345,6 +35550,44 @@ export interface operations {
                 clauses?: string | null;
                 attach?: boolean;
             };
+            header?: {
+                "x-user"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                pid: string;
+                key: string;
+                rid: string;
+            };
+            cookie?: {
+                aec_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    contract_exhibit_clauses_projects__pid__contracts__key___rid__exhibit_get: {
+        parameters: {
+            query?: never;
             header?: {
                 "x-user"?: string | null;
                 authorization?: string | null;

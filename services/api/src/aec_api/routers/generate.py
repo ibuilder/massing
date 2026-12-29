@@ -14,13 +14,13 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from .. import audit, design_phase, pid_lock, soft_costs, storage
+from .. import audit, design_phase, pid_lock, soft_costs
 from ..apppaths import add_data_src_to_path
 from ..db import get_db
 from ..models import Project
 from ..proforma.solve import solve
 from ..rbac import authorize_pid, current_user, require_role
-from .authoring import _IFC_DIR, _ifc_path, _publish_bg
+from .authoring import _ifc_path, _publish_bg
 from .authoring_shared import publish_source_ifc, staged_ifc
 
 add_data_src_to_path()
@@ -605,15 +605,8 @@ def ensure_model(pid: str, storeys: int = 3, storey_height: float = 3.5,
                             "still be recoverable, and would report success while doing it. Restore the "
                             "file, or clear source_ifc first if the loss is accepted."}
 
-        # safe_seg already rejects traversal, but the resolved-containment check is the barrier the
-        # static analysers credit (same idiom as storage.LocalBackend) — and it holds even if a future
-        # edit builds the path from something safe_seg never saw.
-        base = _IFC_DIR.resolve()
-        target_dir = (base / storage.safe_seg(pid)).resolve()
-        if not str(target_dir).startswith(str(base) + os.sep):
-            raise HTTPException(400, "invalid project id")
-        target_dir.mkdir(parents=True, exist_ok=True)
-        ifc_path = target_dir / "source.ifc"
+        _ifc_path(pid).mkdir(parents=True, exist_ok=True)
+        ifc_path = _ifc_path(pid, "source.ifc")
         # Staged here too, even though the generate already sits inside the lock: a reader that does
         # NOT take the lock (a future one, or an operator tool) can still observe the published path
         # mid-write. `publish_source_ifc` re-enters the lock reentrantly.

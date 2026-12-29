@@ -12,21 +12,15 @@ Three pillars on one IFC-keyed model: **BIM authoring/viewer** · **GC portal** 
 5D/4D spine from R25, the interaction surface from R26. **What is thin now is the drawing**: the sheet
 is still handled as an image with text behind it rather than as data (📐 R27).
 
-**Status — reconciled 2026-08-25 at v0.3.1089.** Backend **628/628** suites green (1,242 s wall, 3
-parallel) · vitest **2,006** tests across **196** files · `test_reachable` **358/364** modules
-reachable from a route/MCP tool/main (5 entry points reached another way, 1 declared gap) ·
-open items **28** · typecheck, eslint and the production build all clean · single-source version in
-`apps/web/package.json` · all 7 workflows green on `ee90b2c9`.
+**Status — reconciled 2026-12-29 at v0.3.1143, on the branch that combined the open work.** Backend **747**
+suites, run in full (1,463 s wall, 3 parallel): 745 passed, and the two that failed (`services/api/test_claude_md_gates.py`,
+`services/api/test_schema_types_agree.py`) were fixed and pass · vitest **5,015** tests across **372** files ·
+`test_reachable` **372/377** modules reachable from a route/MCP tool/main (5 entry points reached another way, 0
+declared gaps) · typecheck, eslint, the production build and the 225 KB bundle budget all pass · version unchanged.
 
-**CodeQL: NOT MEASURED HERE, and that is deliberately not the same as zero.** The previous block
-claimed "**0** open (queried from the alerts API, not inferred from a green run)" — the right
-standard, and it is the standard this pass could not meet: no code-scanning-alerts tool was
-available in this session, so all that is known is that the CodeQL *runs* are green.
-[`docs/roadmap-directions.md`](roadmap-directions.md) §7 carries the rule in as many words — *"a
-green *run* is not zero alerts; query the alerts API"* — and
-carrying an unverified **0** forward would have been the exact failure the parenthesis was written
-to prevent. **A number nobody re-derived is worse than an admitted gap**, because it reads as
-evidence.
+**CodeQL: the total is still not measured.** The alerts API refused this session, so only alerts new to the pull
+request were read, from its check run. Until this date that check skipped Python on pull requests over 100
+files, so an older green result on a large one says nothing about `services/`.
 
 *The block this replaces was reconciled at v0.3.778 — **311 releases stale**, and it had already
 carried the note that its own predecessor was thirty-eight releases stale. Twice in a row is not
