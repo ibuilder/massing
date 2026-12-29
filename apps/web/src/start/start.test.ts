@@ -1,0 +1,106 @@
+// @vitest-environment happy-dom
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import type { StartOption } from "../api/entitlements";
+import { HttpError } from "../api/httpCore";
+
+vi.mock("./model3d", () => ({ mountModel: () => () => undefined }));
+import { drawFloor, drawLot } from "./draw";
+import { mountStart } from "./start";
+
+const option = (over: Partial<StartOption> = {}): StartOption => ({
+  id: "idea", title: "Closest to your idea", units: 20, floors: 4, mix: { "2BR": 8, "1BR": 12 }, height_ft: 41, gross_sf: 22500,
+  avg_unit_sf: 823, far_used: 2.25, notes: ["<img src=x>"], plate: [28, 20], floor_height_m: 3.1,
+  floor: { units: [{ name: "Unit 01", rect: [-14, 1, -4, 10], area_m2: 85, bedrooms: 2 }], corridor: [-14, -1, 14, 1], core: [-4, 1, 4, 10],
+    lift: [-3, 1, -1, 3], stairs: [[1, 1, 4, 6]], storage: [], walls: [{ a: [-14, 1], b: [-4, 1], t: 0.2, core: false, doors: [{ at: [-10, 1], w: 0.9 }] }] },
+  cost: 12_774_705, equity: 5e6, rent_year: 880_000, pencils: false, exit_cap: 0.05, yield_on_cost: 0.0404, irr: 0, equity_multiple: 1,
+  request: { far: 2.25 }, ...over });
+const brief = { units: 30, floors: null, avg_unit_m2: 85, heard: ["30 apartments"], not_drawn: ["a ground-floor shop or cafe"], other_use: null };
+
+function mount(over: Record<string, unknown> = {}) {
+  const api = {
+    startBrief: vi.fn().mockResolvedValue(brief), startOptions: vi.fn().mockResolvedValue({ options: [option(), option({ id: "most", units: 60 })], reason: null }),
+    startPackage: vi.fn().mockResolvedValue(new Blob(["x"])), nycLookup: vi.fn(), createProject: vi.fn().mockResolvedValue({ id: "p1" }),
+    generateMassing: vi.fn().mockResolvedValue({}), deleteProject: vi.fn().mockResolvedValue({}), ...over };
+  const root = document.createElement("div"), go = vi.fn();
+  document.body.replaceChildren(root);
+  mountStart(root, api as never, go);
+  const input = (n: string) => root.querySelector<HTMLInputElement>(`input[name=${n}]`)!;
+  const type = (n: string, v: string) => { input(n).value = v; input(n).dispatchEvent(new Event("input")); };
+  const press = (t: string) => [...root.querySelectorAll("button")].find((b) => b.textContent === t)!.click();
+  const send = () => root.querySelector("form")!.dispatchEvent(new Event("submit", { cancelable: true }));
+  const fill = () => { type("width", "100"); type("depth", "100"); type("far", "3"); };
+  return { root, api, go, input, type, press, send, fill };
+}
+
+describe("start page", () => {
+  beforeEach(() => vi.restoreAllMocks());
+
+  it("asks for what is missing instead of sending a half-filled lot", async () => {
+    const { root, api, send, input } = mount();
+    send();
+    await vi.waitFor(() => expect(root.textContent).toContain("Depth (ft): enter a number"));
+    expect(api.startOptions).not.toHaveBeenCalled();
+    expect(input("width").getAttribute("aria-invalid")).toBe("true");
+  });
+
+  it("shows the options, what was missed, and which limits are still placeholders", async () => {
+    const { root, api, send, fill, type } = mount();
+    fill(); type("rear", "25"); send();
+    await vi.waitFor(() => expect(root.textContent).toContain("Yield on cost"));
+    expect(api.startOptions.mock.lastCall![0]).toMatchObject({ far: 3, units: 30, exit_cap: 0.05, coverage_max: 0.6 });
+    expect(api.startOptions.mock.lastCall![0].lot_width).toBeCloseTo(30.48);
+    expect(api.startOptions.mock.lastCall![0]).not.toHaveProperty("height_limit");
+    const said = root.textContent!;
+    expect(said).toContain("You asked for a ground-floor shop or cafe. That isn't in these plans or costs.");
+    expect(said).toContain("You asked for 30 apartments. The closest that fits these limits is 20.");
+    expect(said).toContain("Not checked against zoning: height limit, lot coverage, front setback and side setbacks.");
+    expect(said).toContain("worth less than it costs");
+    expect(root.querySelector(".st-check img")).toBeNull();
+  });
+
+  it("packages the option on screen, not the edited form", async () => {
+    URL.createObjectURL = vi.fn(() => "blob:x"); URL.revokeObjectURL = vi.fn();
+    const { root, api, send, fill, type, press } = mount();
+    fill(); send();
+    await vi.waitFor(() => expect(root.textContent).toContain("Download the package"));
+    type("far", "9");
+    expect(root.textContent).toContain("You changed something");
+    press("Download the package");
+    await vi.waitFor(() => expect(root.textContent).toContain("Downloaded:"));
+    expect(api.startPackage.mock.lastCall![1]).toEqual({ far: 2.25 });
+  });
+
+  it("saves a project, and removes it again when the building can't be made", async () => {
+    const ok = mount(); ok.fill(); ok.send();
+    await vi.waitFor(() => expect(ok.root.textContent).toContain("Save as a project"));
+    ok.press("Save as a project");
+    await vi.waitFor(() => expect(ok.go).toHaveBeenCalledWith("./?project=p1"));
+    const bad = mount({ generateMassing: vi.fn().mockRejectedValue(new Error("no")) }); bad.fill(); bad.send();
+    await vi.waitFor(() => expect(bad.root.textContent).toContain("Save as a project"));
+    bad.press("Save as a project");
+    await vi.waitFor(() => expect(bad.api.deleteProject).toHaveBeenCalledWith("p1"));
+    expect(bad.go).not.toHaveBeenCalled();
+    const out = mount({ createProject: vi.fn().mockRejectedValue(new HttpError("x", 401)) }); out.fill(); out.send();
+    await vi.waitFor(() => expect(out.root.textContent).toContain("Save as a project"));
+    out.press("Save as a project");
+    await vi.waitFor(() => expect(out.root.textContent).toContain("Sign in to Massing first"));
+  });
+
+  it("stops at an address it can't find, and says why nothing fits", async () => {
+    const lost = mount({ nycLookup: vi.fn().mockRejectedValue(new Error("No New York City tax lot matches.")) });
+    lost.fill(); lost.root.querySelector<HTMLInputElement>("input[placeholder^='645']")!.value = "1 Nowhere"; lost.send();
+    await vi.waitFor(() => expect(lost.root.textContent).toContain("The address wasn't found"));
+    expect(lost.api.startOptions).not.toHaveBeenCalled();
+    const none = mount({ startOptions: vi.fn().mockResolvedValue({ options: [], reason: "No apartment building fits." }) });
+    none.fill(); none.send();
+    await vi.waitFor(() => expect(none.root.textContent).toContain("No apartment building fits."));
+  });
+
+  it("draws the lot and the floor from the numbers", () => {
+    const lot = drawLot({ width: 100, depth: 80, front: 5, rear: 30, side: 0 }, [15.24, 9.144]);
+    expect([...lot.querySelectorAll("rect")].map((r) => Math.round(Number(r.getAttribute("height"))))).toEqual([80, 45, 30]);
+    expect(drawFloor(option())!.textContent).toContain("2 bedroom");
+    expect(drawFloor(option({ floor: null }))).toBeNull();
+  });
+});

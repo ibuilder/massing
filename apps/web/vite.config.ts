@@ -158,6 +158,11 @@ return {
     // Vite 8 renamed build.rollupOptions to build.rolldownOptions: the bundler underneath is
     // Rolldown now, with Oxc doing the transform. Vite 8 requires Node >= 22.12; we run 24.
     rolldownOptions: {
+      // two pages: the app, and the public start page, which must not pull the app shell in with it
+      input: {
+        index: fileURLToPath(new URL("./index.html", import.meta.url)),
+        start: fileURLToPath(new URL("./start.html", import.meta.url)),
+      },
       output: {
         // Split heavy vendor libs into cacheable chunks — they change far less often than app code,
         // and three + the That Open stack are the bulk of the bundle.

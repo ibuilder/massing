@@ -1,0 +1,99 @@
+"""The public start page's endpoints: read a brief, offer buildings, hand over a package.
+
+Open to anyone, like the other stateless calculators, and nothing is stored. What protects the server is
+bounds on the lot, a per-caller rate limit on each route, and a cap on how many packages build at once,
+because a package is seconds of CPU and an anonymous caller can ask for one."""
+from __future__ import annotations
+
+import re
+import threading
+
+from fastapi import APIRouter, Depends, HTTPException, Response
+from pydantic import BaseModel, ConfigDict, Field
+
+from .. import quickstart
+from ..throttle import rate_limited
+from .generate import MassingIn
+
+router = APIRouter()
+_BUILDING = threading.BoundedSemaphore(2)
+MAX_FLOORS = 25
+
+
+class BriefIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(default="", max_length=600)
+
+
+class StartIn(BaseModel):
+    """A lot and its limits in metres, what was asked for, and the money assumptions."""
+    model_config = ConfigDict(extra="forbid")
+    lot_width: float = Field(gt=3, le=150)
+    lot_depth: float = Field(gt=3, le=150)
+    lot_area: float | None = Field(default=None, gt=9, le=22_500)
+    far: float = Field(gt=0, le=15)
+    coverage_max: float = Field(gt=0.05, le=1)
+    front_setback: float = Field(ge=0, le=50)
+    rear_setback: float = Field(ge=0, le=50)
+    side_setback: float = Field(ge=0, le=50)
+    height_limit: float | None = Field(default=None, gt=2.5, le=80)
+    units: int | None = Field(default=None, ge=1, le=1000)
+    floors: int | None = Field(default=None, ge=1, le=MAX_FLOORS)
+    avg_unit_m2: float | None = Field(default=None, ge=25, le=200)
+    land_cost: float = Field(ge=0, le=1e9)
+    hard_cost_psf: float = Field(gt=0, le=5000)
+    rent_psf_month: float = Field(gt=0, le=100)
+    exit_cap: float = Field(gt=0.005, le=0.25)
+
+
+class PackageIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(default="First study", max_length=80)
+    request: MassingIn
+
+
+@router.post("/start/brief", dependencies=[Depends(rate_limited("start", 60))])
+def start_brief(body: BriefIn):
+    """What a plain sentence asks for, what was used, and what will not be drawn."""
+    return quickstart.read_brief(body.text)
+
+
+@router.post("/start/options", dependencies=[Depends(rate_limited("start", 60))])
+def start_options(body: StartIn):
+    """Up to three buildings for the lot, each with its floor plan, cost and return. An empty list with a
+    `reason` when no apartment building with two stairs and a lift fits."""
+    lot = body.model_dump(include={"lot_width", "lot_depth", "lot_area", "far", "coverage_max", "front_setback",
+                                   "rear_setback", "side_setback", "land_cost", "hard_cost_psf", "exit_cap"},
+                          exclude_none=True)
+    # without a limit the floor count follows the floor-area ratio, which on a sliver lot runs away
+    lot.update(floor_to_floor=3.1, height_limit=min(body.height_limit or 1e9, MAX_FLOORS * 3.1 + 0.01))
+    found = quickstart.options(lot, {"units": body.units, "floors": body.floors, "avg_unit_m2": body.avg_unit_m2},
+                               body.rent_psf_month)
+    return {"options": found, "reason": None if found else
+            "No apartment building with two stairs, an elevator and an apartment fits inside these limits. "
+            "Check the lot size and setbacks. Houses and very small lots are not covered yet."}
+
+
+@router.post("/start/package", dependencies=[Depends(rate_limited("start_package", 6))])
+def start_package(body: PackageIn):
+    """One option as a zip: IFC model, drawings, pro forma workbook, trade scopes and open decisions."""
+    r = body.request
+    span = max(r.lot_width or 0, r.lot_depth or 0)
+    if r.shape != "box" or r.lot_polygon or not r.lot_width or not r.lot_depth or span > 150 \
+            or (r.lot_area or 0) > 22_500 or r.far > 15 or not 0 < (r.height_limit or 1e9) <= 80 \
+            or r.floor_to_floor < 2.5 or r.bay_m < 5 or not 25 <= r.avg_unit_m2 <= 200:
+        raise HTTPException(422, "Ask for a package with one of the options this page offered.")
+    r = r.model_copy(update={"units": True, "core": True, "envelope": True, "frame": True,
+                             "unit_layout": "corridor", "parking": 0})
+    name = " ".join(re.sub(r"[^\w .,&'-]", " ", body.name).split()).strip("-' ") or "First study"
+    if not _BUILDING.acquire(timeout=20):
+        raise HTTPException(503, "Several packages are being made right now. Try again in a minute.",
+                            headers={"Retry-After": "30"})
+    try:
+        blob = quickstart.package(r, name)
+    except ValueError:
+        raise HTTPException(422, "That lot and those limits leave no room for a building.") from None
+    finally:
+        _BUILDING.release()
+    return Response(blob, media_type="application/zip",
+                    headers={"Content-Disposition": 'attachment; filename="massing-first-study.zip"'})

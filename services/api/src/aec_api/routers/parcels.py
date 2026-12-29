@@ -7,6 +7,7 @@ from fastapi import APIRouter, Body, Depends, Query
 
 from .. import parcels, parcels_bridge
 from ..rbac import current_user
+from ..throttle import rate_limited
 
 router = APIRouter()
 
@@ -41,7 +42,7 @@ def analyze(body: dict = Body(...), _: str = Depends(current_user)):
         raise HTTPException(422, f"could not parse the parcel boundary: {e}")
 
 
-@router.get("/parcels/nyc/lookup")
+@router.get("/parcels/nyc/lookup", dependencies=[Depends(rate_limited("nyc_lookup", 30))])
 def nyc_lookup(address: str = Query(min_length=3, max_length=200),
                use: Literal["residential", "commercial", "facility"] = "residential",
                _: str = Depends(current_user)):

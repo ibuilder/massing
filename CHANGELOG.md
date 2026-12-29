@@ -6169,6 +6169,23 @@ so choosing in-process versus external cron is a deployment decision, not a wiri
 > the sweep on a cadence. This claim reached four files; searching for a dependency and concluding
 > there was no capability is what let each copy read true.
 
+### START-PAGE — describe a building, give a lot, and take home a first study
+
+**Added — a public page at `/start.html`** (`apps/web/start.html`, `services/api/src/aec_api/routers/start.py`).
+A person types an idea and a New York address or a lot size, and gets up to three apartment buildings that
+fit, each with a 3D view, a floor plan, its place on the lot, cost and return. No account is needed and
+nothing is stored. Signed-in users can save one as a project.
+
+**Added — a download for each building:** the IFC model, a floor plan and elevations, a pro forma workbook, a
+draft scope per trade, and a list of what is still undecided.
+
+- The sentence is read by fixed rules. What it asked for and will not get, such as a cafe or parking, is
+  said back rather than dropped.
+- Height, coverage, setbacks and money start as placeholders, and the page lists which ones are untouched.
+- Apartment buildings with two stairs and an elevator only. A lot too small for that gets a reason.
+
+**Fixed — composed drawing sheets** placed their views over the title block at the foot of the page.
+
 ## v0.3.1143 (2026-09-01) — SCALE-SEAM ㉝, Last-Planner onto schedule.ts
 
 Six methods out of `client.ts` into the existing `apps/web/src/api/schedule.ts` mixin

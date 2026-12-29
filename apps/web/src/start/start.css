@@ -1,0 +1,80 @@
+/* The start page. Its one idea is canary tracing paper: the yellow roll an architect lays over a survey to
+ * sketch the first building. The sheet is the only coloured surface; red is the red pencil, and marks limits
+ * and warnings only. Kept apart from the app's stylesheet so neither can restyle the other. */
+:root {
+  --desk: #dbe3e2; --desk-line: #b3c0c0; --field: #f7faf9;
+  --trace: #f6e7a6; --trace-line: #cdb964;
+  --ink: #15303f; --soft: #465962;
+  --red: #a93119; --glass: #2f7690;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--desk); color: var(--ink);
+  font: 1.0625rem/1.5 "Gill Sans", "Gill Sans Nova", "Gill Sans MT", Candara, "Trebuchet MS", sans-serif; }
+.st-page { max-width: 80rem; margin: 0 auto; padding: 1.25rem 1.25rem 4rem; }
+.st-top { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+.st-top a { color: var(--ink); }
+.st-brand { display: inline-flex; gap: .5rem; align-items: center; font-size: 1.125rem; text-decoration: none; }
+.st-page h1 { font-size: clamp(2rem, 6vw, 3.25rem); line-height: 1.05; font-weight: 400; letter-spacing: -.015em;
+  margin: 2.25rem 0 .75rem; max-width: 17ch; text-wrap: balance; }
+.st-lead { max-width: 38rem; margin: 0 0 2rem; }
+.st-cols { display: grid; gap: 2rem; align-items: start; }
+.st-cols > * { min-width: 0; }
+
+.st-form { display: grid; gap: 1.25rem; }
+.st-form fieldset { border: 0; border-top: 1px solid var(--desk-line); padding: .75rem 0 0; margin: 0; }
+.st-form legend { float: left; width: 100%; font-size: 1.25rem; padding: 0; margin: 0 0 .5rem; }
+.st-form legend + * { clear: both; }
+.st-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem 1rem; }
+.st-form label { display: grid; gap: .2rem; align-content: end; font-size: .9375rem; }
+.st-form input, .st-form textarea { width: 100%; font: inherit; font-size: 1.0625rem; color: inherit; background: var(--field);
+  border: 1px solid var(--soft); border-radius: 2px; padding: .55rem .6rem; min-height: 2.75rem; }
+.st-form textarea { min-height: 5.5rem; resize: vertical; }
+.st-form input[aria-invalid="true"] { border: 2px solid var(--red); }
+.st-form input::placeholder, .st-form textarea::placeholder { color: #60727a; opacity: 1; }
+.st-hint { margin: 0 0 .6rem; font-size: .9375rem; color: var(--soft); }
+.st-row { display: flex; gap: .5rem; align-items: end; }
+.st-row label { flex: 1; min-width: 0; }
+.st-page button { font: inherit; color: inherit; cursor: pointer; min-height: 2.75rem; padding: .5rem .9rem;
+  background: transparent; border: 1px solid var(--ink); border-radius: 2px; }
+.st-page button:hover { background: #15303f14; }
+.st-page button:disabled { opacity: .55; cursor: default; }
+.st-page button.st-go { background: var(--ink); color: #fff; font-size: 1.125rem; padding: .7rem 1.25rem; }
+.st-page button.st-go:hover { background: #0c2230; }
+.st-page :is(a, button, input, textarea, canvas):focus-visible { outline: 3px solid var(--glass); outline-offset: 2px; }
+.st-say p { margin: .35rem 0; font-size: .9375rem; }
+.st-say .is-bad { color: var(--red); }
+
+.st-sheet { background: var(--trace); border-top: 1px solid var(--trace-line); border-bottom: 1px solid var(--trace-line);
+  margin: 0 -1.25rem; padding: 1rem 1.25rem 1.25rem; }
+.st-picks { display: grid; gap: .25rem; margin: 0 0 .75rem; }
+.st-page .st-picks button { display: flex; justify-content: space-between; gap: 1rem; text-align: left; border: 0;
+  border-bottom: 1px solid var(--trace-line); padding: .5rem .25rem; }
+.st-page .st-picks button[aria-pressed="true"] { border-bottom: 3px solid var(--ink); padding-bottom: calc(.5rem - 2px); }
+.st-views { display: flex; gap: .25rem; margin-bottom: .5rem; }
+.st-page .st-views button { border: 0; padding: .25rem .6rem; }
+.st-page .st-views button[aria-pressed="true"] { text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: .3em; }
+.st-draw { height: clamp(17rem, 60vw, 34rem); position: relative; }
+.st-draw svg, .st-draw canvas { width: 100%; height: 100%; display: block; }
+.st-draw canvas { touch-action: pan-y; cursor: grab; }
+.st-draw p { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; text-align: center; padding: 1rem; }
+.st-draw text { font-family: inherit; fill: var(--ink); }
+.st-result { padding-top: 1rem; }
+.st-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem 1rem; margin: 0 0 1rem; }
+.st-facts dt { font-size: .9375rem; color: var(--soft); }
+.st-facts dd { margin: 0; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.st-verdict { font-size: 1.125rem; max-width: 40rem; margin: 0 0 1rem; }
+.st-check { margin: 0 0 1.25rem; padding: 0 0 0 1.1rem; max-width: 40rem; }
+.st-check li { margin: .3rem 0; }
+.st-acts { display: flex; flex-wrap: wrap; gap: .6rem; }
+.st-foot { margin-top: 3rem; border-top: 1px solid var(--desk-line); padding-top: 1rem; font-size: .9375rem; max-width: 44rem; }
+[hidden] { display: none !important; }
+
+@media (min-width: 60rem) {
+  .st-page { padding: 1.5rem 2.5rem 4rem; }
+  .st-cols { grid-template-columns: 24rem minmax(0, 1fr); gap: 3rem; }
+  .st-out { position: sticky; top: 1rem; }
+  .st-sheet { margin: 0; border: 1px solid var(--trace-line); }
+  .st-picks { grid-template-columns: repeat(auto-fit, minmax(0, 1fr)); gap: 1rem; }
+  .st-page .st-picks button { display: grid; gap: 0; align-content: start; }
+  .st-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}

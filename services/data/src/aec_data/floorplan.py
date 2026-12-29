@@ -334,3 +334,24 @@ def column_lines(plan: dict) -> tuple[list[float], list[float]]:
     """Column lines in model x, y. They follow the corridor walls instead of splitting the corridor."""
     gu, gv = plan["grid_u"], plan["grid_v"]
     return (sorted(-v for v in gv), gu) if plan["swapped"] else (gu, gv)
+
+
+def outline(plan: dict) -> dict[str, Any]:
+    """The planned floor as plain metres in model x, y: enough to draw it without opening an IFC."""
+    def xy(p: tuple) -> tuple[float, float]:
+        x, y = (-p[1], p[0]) if plan["swapped"] else (p[0], p[1])
+        return round(x, 3), round(y, 3)
+
+    def rect(r: dict) -> list[float]:
+        (x0, y0), (x1, y1) = xy((r["u0"], r["v0"])), xy((r["u1"], r["v1"]))
+        return [min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1)]
+
+    walls = []
+    for w in plan["walls"]:
+        walls.append({"a": xy(w["a"]), "b": xy(w["b"]), "t": w["t"], "core": w["bearing"],
+                      "doors": [{"at": xy(d["at"]), "w": d["w"]} for d in w["doors"]]})
+    return {"units": [{"name": u["name"], "rect": rect(u["rect"]), "area_m2": u["area_m2"],
+                       "bedrooms": u["bedrooms"]} for u in plan["units"]],
+            "corridor": rect(plan["circulation"]), "core": rect(plan["core"]), "lift": rect(plan["lift"]),
+            "stairs": [rect(s) for s in plan["stairs"]], "storage": [rect(s) for s in plan["storage"]],
+            "walls": walls}

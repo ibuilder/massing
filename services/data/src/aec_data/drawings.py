@@ -2246,7 +2246,7 @@ def compose(meshes, specs: list[dict], page: str = "A3", cols: int = 2,
         kind = spec.get("kind", "plan")
         col, row = i % cols, i // cols
         cx = area_x0 + col * cell_w
-        cy = area_y0 + tb_h + row * cell_h  # y-down (top-left origin)
+        cy = area_y0 + row * cell_h  # y-down; the title block is the strip BELOW the views
         g = gut if annotate else 0.0
         iw, ih = cell_w - 2 * pad - g, cell_h - 2 * pad - label_h - g
         scale_text = "no geometry"

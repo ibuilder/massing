@@ -78,10 +78,13 @@ MUTATING = {"post", "put", "patch", "delete"}
 #: (The old READ-ONLY note said the status route returns "never the key itself". That was true when
 #: written and is not any more: it now serves the **public** key deliberately. The private seed still
 #: never leaves the server, and `test_asset_verify` asserts the seed is absent from the response.)
+#:
+#: `/start` is the public first-study page: three POSTs because they take a body, none of which stores
+#: anything or reads a project (`test_start` asserts both, with sign-in enforced). Rate limited per caller.
 KNOWN_UNCOVERED_MUTATING = {
     "/admin", "/asset-rights", "/bcf", "/client-errors", "/compute", "/cost", "/esign", "/estimate", "/firm",
     "/generate", "/ids", "/jurisdiction", "/license", "/massing", "/metrics", "/parcels", "/pdf",
-    "/plugins", "/samples", "/schedule", "/scim", "/shared", "/structure", "/templates", "/test-fit",
+    "/plugins", "/samples", "/schedule", "/scim", "/shared", "/start", "/structure", "/templates", "/test-fit",
 }
 
 #: Uncovered read-only prefixes. Lower risk (a GET cannot change state) but still outside the net,

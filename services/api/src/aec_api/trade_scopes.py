@@ -181,6 +181,10 @@ def section_number(code: str) -> str:
     return f"{code[:2]} {code[2:4]} {code[4:]}"
 
 
+def section_title(code: str) -> str:
+    return _BY_CODE[code]["title"]
+
+
 def _codes(text: Any) -> list[str]:
     """Six-digit section codes in free text: `07 84 13`, `078413` or `07.84.13`."""
     return ["".join(m) for m in re.findall(r"(?<!\d)(\d{2})[ .]?(\d{2})[ .]?(\d{2})(?!\d)", str(text or ""))]
