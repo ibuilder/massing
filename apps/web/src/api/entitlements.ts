@@ -3,7 +3,7 @@ import type {
   DepthPoint,
   EgressResult,
   EntitlementConditions,
-  NycLot,
+  NycLotLookup,
   OpendataPermit,
   OptScheme,
   ReviewCycles,
@@ -75,7 +75,7 @@ export function withEntitlements<TBase extends Ctor<HttpCore>>(Base: TBase) {
   /** nycLot — a New York City address or BBL to its tax lot, zoning and massing inputs. */
   nycLot(where: { address: string } | { bbl: string }, useType: "residential" | "commercial" = "residential") {
     const qs = new URLSearchParams({ ...where, use_type: useType });
-    return this.json<{ lot: NycLot | null; candidates: NycLot[] }>(`/opendata/nyc-lot?${qs}`);
+    return this.json<NycLotLookup>(`/opendata/nyc-lot?${qs}`);
   }
   /** opendataPermits — a city's filings near a point / by text. */
   opendataPermits(pid: string, opts: { city: string; lat?: number; lon?: number; radius?: number; address?: string; q?: string; limit?: number }) {

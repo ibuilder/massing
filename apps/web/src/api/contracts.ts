@@ -33,6 +33,9 @@
  */
 import { HttpCore } from "./httpCore";
 
+/** The clause ids one record's Exhibit A prints. */
+export interface RecordExhibit { clauses: string[] }
+
 type Ctor<T> = new (...args: any[]) => T;
 
 /** R22-NOTICE-CLOCK — one event crossed with one notice provision, and what that leaves open. */
@@ -150,7 +153,7 @@ export function withContracts<TBase extends Ctor<HttpCore>>(Base: TBase) {
   }
   /** The clause ids this record's Exhibit A prints: its own selection, the awarded package's, or the trade default. */
   recordExhibit(pid: string, key: string, rid: string) {
-    return this.json<{ clauses: string[] }>(`/projects/${pid}/contracts/${key}/${rid}/exhibit`);
+    return this.json<RecordExhibit>(`/projects/${pid}/contracts/${key}/${rid}/exhibit`);
   }
   /** Scope-of-work clause library for composing Exhibit A (ids + titles, no bodies).
    *

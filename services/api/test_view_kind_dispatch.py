@@ -197,7 +197,36 @@ def test_a_blank_views_argument_is_not_the_same_as_omitting_it() -> None:
     print("PASS  blank views= refuses; omitting it is the caller's other, valid choice")
 
 
+def test_no_view_is_placed_under_the_title_block() -> None:
+    """Both composers, against the strip the renderers actually draw the title block in.
+
+    `drawings_render` rules the title block at the BOTTOM of the page; both composers offset the
+    drawable area DOWN by its height instead, as though it sat on top. Every composed sheet therefore
+    left an empty band above its views and ran the last row through the title block. Checked on the
+    layout rather than on the SVG, because the cells are what each renderer places geometry in.
+    """
+    meshes = _meshes()
+    specs = [{"kind": "plan"}, {"kind": "axon"}, {"kind": "elevation"}, {"kind": "axon"}]
+    presets = sheet_layout.presets("quad")
+    for name, lay in (("compose", drawings.compose(meshes, specs)),
+                      ("compose_viewports", sheet_layout.compose_viewports(meshes, presets))):
+        _pw, ph = lay["page"]
+        strip_top = ph - lay["margin"] - lay["tb_h"]
+        tops = [v["rect"][1] for v in lay["views"]]
+        bottoms = [v["rect"][1] + v["rect"][3] for v in lay["views"]]
+        assert max(bottoms) <= strip_top + 1e-6, (
+            f"{name}: a view cell ends at {max(bottoms):.1f}, inside the title block that starts at "
+            f"{strip_top:.1f}")
+        assert min(tops) < lay["margin"] + lay["tb_h"], (
+            f"{name}: nothing starts above {min(tops):.1f} - the band at the top of the sheet is empty")
+    regions = {r["kind"]: r["rect"] for r in sheet_layout.sheet_regions(lay)["regions"]}
+    assert abs(regions["titleblock"][1] - strip_top) < 1e-6, (
+        "sheet_regions reports the title block somewhere other than where the renderer draws it")
+    print("PASS  no view sits under the title block, in either composer, and the regions agree")
+
+
 if __name__ == "__main__":
+    test_no_view_is_placed_under_the_title_block()
     test_axon_resolves_through_the_shipping_dispatcher()
     test_an_unknown_kind_raises_instead_of_drawing_a_plan()
     test_the_known_kinds_still_work()

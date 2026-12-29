@@ -207,6 +207,11 @@ export interface SubmittalRegister {
   rows: SubmittalRow[];
 }
 
+/** What writing the trade scopes did: packages made, packages left alone, and the checked result. */
+export interface TradeScopesWritten {
+  created: string[]; already_present: string[]; decisions: string[]; coverage: ScopeCoverage;
+}
+
 interface SectionFinding { section: string; title: string; division: string; packages: string[] }
 /** What `/bidding/scope-coverage` found. `model_checked` false means missing trades could not be tested. */
 export interface ScopeCoverage {
@@ -449,7 +454,7 @@ export function withProcurement<TBase extends Ctor<HttpCore>>(Base: TBase) {
   }
   /** writeTradeScopes — a bid package for every trade the building needs and the project lacks. */
   writeTradeScopes(pid: string) {
-    return this.json<{ created: string[]; already_present: string[]; decisions: string[]; coverage: ScopeCoverage }>(
+    return this.json<TradeScopesWritten>(
       `/projects/${pid}/bidding/trade-scopes`, { method: "POST" });
   }
   /** inviteBidders — record companies invited to bid on a package. */
