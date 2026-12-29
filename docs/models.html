@@ -30,7 +30,7 @@ nav{display:flex;gap:4px 20px;flex-wrap:wrap;padding:6px 16px;background:var(--d
 <div id="bar"></div><div id="v"><p id="say" role="status">Starting</p></div>
 <script src="vendor/three.min.js"></script><script src="vendor/OrbitControls.js"></script><script src="vendor/web-ifc-api-iife.js"></script>
 <script>{
-const F=[['ondine-submarine','Submarine'],['benthos-station','Station'],['station-with-submarine-docked','Docked']],$=i=>document.getElementById(i),say=t=>$('say').textContent=t,v=$('v');
+const F=[['ondine-submarine','Submarine'],['benthos-station','Station'],['station-with-submarine-docked','Docked'],['ondine-systems','Submarine services'],['benthos-systems','Station services']],$=i=>document.getElementById(i),say=t=>$('say').textContent=t,v=$('v');
 $('bar').innerHTML=F.map(([f,n])=>`<button data-f="${f}" aria-pressed="false">${n}</button>`).join('')+'<a class="dl" id="dl" download>Download this IFC</a><label><input type="file" id="file" accept=".ifc"><span>Open your own IFC</span></label>';
 const R=new THREE.WebGLRenderer({antialias:true,alpha:true});R.outputEncoding=THREE.sRGBEncoding;R.setPixelRatio(Math.min(devicePixelRatio,2));v.prepend(R.domElement);
 const S=new THREE.Scene(),C=new THREE.PerspectiveCamera(40,1,.1,3000),O=new THREE.OrbitControls(C,R.domElement);S.add(new THREE.HemisphereLight(0xe6f7f5,0x24444b,1));const L=new THREE.DirectionalLight(0xffffff,.8);L.position.set(1,2,1.4);S.add(L);

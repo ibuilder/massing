@@ -24,3 +24,8 @@ def test_station_runs_on_any_one_source():
 def test_ring_stays_connected(): assert n.ring_survives() == []
 def test_station_stays_down(): assert n.module_net() > 20
 def test_mating_trunk_carries_the_clamp(): assert n.clamp()["trunk_stress"] < 828 / 1.5
+
+from ondine import services as sv
+def test_mist_lasts(): assert sv.MIST["sub_l"] / (3 * sv.MIST["head"]) > 300 and sv.MIST["sta_l"] / (5 * sv.MIST["head"]) > 300 and sv.MIST["dock_l"] / (2 * sv.MIST["head"]) > 240
+def test_water_lasts_a_mission(): assert sv.water_days() >= 10
+def test_services_fit_the_interior_weight(): assert sv.sub_mass() < .25 * 56

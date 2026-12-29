@@ -4,11 +4,14 @@ import cairosvg, ifcopenshell, ifcopenshell.util.element as ue, numpy as np
 from shapely.geometry import Polygon
 from shapely.ops import unary_union
 from aec_data import drawings
-from ondine import model, naval as n
+from ondine import model, naval as n, services as sv
+import re, collections
 OUT = pathlib.Path("docs/drawings"); OUT.mkdir(parents=True, exist_ok=True); W, H = 420, 297; esc = html.escape
-SKIP = ("IfcGeographicElement",)
+SKIP = ("IfcGeographicElement",); FILL_MEP = dict(air="#2b9fc0", ret="#8a6fd0", cw="#2f6fd6", hw="#d8463c", waste="#7a5f36", mist="#d8262c", alarm="#e07a00", ea="#3f9130", eb="#9a45c0", chw="#0f97ad", o2="#5d7480", lamp="#e0b400", fixture="#8fa0a5", ahu="#7fb9c9")
+INSIDE = re.compile(r"^(S\d|Hub|R\d|D\d)[AB]? (?!pressure|deck|fit-out)")
 FILL = dict(pressure="#2b3a40", collar="#56676d", hatch="#e6b73a", dock="#c99a1f", deck="#7d8b8f", foam="#f3e6c4", battery="#b9dcae", fitout="#ead9c0", plant="#bcd8c8", fairing_port="#e2572b", fairing_starboard="#e2572b", pods="#c9d2d3", power="#5cab3f", powerb="#a45fc2",
             cool="#3b93d6", supply_o2="#ffffff", supply_w="#8bb4ea", frame="#8d9a9e", foot="#a9b3b5", data="#9aa8ff", reactor="#d9d0b4", core="#e0523f", te="#f0a35a", guard="#26343a", sonar="#2d6a96", escape="#f2c93a", rotor="#3d4a4e", trim="#aebabc", raft="#5cab3f", ballast="#a8694c", arm="#d2a63a", rov="#cfd35c", shield="#cfe9f2", glass="#a8dcee")
+FILL.update(FILL_MEP)
 class M:
     def __init__(s, name):
         s.f = ifcopenshell.open(f"docs/ifc/{name}.ifc"); s.bake = [b for b in drawings.bake(s.f) if b[1] not in SKIP + ("IfcSpace",)]; s.g, s.nm = {}, {}
@@ -24,6 +27,7 @@ class Sheet:
         """Place a cut (plan, section-x, section-y) with model point `origin` at paper (cx,cy). k = mm per metre."""
         by = {}
         for g, c, p in drawings.cut_baked_guided(m.bake, kind, at):
+            if m.g[g] in sv.MEP or (INSIDE.match(m.nm[g]) and m.g[g] == "data"): continue
             if want(m.g[g], m.nm[g]): by.setdefault(g, []).append(p)
         P = lambda q: [(cx + (x - origin[0]) * k, cy - (y - origin[1]) * k) for x, y in q]
         pts = [xy for ps in by.values() for q in ps for xy in P(q)]
@@ -37,6 +41,7 @@ class Sheet:
         """Hidden-line outside view looking along d, painted far to near by each part's nearest point."""
         d, up = np.array(d, float), np.array(up, float); r = np.cross(d, up); pts = []; it = []
         for g, c, me in m.bake:
+            if INSIDE.match(m.nm[g]) and m.g[g] in sv.MEP + ("data",): continue
             if not want(m.g[g], m.nm[g]): continue
             if m is sub and (("grille" in m.nm[g] and np.ptp(me.vertices @ d) > .3) or (m.g[g] == "pressure" and d[0] > .5 and "trunk" not in m.nm[g].lower()) or (m.nm[g] == "Bottoming wheels" and abs(d[1]) > .5)): continue
             V = me.vertices; q = np.c_[V @ r, V @ up]; F = q[me.faces]; a, c = F[:, 1]-F[:, 0], F[:, 2]-F[:, 0]; ar = np.abs(a[:, 0]*c[:, 1] - a[:, 1]*c[:, 0]); F = F[ar > 1e-6]
@@ -72,10 +77,10 @@ class Sheet:
         for x in (150, 292, 340, 378): s.line(x, y, x, H-8, .25)
         s.t(12, y+7, "Ondine and Benthos Station", 4.2, 700); s.t(12, y+13, "Concept design. Not for construction.", 2.8)
         s.t(154, y+5, "Drawing", 2.3, c="#5d7076"); s.t(154, y+12, s.title, 4 if len(s.title) < 46 else 3.3, 700); s.t(296, y+5, "Scale at A3", 2.3, c="#5d7076"); s.t(296, y+12, f"1:{s.scale}" if s.scale else "None", 4, 700)
-        s.t(344, y+5, "Date", 2.3, c="#5d7076"); s.t(344, y+12, "28 Dec 2026", 3.2, 700); s.t(382, y+5, "Sheet", 2.3, c="#5d7076"); s.t(382, y+13, s.no, 5.4, 700)
+        s.t(344, y+5, "Date", 2.3, c="#5d7076"); s.t(344, y+12, "29 Dec 2026", 3.2, 700); s.t(382, y+5, "Sheet", 2.3, c="#5d7076"); s.t(382, y+13, s.no, 5.4, 700)
         tb, s.b = s.b, o; return "".join(f + tb + o + ["</svg>"])
 
-INNER = ("foam", "battery", "power", "powerb", "cool", "supply_o2", "supply_w", "deck", "fitout", "plant", "collar", "hatch", "rov", "ballast", "frame", "glass")
+INNER = sv.MEP + ("foam", "battery", "power", "powerb", "cool", "supply_o2", "supply_w", "deck", "fitout", "plant", "collar", "hatch", "rov", "ballast", "frame", "glass")
 OUTER = lambda g, nm: g not in INNER and "tunnel" not in nm.lower() and "rotor" not in nm.lower() or "grille" in nm or nm in ("Main propulsor rotor",)
 sub, sta, dock = M("ondine-submarine"), M("benthos-station"), M("station-with-submarine-docked"); S = []
 b, fl, sp, hv, ck = n.balance(), n.flooding(), n.sprint(), n.hover(), n.clamp(); top = n.top_speed(); f0 = lambda v: f"{v:,.0f}"
@@ -141,7 +146,7 @@ for i, (a, c) in enumerate((("Hub", "Command, air plant A"), ("R1 to R6", "Labs,
 s.t(210, 100, "No tie between A and B. Each load picks a side.", 2.9, 400, "middle")
 L = n.LOADS; s.t(20, 236, f"Any one source carries {L['hotel']+L['compute']+L['charge_single']} kW: ship services {L['hotel']}, compute {L['compute']}, charging held to {L['charge_single']}.", 3); s.t(20, 243, f"With every source gone, 40 MWh of batteries hold life safety for {n.BATT_KWH*.8/L['safety']/24:.0f} days.", 3); s.t(20, 250, "The bypass is thermoelectric. It has no moving parts, but needs the core running at part power.", 3); S.append(s)
 s = Sheet("M-102", "Cooling, air and water diagrams")
-s.t(20, 24, "Cooling, one of two identical loops", 3.6, 700); box(s, 20, 34, 60, 18, "Room and equipment coils", "Inside the sphere"); box(s, 130, 34, 60, 18, "Hull penetrators", "Two isolating valves each"); box(s, 240, 34, 60, 18, "Outside cooler", "Fresh water in, sea around", "#d4e8f7"); box(s, 330, 34, 60, 18, "Open sea at 2 C", "Natural convection", "#d4e8f7")
+s.t(20, 24, "Cooling, one of two identical loops", 3.6, 700); box(s, 20, 34, 60, 18, "Room and equipment coils", "Inside the sphere"); box(s, 130, 34, 60, 18, "Hull penetrators", "Stop valve just inside"); box(s, 240, 34, 60, 18, "Outside cooler", "Fresh water in, sea around", "#d4e8f7"); box(s, 330, 34, 60, 18, "Open sea at 2 C", "Natural convection", "#d4e8f7")
 for x in (80, 190): arrow(s, [(x, 40), (x+50, 40)], "#d0472c"); arrow(s, [(x+50, 47), (x, 47)], "#3b93d6")
 arrow(s, [(300, 43), (330, 43)], "#d0472c"); s.t(20, 62, "Seawater never enters a crewed sphere. The station has four coolers and needs three.", 2.9)
 s.t(20, 84, "Air, plant A or B alone carries everyone", 3.6, 700)
@@ -155,10 +160,146 @@ s.table(20, 28, ["Step", "Work", "Days"], [(str(i+1), a, dur[i]) for i, a in enu
 for i, d in enumerate(dur): s.rect(136+t*.66, 34+i*11, d*.66, 6, "#e2572b" if i in (1, 5, 6) else "#8fb3b5"); s.t(136+(t+d)*.66+2 if i < 7 else 136+t*.66-2, 38.5+i*11, f"Day {t+1} to {t+d}", 2.7, 400, "start" if i < 7 else "end"); t += d
 for i, l in enumerate(["Placeholder durations. Orange marks the steps most likely to set the finish date.", f"Heaviest module: {(n.ball(4.2)-n.ball(4))*7.85+40:.0f} t in air, {n.module_net():.0f} t under water. The lift through the surface picks the ship.", "Seven identical spheres and two identical lock spheres, so tooling, tests and rigging repeat.", "Hub first, then the straight aisle, then the ring. Each new sphere lands beside a finished one, never over it.", "Pressure-test every trunk before the next sphere arrives."]): s.t(20, 172+i*7, l, 3.1)
 S.append(s)
+
+# ---------- services sheets: every line is read from the IFC networks ----------
+class Svc:
+    """The networks of one model as centre lines and footprints."""
+    def __init__(s, m):
+        import ifcopenshell.util.placement as up; s.m, s.L, s.E = m, [], []; mesh = {g: q for g, c, q in m.bake}
+        for g, tag in m.g.items():
+            e = m.f.by_guid(g)
+            if tag not in sv.MEP and tag != "plant" : continue
+            z = ue.get_psets(e); q = z.get("Pset_Massing_MEPSizing"); own = (INSIDE.match(e.Name) or [0, ""])[1]
+            if q: M_ = up.get_local_placement(e.ObjectPlacement); a = M_[:3, 3]; s.L.append((own, tag, a, a + M_[:3, 2]*q["Length_m"], q["NominalSize_mm"], e, q.get("FlowRate")))
+            elif "Fitting" not in e.is_a() and g in mesh: s.E.append((own, tag, mesh[g], e))
+SUBX = {f"S{i+1}": np.array((22.2 - 7.4*i, 0, 0)) for i in range(7)}
+STAC = {k_: np.array(((0, 0) if i == 0 else (15*np.cos(np.pi/3*(i-1)), 15*np.sin(np.pi/3*(i-1)))) + (11,)) for i, k_ in enumerate(("Hub", "R1", "R2", "R3", "R4", "R5", "R6"))}; STAC["D1"] = np.array((30, 0, 11.))
+SYM = {"mist head": "M", "smoke detector": "S", "gas sensor (O2, CO2, CO, H2)": "G", "siren and strobe": "A", "manual alarm": "P", "outlet": "O"}
+def cell(s, net, own, c, cx, cy, k, tags, lo, hi, cut, dash, rad, names=()):
+    """One sphere in plan: pale background cut, then the chosen systems between heights lo and hi. Lines under a floor are dashed."""
+    P = lambda q: (cx + (q[0]-c[0])*k, cy - (q[1]-c[1])*k)
+    s.b.append(f'<circle cx="{cx}" cy="{cy}" r="{rad*k:.2f}" fill="#fbfcfc" stroke="#b9c4c7" stroke-width=".5"/>')
+    for g, cl, me in net.m.bake:
+        if net.m.g[g] not in ("pressure", "fitout", "plant", "hatch", "collar") or abs(me.bounds.mean(0)[0]-c[0]) > rad+3 or abs(me.bounds.mean(0)[1]-c[1]) > rad+3: continue
+        if net.m.g[g] in ("fitout", "plant", "hatch") and np.hypot(*(me.bounds.mean(0)[:2]-c[:2])) > rad: continue
+        R_ = [[P(v) for v in q if np.hypot(*(np.array(v)-c[:2])) < rad + .55] for q in net.cuts(g, me, cut)]; R_ = [q for q in R_ if len(q) > 2]
+        if R_: s.path(R_, {"pressure": "#d5dcde", "collar": "#e2e7e8", "hatch": "#f0dfae"}.get(net.m.g[g], "#eef0ea"), .08, "#aab6b9")
+    near = lambda o, z0, z1: o == own and max(z0, z1) >= lo and min(z0, z1) <= hi
+    for o, tag, me, e in net.E:
+        b = me.bounds
+        if tag == "plant" and np.hypot(*(b.mean(0)[:2]-c[:2])) < rad and lo <= b.mean(0)[2] <= hi: o = own
+        if tag not in tags + ("plant",) or not near(o, b[0][2], b[1][2]) or tag == "plant": continue
+        nm = INSIDE.sub("", e.Name); h = Polygon([P(v) for v in me.vertices[:, :2]] if len(me.vertices) > 2 else []).convex_hull if False else __import__("shapely").geometry.MultiPoint([P(v) for v in me.vertices[:, :2]]).convex_hull; sm = SYM.get(nm)
+        x, y = h.centroid.x, h.centroid.y
+        if sm: s.b.append(f'<circle cx="{x:.2f}" cy="{y:.2f}" r="1.5" fill="#fff" stroke="{FILL_MEP[tag]}" stroke-width=".35"/>'); s.t(x, y+.75, sm, 2.1, 700, "middle", FILL_MEP[tag])
+        elif h.geom_type == "Polygon": s.path([list(h.exterior.coords)], FILL_MEP[tag] + "55", .2, FILL_MEP[tag])
+    big = {}
+    for o, tag, a, b, d, e, q in net.L:
+        if tag not in tags or not near(o, a[2], b[2]): continue
+        (x1, y1), (x2, y2) = P(a), P(b); L = np.hypot(x2-x1, y2-y1); w = max(d/1000*k, .3)
+        if L < .4: s.b.append(f'<circle cx="{x1:.2f}" cy="{y1:.2f}" r="{max(w/2, .35):.2f}" fill="#fff" stroke="{FILL_MEP[tag]}" stroke-width=".25"/>'); continue
+        under = (a[2]+b[2])/2 < dash; s.b.append(f'<line x1="{x1:.2f}" y1="{y1:.2f}" x2="{x2:.2f}" y2="{y2:.2f}" stroke="{FILL_MEP[tag]}" stroke-width="{w:.2f}" stroke-linecap="butt" opacity="{.55 if w > 1 else .95}"' + (' stroke-dasharray="1.6 .9"' if under else "") + "/>")
+        if tag in names and L > 8 and (tag, d) not in big: big[(tag, d)] = (x1, y1, x2, y2)
+    put = []
+    for (tag, d), (x1, y1, x2, y2) in sorted(big.items(), key=lambda q: -q[0][1]):
+        x, y = (x1+x2)/2, (y1+y2)/2
+        if any(abs(x-u) < 7 and abs(y-v) < 3 for u, v in put): continue
+        put.append((x, y)); s.rect(x-3, y-1.4, 6, 2.6, "#fff", "none", 0); s.t(x, y+.7, f"{d:.0f}", 2.1, 700, "middle", FILL_MEP[tag])
+    room = [r_ for r_ in net.m.rooms if r_[1] == own or (r_[1][:-1] == own and r_[1].endswith("A" if hi > 10.6 else "B"))]; s.t(cx, cy + rad*k + 4.6, f"{own}  {room[0][0] if room else ''}", 2.9, 700, "middle")
+def cuts(net, g, me, z):
+    c_ = net.__dict__.setdefault("cache", {}); 
+    if (g, z) not in c_:
+        c_[(g, z)] = []
+        if me.bounds[0][2] < z < me.bounds[1][2]:
+            sec = me.section(plane_origin=(0, 0, z), plane_normal=(0, 0, 1))
+            if sec is not None: c_[(g, z)] = [d_[:, :2] for d_ in sec.discrete]
+    return c_[(g, z)]
+Svc.cuts = lambda s, g, me, z: cuts(s, g, me, z)
+KEY = {"air": "Supply air", "ret": "Return air", "chw": "Cooling water, A and B", "o2": "Oxygen, A and B", "ea": "Power A", "eb": "Power B", "lamp": "Light", "cw": "Cold and fresh water", "hw": "Hot water", "waste": "Drain and waste", "fixture": "Fixture", "mist": "Water mist", "alarm": "Fire alarm and air sensors", "ahu": "Air handler"}
+def legend(s, tags, y, extra, syms=()):
+    x = 20
+    for t_ in tags: s.line(x, y-1, x+9, y-1, 1.1, FILL_MEP[t_]); s.t(x+11, y, KEY[t_], 2.8); x += 15 + len(KEY[t_])*1.75
+    for a_, b_ in syms: s.b.append(f'<circle cx="{x+2}" cy="{y-1}" r="1.7" fill="#fff" stroke="#16262c" stroke-width=".3"/>'); s.t(x+2, y-.2, a_, 2.2, 700, "middle"); s.t(x+5.5, y, b_, 2.8); x += 10 + len(b_)*1.75
+    for i, l in enumerate(extra): s.t(20, y+5.4*(i+1), l, 2.8)
+N1, N2 = Svc(sub), Svc(sta); LV = {"main deck": (10.1, 15, 11.35), "lower deck": (6.9, 10.08, 9.0)}
+SETS = [("ventilation", "M", ("air", "ret", "ahu")), ("cooling water and oxygen", "M", ("chw", "o2", "ahu")), ("power and lighting", "E", ("ea", "eb", "lamp")), ("plumbing", "P", ("cw", "hw", "waste", "fixture")), ("water mist and fire alarm", "F", ("mist", "alarm"))]
+SAY = {"ventilation": ["Numbers are duct sizes in mm. Each sphere cleans and cools its own air. Fans beside the hatches trade air with the next sphere and stop when a hatch shuts."], "cooling water and oxygen": ["Loops A and B enter apart and feed separate coils, so either one can carry the sphere. Every line has a stop valve just inside the hull. Oxygen feeds the air handler."],
+       "power and lighting": ["Boards A and B are fed from different headers. Alternate lights are on A and B, and each light has a two-hour battery. The wide ladder lines are cable trays."], "plumbing": ["Numbers are pipe sizes in mm. Water arrives from outside, waits in a day tank and is pumped. Drains fall to a waste tank below, which is pumped out through its own valve."],
+       "water mist and fire alarm": ["Mist runs on stored water and nitrogen, with no power. The gas sensors watch oxygen, carbon dioxide, carbon monoxide and hydrogen."]}
+num = collections.Counter()
+for title, L_, tags in SETS:
+    num[L_ + "2"] += 1; s = Sheet(f"{L_}-20{num[L_+'2']}", f"Submarine: {title}", 75); k = 1000/75; nm = tags if title in ("ventilation", "plumbing") else ()
+    for i, (o, c) in enumerate(SUBX.items()): cell(s, N1, o, c, 60 + (i % 4)*98 + (49 if i > 3 else 0), 60 + (i//4)*104, k, tags, -3, 3, 0.05, -1.0, 2.98, nm)
+    syms = [("M", "Mist head"), ("S", "Smoke"), ("G", "Gas"), ("A", "Siren"), ("P", "Manual alarm")] if L_ == "F" else [("O", "Outlet")] if L_ == "E" else []
+    legend(s, tags, 230, ["Solid lines are above the deck, dashed lines are under the deck plates. Bow is to the right."] + SAY[title], syms); s.bar(330, 238, k, 1); S.append(s)
+for title, L_, tags in SETS:
+    for lv, (lo, hi, cut) in LV.items():
+        num[L_ + "3"] += 1; s = Sheet(f"{L_}-30{num[L_+'3']}", f"Station {lv}: {title}", 100, "Benthos"); k = 10; nm = tags if title in ("ventilation", "plumbing") else (); G_ = [x for x in STAC.items() if x[0] != "D1" or (lv == "main deck" and L_ in "EF")]
+        for i, (o, c) in enumerate(G_): cell(s, N2, o, c, 60 + (i % 4)*98 + (49 if i > 3 and len(G_) == 7 else 0), 60 + (i//4)*104, k, tags, lo, hi, cut, 7.95, 3.15 if o == "D1" else 4.2, nm)
+        syms = [("M", "Mist head"), ("S", "Smoke"), ("G", "Gas"), ("A", "Siren"), ("P", "Manual alarm")] if L_ == "F" else [("O", "Outlet")] if L_ == "E" else []
+        legend(s, tags, 230, [("Dashed lines run under the lower deck. " if lv == "lower deck" else "") + "North is up." + (" Dock 2 mirrors Dock 1." if len(G_) == 8 else "")] + SAY[title], syms); s.bar(330, 238, k, 1); S.append(s)
+def side(s, net, own, c, cx, cy, k, ax, rad, title):
+    """Section through one sphere with all of its services projected on it."""
+    P = lambda q: (cx + (q[ax]-c[ax])*k, cy - (q[2]-c[2])*k); o_ = 1 - ax
+    for g, cl, me in net.m.bake:
+        if net.m.g[g] not in ("pressure", "fitout", "plant", "deck", "hatch", "collar") or np.hypot(*(me.bounds.mean(0)[:2]-c[:2])) > rad + 2: continue
+        sec = me.section(plane_origin=c + np.eye(3)[o_]*.03, plane_normal=np.eye(3)[o_]) if me.bounds[0][o_] < c[o_]+.03 < me.bounds[1][o_] else None
+        if sec is not None:
+            R_ = [[P(v) for v in d_ if np.linalg.norm(v-c) < rad+.8] for d_ in sec.discrete]; R_ = [q for q in R_ if len(q) > 2]
+            if R_: s.path(R_, FILL.get(net.m.g[g], "#ddd") + ("" if net.m.g[g] in ("pressure", "deck") else "88"), .1)
+    from shapely.geometry import MultiPoint
+    for o, tag, me, e in net.E:
+        if o == own and tag in sv.MEP:
+            h = MultiPoint([P(v) for v in me.vertices]).convex_hull
+            if h.geom_type == "Polygon": s.path([list(h.exterior.coords)], FILL_MEP[tag] + "55", .18, FILL_MEP[tag])
+    for o, tag, a, b, d, e, q in net.L:
+        if o != own: continue
+        (x1, y1), (x2, y2) = P(a), P(b); w = max(d/1000*k, .3); s.b.append(f'<line x1="{x1:.2f}" y1="{y1:.2f}" x2="{x2:.2f}" y2="{y2:.2f}" stroke="{FILL_MEP[tag]}" stroke-width="{w:.2f}" opacity="{.5 if w > 1.2 else .95}"/>')
+    s.cap(cx, cy + rad*k + 7, title)
+s = Sheet("M-203", "Services sections: submarine S3 and S7", 40); side(s, N1, "S3", SUBX["S3"], 112, 98, 25, 1, 2.98, "S3 wet lab, looking along the hull"); side(s, N1, "S7", SUBX["S7"], 300, 98, 25, 0, 2.98, "S7 machinery and washplace, looking across")
+legend(s, [t_ for t_ in KEY if t_ not in ("ahu", "fixture", "lamp")][:6], 200, []); legend(s, ["cw", "hw", "waste", "mist", "alarm"], 208, ["All services in the sphere are shown, those behind the cut included. Nothing hangs lower than 2.2 m above the deck in the middle of a sphere."]); s.bar(330, 238, 25, .5); S.append(s)
+s = Sheet("M-311", "Services sections: station R5 and hub", 50, "Benthos"); side(s, N2, "R5", STAC["R5"], 112, 106, 20, 0, 4.2, "R5 cabins over washrooms, looking north"); side(s, N2, "Hub", STAC["Hub"], 300, 106, 20, 1, 4.2, "Hub, looking west")
+legend(s, ["air", "ret", "chw", "o2", "ea", "eb"], 206, []); legend(s, ["cw", "hw", "waste", "mist", "alarm"], 214, ["All services in the sphere are shown, those behind the cut included."]); s.bar(330, 238, 20, .5); S.append(s)
+s = Sheet("M-312", "Station: services outside the spheres", 250, "Benthos"); ex = lambda g, nm: not INSIDE.match(nm) and (g in ("pressure",) + sv.MEP + ("power", "powerb", "supply_o2", "supply_w", "cool", "data", "battery", "reactor", "plant"))
+s.outside(sta, (0, 0, -1), (0, 1, 0), 150, 128, 4 * .52, "Ring mains, hub and lock feeders, coolers and yards, north up", lambda g, nm: ex(g, nm) and "tether" not in nm)
+s.table(282, 30, ["Line", "Level", "Feeds"], [(a, f"+{z:.1f} m", b_) for a, z, b_ in (("Waste water ring", 8.0, "Out to the holding tank"), ("Oxygen ring A", 8.7, "Every sphere"), ("Power ring A", 9.2, "Every sphere, both locks"), ("Cooling ring A", 7.9, "Every sphere, inner side"), ("Power ring B", 12.6, "Every sphere, both locks"), ("Oxygen ring B", 13.1, "Every sphere"), ("Fresh water ring", 13.6, "Every sphere"), ("Cooling ring B", 14.1, "Every sphere, inner side"))], [44, 20, 50])
+for i, l in enumerate(["A lines run below the trunks, B lines above them,", "so one accident cannot reach both.", "The hub is fed by six radial lines between the trunks.", "Seawater stays outside. The coolers give heat to the sea", "through fresh-water loops with no opening to the ocean."]): s.t(282, 92+i*5.6, l, 2.9)
+s.scale = 480; S.append(s)
+# schedules and checks
+from aec_data import mep, mep_sizing, mep_graph
+def sched(m):
+    c_ = collections.OrderedDict()
+    for e in sorted(m.f.by_type("IfcDistributionElement"), key=lambda e: e.Name or ""):
+        if m.g.get(e.GlobalId) not in sv.MEP or not INSIDE.match(e.Name) or any(q in e.is_a() for q in ("Segment", "Fitting")): continue
+        nm = INSIDE.sub("", e.Name); nm = re.sub(r" [AB]$", " A or B", nm).replace(" a stop", " A stop").replace(" b stop", " B stop"); q = c_.setdefault(nm[:1].upper() + nm[1:], [0, 0]); q[0] += 1; q[1] += ue.get_psets(e)["Massing_Subsea"].get("Watts", 0) or 0
+    return c_
+def runs(m):
+    c_ = collections.Counter()
+    for e in m.f.by_type("IfcFlowSegment"):
+        q = ue.get_psets(e).get("Pset_Massing_MEPSizing"); t_ = m.g.get(e.GlobalId)
+        if q and t_ in KEY: c_[(KEY[t_].split(",")[0], {"IfcDuctSegment": "duct", "IfcPipeSegment": "pipe", "IfcCableSegment": "cable", "IfcCableCarrierSegment": "tray"}[e.is_a()], int(q["NominalSize_mm"]))] += q["Length_m"]
+    return c_
+q1, q2 = sched(sub), sched(sta); names_ = sorted(set(q1) | set(q2)); s = Sheet("M-401", "Services: equipment and device schedule"); rows = [(a, q1.get(a, [0])[0] or "", q2.get(a, [0])[0] or "") for a in names_]; h_ = (len(rows)+1)//2
+for j in (0, 1): s.table(20 + j*195, 24, ["Item", "Submarine", "Station"], rows[j*h_:(j+1)*h_], [120, 30, 30], 2.8, 5.6)
+s.t(20, 256, "Counted from the IFC models.", 2.8); S.append(s)
+r1, r2 = runs(sub), runs(sta); s = Sheet("M-402", "Services: duct, pipe, cable and tray lengths"); rows = [(a, b_, f"{d} mm", f"{r1.get((a, b_, d), 0):.0f} m", f"{r2.get((a, b_, d), 0):.0f} m") for a, b_, d in sorted(set(r1) | set(r2))]; h_ = (len(rows)+1)//2
+for j in (0, 1): s.table(20 + j*195, 24, ["System", "Kind", "Size", "Submarine", "Station"], rows[j*h_:(j+1)*h_], [66, 24, 26, 32, 30], 2.8, 5.4)
+s.t(20, 258, "Lines modelled one by one, inside the hulls and just outside. Outside headers and ring mains are not included.", 2.8); S.append(s)
+s = Sheet("M-403", "Services: design sums and Massing checks"); C_ = []
+for m_, nm in ((sub, "Submarine"), (sta, "Station")):
+    a, z, p_, t_, h_, g_, th = mep.connectivity(m_.f), mep_sizing.sizing_check(m_.f), mep_sizing.pressure_loss(m_.f), mep_sizing.tray_fill(m_.f), mep.sprinkler_coverage(m_.f, "light"), mep.mep_summary(m_.f), mep_sizing.thermal_loads(m_.f)
+    kw = sum(v for q, v in sv.AIR_KW.items() if (q[0] == "S") == (nm == "Submarine")); C_.append([f"{g_['total_systems']}", f"{f0(a['ports_connected'])} of {f0(a['ports_total'])}", f"{f0(z['checked'])} checked, {z['failed']} fail", f"{f0(p_['checked'])} checked, {p_['failed']} fail", f"{t_['checked']} checked, {t_['failed']} fail; fullest {max(q['fill_ratio'] for q in t_['trays'])*100:.0f}%", f"{h_['sprinkler_heads']} fitted, {h_['required_heads']} needed", f"{kw*3.412:.0f} thousand BTU/h in this design; {th['total_btuh']/1e3:.0f} in Massing's screen"])
+s.table(20, 26, ["Massing check on the IFC file", "Submarine", "Station"], list(zip(["Systems", "Ports connected", "Air and water speed, 2,500 fpm and 8 ft/s", "Friction, 0.1 in. and 4 ft per 100 ft", "Cable tray fill, NEC 392.22", "Mist heads against NFPA 13 light-hazard area", "Cooling load"], *C_)), [84, 146, 146], 2.9, 6.6)
+W1, W2 = (sum(v[1] for v in q.values())/1e3 for q in (q1, q2))
+s.table(20, 92, ["Design sum", "Submarine", "Station"], [("Air through each sphere", f"{min(sv.airflow(v) for q, v in sv.AIR_KW.items() if q[0]=='S')*sv.CFM:.0f} to {max(sv.airflow(v) for q, v in sv.AIR_KW.items() if q[0]=='S')*sv.CFM:.0f} CFM", f"{min(sv.airflow(v) for q, v in sv.AIR_KW.items() if q[0]!='S')*sv.CFM:.0f} to {max(sv.airflow(v) for q, v in sv.AIR_KW.items() if q[0]!='S')*sv.CFM:.0f} CFM"),
+    ("Stored mist water, minutes at full flow", f"{sv.MIST['sub_l']/(3*sv.MIST['head'])/60:.0f} min a sphere", f"{sv.MIST['sta_l']/(5*sv.MIST['head'])/60:.0f} min a sphere, {sv.MIST['dock_l']/(2*sv.MIST['head'])/60:.0f} in a lock"), ("Fresh water inside", f"{f0(sv.WATER['sub_tanks']*sv.WATER['sub_l'])} L, {sv.water_days():.0f} days at {sv.WATER['per_day']} L a person", f"{f0(sv.WATER['sta_tanks']*sv.WATER['sta_l'])} L, topped up from the yard tanks"),
+    ("Pumping waste out against the sea", "At the dock only", f"{sv.transfer_kw(4000):.1f} kW for 200 L an hour"), ("Connected electrical load, services only", f"{W1:.0f} kW against a {n.HOTEL} kW ship-service budget", f"{W2:.0f} kW against {n.LOADS['hotel']} kW"), ("Weight of these services in the hulls", f"about {sv.sub_mass():.0f} t of the 56 t interior allowance", "Not critical; the station must stay heavy")], [84, 146, 146], 2.9, 6.6)
+for i, l in enumerate(["Limits of these checks", "Massing's rules are written for buildings on land. They catch sizing and connection mistakes; they are not a design to a submarine or diving-system standard.", "Its friction check adds straight runs only. Fittings, valves and coils are not counted.", "NFPA 13 areas are for ordinary sprinklers. Water mist needs fire tests of the real space before the spacing can be trusted.", "The sea chills the hull, so the locks have heaters and real cooling loads will be lower than shown. Condensation on the hull still needs a design.", "Not modelled: wiring to thrusters, sonar and arms, gas bottles for the closed-hatch case, controls, supports, insulation and slopes on drains.", "A licensed engineer and a classification society would have to design and approve the real thing."]): s.t(20, 150+i*6.2, l, 3.4 if i == 0 else 2.9, 700 if i == 0 else 400)
+S.append(s)
 cover = Sheet("G-001", "Cover and drawing index"); cover.t(20, 34, "Ondine and Benthos Station", 11, 700); cover.t(20, 44, "A 6,000 m research submarine and the 4,000 m station it docks at", 4.4)
 im = pathlib.Path("tools/cover.b64")
 if im.exists(): cover.b.append(f'<image x="20" y="54" width="236" height="177" href="data:image/jpeg;base64,{im.read_text()}"/>')
-cover.table(270, 58, ["Sheet", "Title"], [("G-001", cover.title)] + [(x.no, x.title) for x in S], [22, 108], 3, 8.6); cover.t(270, 190, "Cuts are taken from the IFC models with", 2.9); cover.t(270, 195.5, "Massing. Tables come from the tested sums.", 2.9)
+ALL = [("G-001", cover.title)] + [(x.no, x.title) for x in S]; cover.table(268, 24, ["Sheet", "Title"], ALL, [18, 116], 2.7, 240/(len(ALL)+2)); cover.t(20, 242, "Cuts and networks are taken from the IFC models with Massing. Tables come from the tested sums.", 2.9)
 S.insert(0, cover); idx = []
 for x in S:
     v = x.svg(); cairosvg.svg2pdf(bytestring=v.encode(), write_to=str(OUT / f"{x.no}.pdf")); cairosvg.svg2png(bytestring=v.encode(), write_to=f"/tmp/{x.no}.png", output_width=1500); idx.append(dict(no=x.no, title=x.title, scale=x.scale))

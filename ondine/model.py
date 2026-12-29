@@ -12,7 +12,7 @@ import ifcopenshell, ifcopenshell.api
 from aec_data import ifc_scaffold, edit
 from aec_data.edit_core import _body_context
 import ifcopenshell.guid
-from . import naval
+from . import naval, services
 from .naval import pressure, sphere_stress, cyl_stress, hull_r, crown_area, flank_area
 api = ifcopenshell.api.run
 G = 9.81
@@ -54,7 +54,7 @@ class Kit:
     IfcTriangulatedFaceSet, as Massing's own dome generator does, because web-ifc 0.0.77 (the viewer
     and .frag converter) draws nothing for IfcRevolvedAreaSolid. Real dimensions travel in the pset."""
     def __init__(s, model, T=np.eye(4)):
-        s.ti = False; s.m, s.T, s.body, s.storey, s.pfx, s.phase, s.pfx2 = model, T, _body_context(model), None, "", 0, ""
+        s.ti = False; s.m, s.T, s.body, s.storey, s.pfx, s.phase, s.pfx2 = model, T, _body_context(model), None, "", 0, ""; s.els, s.many, s.levels = {}, {}, None
     def pt(s, *c): return s.m.create_entity("IfcCartesianPoint", tuple(round(float(x), 5) for x in c))
     def dr(s, *c): return s.m.create_entity("IfcDirection", tuple(float(x) for x in c))
     def prof(s, pts): return ("poly", [tuple(p) for p in pts])
@@ -78,7 +78,7 @@ class Kit:
         for d, r in ports: A = A - man(ext_mesh(s.ext(s.circ(r), c + nrm(d) * ri * .6, d, ri * .4 + t + .6)))
         return unman(A)
     def emit(s, q, dz):
-        off = np.array((0, 0, dz))
+        off = np.array((0, 0, dz)) if np.isscalar(dz) else dz
         if q[0] == "mesh":
             V = np.round(q[1] + off, 4); pl = s.m.create_entity("IfcCartesianPointList3D", V.tolist())
             return s.m.create_entity("IfcTriangulatedFaceSet", Coordinates=pl, Closed=True, CoordIndex=(q[2] + 1).tolist())
@@ -89,12 +89,19 @@ class Kit:
         else:
             v = [s.pt(*p) for p in prof[1]]; P = s.m.create_entity("IfcArbitraryClosedProfileDef", "AREA", None, s.m.create_entity("IfcPolyline", v + [v[0]]))
         return s.m.create_entity("IfcExtrudedAreaSolid", P, s.m.create_entity("IfcAxis2Placement3D", s.pt(*(o + off)), s.dr(*Z), s.dr(*X)), s.dr(0, 0, 1), L)
-    def add(s, cls, name, solids, tag, desc=None, predef=None, system=None, **props):
+    def add(s, cls, name, solids, tag, desc=None, predef=None, system=None, at=None, zdir=None, xdir=None, **props):
         solids = solids if isinstance(solids, list) else [solids]
         el = api("root.create_entity", s.m, ifc_class=cls, name=s.pfx + name)
+        if at is not None and s.levels: s.storey = s.levels[0] if (s.T @ np.r_[np.array(at, float), 1.])[2] < s.levels[2] else s.levels[1]      # services belong to the deck they serve
+        if at is None:                                              # everything else sits at its own middle, on its own level
+            B = np.vstack([as_mesh(q)[1] for q in solids]); mid = (B.min(0) + B.max(0)) / 2; at = (round(mid[0], 3), round(mid[1], 3), s.storey.Elevation - s.T[2, 3])
         if predef: el.PredefinedType = predef
         if desc: el.Description = desc
-        M = s.T.copy(); M[2, 3] = s.storey.Elevation; api("geometry.edit_object_placement", s.m, product=el, matrix=M); dz = s.T[2, 3] - s.storey.Elevation
+        at = np.array(at, float); F = np.eye(4); F[:3, 3] = at; dz = -at        # placed at its own joint, so tools that read placements find it
+        if zdir is not None: X, Y, Z = basis(zdir, xdir); F[:3, 0], F[:3, 1], F[:3, 2] = X, Y, Z; q = solids[0]; solids = [("ext", q[1], np.zeros(3), np.array((0, 0, 1.)), q[4], (1, 0, 0))]; dz = 0
+        M = s.T @ F
+        api("geometry.edit_object_placement", s.m, product=el, matrix=M)
+        s.els[name] = el; s.many.setdefault(name, []).append(el)
         tess = any(q[0] == "mesh" for q in solids)
         if tess: solids = [as_mesh(q) for q in solids]
         rep = s.m.create_entity("IfcShapeRepresentation", s.body, "Body", "Tessellation" if tess else "SweptSolid", [s.emit(q, dz) for q in solids])
@@ -104,27 +111,29 @@ class Kit:
         dress(s.m, el, rep, tag)
         ps = api("pset.add_pset", s.m, product=el, name="Massing_Subsea")
         api("pset.edit_pset", s.m, pset=ps, properties={"Group": tag, "Phase": s.phase, **({"System": system} if system else {}), **props})
-        material(s.m, el, props.get("Material") or MATERIAL.get(tag) or ("Ti-6Al-4V" if s.ti else "HY-100 steel"))
+        if cls != "IfcSpace": material(s.m, el, props.get("Material") or MATERIAL.get(tag) or ("Ti-6Al-4V" if s.ti else "HY-100 steel"))
         if system and el.is_a("IfcDistributionElement"): s.enrol(el, system)
         return el
     def enrol(s, el, system):
         sy = next((x for x in s.m.by_type("IfcDistributionSystem") if x.Name == s.pfx2 + system), None)
         if sy is None:
             sy = api("system.add_system", s.m, ifc_class="IfcDistributionSystem"); sy.Name = s.pfx2 + system
-            sy.PredefinedType = "ELECTRICAL" if "Power" in system else "CHILLEDWATER" if "Cooling" in system else "GAS" if "Oxygen" in system else "DATA" if "Data" in system else "DOMESTICCOLDWATER"
+            sy.PredefinedType = services.SYS.get(system) or ("ELECTRICAL" if "Power" in system else "CHILLEDWATER" if "Cooling" in system else "GAS" if "Oxygen" in system else "DATA" if "Data" in system else "DOMESTICCOLDWATER")
         api("system.assign_system", s.m, products=[el], system=sy)
     def space(s, name, c, r, h, number, use, occ=0):
         el = s.add("IfcSpace", name, s.ext(s.circ(r), c, (0, 0, 1), h), "space"); el.LongName = number
         q = api("pset.add_qto", s.m, product=el, name="Qto_SpaceBaseQuantities")
         api("pset.edit_qto", s.m, qto=q, properties={"NetFloorArea": round(math.pi*r*r, 1), "NetVolume": round(math.pi*r*r*h, 1), "Height": h})
         p = api("pset.add_pset", s.m, product=el, name="Pset_SpaceCommon"); api("pset.edit_pset", s.m, pset=p, properties={"Reference": use})
-        if occ:
-            p = api("pset.add_pset", s.m, product=el, name="Pset_SpaceOccupancyRequirements"); api("pset.edit_pset", s.m, pset=p, properties={"OccupancyNumber": float(occ)})
+        g = next((v for a, v in (("berth", "R-2"), ("Berth", "R-2"), ("ess", "A-2"), ("edical", "I-2"), ("lock", "S-1"), ("tores", "S-1"), ("store", "S-1"), ("Supply", "S-1"), ("plant", "F-1"), ("Machinery", "F-1"), ("Workshop", "F-1")) if a in name), "B")
+        p = api("pset.add_pset", s.m, product=el, name="Pset_SpaceOccupancyRequirements"); api("pset.edit_pset", s.m, pset=p, properties={"OccupancyType": f"{g} (nearest IBC group, for reference)", **({"OccupancyNumber": float(occ)} if occ else {})})
 
 COLOR = dict(pressure="b9c7c4", collar="8b9d9c", hatch="f2c14e", dock="f2c14e", fairing_port="ff6a3d", fairing_starboard="ff6a3d", pods="f4efe2", trim="dfe7e2", frame="5e7c80", foot="486367", foam="f3dfae", battery="7cc36a",
     power="8ddc6f", powerb="d58cf0", reactor="e7e2d2", core="ff4f3a", te="ffa24d", raft="8ddc6f", cool="52b7ff", supply_o2="ffffff", supply_w="4a8fe0", data="9aa8ff", plant="9ed0b5", fitout="cfa878", deck="7d9493", rov="d8dc57", arm="e3b23c",
     ballast="9c5a3c", light="fff6cf", glass="9fe6ff", rotor="39484a", escape="ffd23f", guard="2f3b3d", shield="bfeaf5", sonar="1f5f8b", seabed="6f8a84", space="d9e8e1")
-MATERIAL = dict(foam="Syntactic foam, 0.68 t/m3", glass="Cast acrylic", shield="Polycarbonate", fairing_port="Glass and carbon composite", fairing_starboard="Glass and carbon composite", pods="Glass and carbon composite", battery="Lithium-ion cells in oil",
+COLOR.update(services.COLOR)
+MATERIAL = dict(air="Aluminum", ret="Aluminum", cw="Copper-nickel", hw="Copper-nickel", waste="Stainless steel 316L", mist="Stainless steel 316L", chw="Copper-nickel", o2="Monel 400", alarm="Fire-rated cable and ABS", ea="Copper, low-smoke jacket", eb="Copper, low-smoke jacket", lamp="Aluminum", fixture="Stainless steel 316L", ahu="Aluminum",
+    foam="Syntactic foam, 0.68 t/m3", glass="Cast acrylic", shield="Polycarbonate", fairing_port="Glass and carbon composite", fairing_starboard="Glass and carbon composite", pods="Glass and carbon composite", battery="Lithium-ion cells in oil",
     ballast="Cast iron", foot="Structural steel S355", frame="Structural steel S355", guard="Ti-6Al-4V", seabed="Abyssal clay")
 _cache = {}
 def dress(m, el, rep, tag):
@@ -153,12 +162,14 @@ def settle_ids(m):
             own = r.Name or ""
         k_ = f"{own}|{e.is_a()}|{getattr(e, 'Name', None) or ''}"; n[k_] = n.get(k_, 0) + 1
         e.GlobalId = ifcopenshell.guid.compress(uuid.uuid5(uuid.UUID("6f1d2c3a-0d5e-4c6b-9a57-0f4a11de6000"), f"{k_}|{n[k_]}").hex)
-def save(m, path, title):
+def save(m, path, title, settle=True):
     for r in m.by_type("IfcRelationship"):                          # sets come out of the API in hash order
         for f in ("RelatedElements", "RelatedObjects"):
             v = getattr(r, f, None)
             if v and len(v) > 1: setattr(r, f, sorted(v, key=lambda e: e.id()))
-    settle_ids(m); h = m.header if hasattr(m, "header") else m.wrapped_data.header
+    for u in m.by_type("IfcUnitAssignment"): u.Units = sorted(u.Units, key=lambda e: e.id())
+    if settle: settle_ids(m)
+    h = m.header if hasattr(m, "header") else m.wrapped_data.header
     h.file_name.name = path.split("/")[-1]; h.file_name.time_stamp = "2026-12-28T00:00:00"; h.file_description.description = ("ViewDefinition [ReferenceView_V1.2]", title); m.write(path)
 def new_project(name):
     m, body, site, bldg = ifc_scaffold.new_project(name)
@@ -195,6 +206,7 @@ def build_sub(m, bldg, T=np.eye(4), z0=0.0):
     P = pressure(S["depth"]); X = [S["pitch"] * (3 - i) for i in range(7)]; tr = S["trunk_r"]; tw = tr + S["trunk_t"]
     view = [(1, 0, -.10), (.82, .55, -.12), (.82, -.55, -.12), (.80, .28, -.62), (.80, -.28, -.62)]
     zt_ = -math.sqrt(ro**2 - tr**2) + .02
+    slabs, holes = [], {i: [] for i in range(7)}
     for i, x in enumerate(X):
         ports = []
         if i > 0: ports.append(((1, 0, 0), tr))
@@ -208,7 +220,7 @@ def build_sub(m, bldg, T=np.eye(4), z0=0.0):
         slab = k.ext(k.circ(rd), (x, 0, -1.08), (0, 0, 1), .08)
         if i == 3:
             slab = k.cut(slab, k.ext(k.circ(.55), (x, 0, -1.2), (0, 0, 1), .4)); h = k.add("IfcDoor", "Deck hatch cover", k.ext(k.circ(.54), (x, 0, -1.07), (0, 0, 1), .06), "hatch"); h.OverallWidth = 1.1; h.OverallHeight = 1.1
-        k.add("IfcSlab", f"Deck {i+1}", slab, "deck", predef="FLOOR")
+        slabs.append(slab)
         k.add("IfcFurniture", f"Emergency air locker {i+1}", k.box((x + (-1.9 if i == 0 else 1.95), -1.0, -1.0), .4, .5, .8), "fitout", "Four days of oxygen candles and carbon dioxide absorbent")
         k.space(SUB_ROOMS[i][0], (x, 0, -1.0), rd, 2.0, f"S{i+1}", SUB_ROOMS[i][1], [2, 4, 3, 2, 6, 12, 1][i])
     for v in view:
@@ -269,8 +281,7 @@ def build_sub(m, bldg, T=np.eye(4), z0=0.0):
         for nm, tag, cls, r, y, z in rack:
             sysn = f"{nm} {L}"; sol = [k.tube((18.6, sy*y, z), (-22.2, sy*y, z), r)]
             for x in X:
-                p = np.array((x, sy*y, z)); d = np.array((0, sy*y, z)); d /= np.linalg.norm(d); q = np.array((x, 0, 0)) + d*(ro - .06) + np.array(({"Power": -.35, "Cooling water": 0, "Oxygen": .35}[nm], 0, 0))
-                if x == X[0]: p = np.array((18.6, sy*y, z)); d = nrm(p - np.array((x, 0, 0))); q = np.array((x, 0, 0)) + d*(ro - .06)
+                p = np.array((min(x, 18.6), sy*y, z)); q = np.array((x, 0, 0)) + services.sub_port(X.index(x), nm, sy, ro)
                 sol.append(k.tube(p, q, r*.7))
             k.add(cls, f"{nm} header {L}", sol, tag, "Outside the spheres; one hull penetrator per sphere", system=sysn)
         for x in (12.5, -14.5):
@@ -324,6 +335,8 @@ def build_sub(m, bldg, T=np.eye(4), z0=0.0):
     k.add("IfcMember", "Mating skirt", k.rev([(tr, zb+.32), (tw, zb+.75), (.95, zb+.32), (.95, zb), (.80, zb), (.80, zb+.2), (tr, zb+.24)], (0, 0, 0), (0, 0, 1)), "dock", "Seals on the station seat; seawater pressure clamps it", SealRadius_m=S["seal_r"])
     for zz in (zt - .35, zb + .85):
         h = k.add("IfcDoor", "Lock hatch", k.ext(k.circ(tr - .01), (0, 0, zz), (0, 0, 1), .11), "hatch"); h.OverallWidth = 2*tr; h.OverallHeight = 2*tr
+    services.submarine(k, X, holes)
+    for i, x in enumerate(X): k.add("IfcSlab", f"Deck {i+1}", k.cut(slabs[i], *[k.ext(k.circ(r), (x+a, b, -1.3), (0, 0, 1), .5) for a, b, r in holes[i]]), "deck", predef="FLOOR")
     return k
 # ---------- station: seabed at z = 0 ----------
 MODS = [("Hub", "Command and communications", "Life support plant A"), ("R1", "Dock lobby and stores", "Supply manifold"), ("R2", "Wet lab", "Pressurised aquaria"),
@@ -337,7 +350,7 @@ def build_station(m, bldg):
     for a, b in links: ports[a].append((C[b]-C[a], tr)); ports[b].append((C[a]-C[b], tr))
     ports[1].append((D1-C[1], tr)); ports[4].append((D2-C[4], tr)); pods = (2, 4, 6)
     for i in pods: ports[i].append((up, .5))
-    k.storey = s2
+    slabs, holes = [], {(i, l): [] for i in range(7) for l in "AB"}; k.storey = s2
     for i, c in enumerate(C):
         n, a, b = MODS[i]; k.phase = 2 if i == 0 else 3 if i in (1, 4) else 4
         k.add("IfcTank", f"{n} pressure sphere: {a}", k.shell(c, ri, t, ports[i]), "pressure", f"{a} over {b.lower()}", "PRESSUREVESSEL", Material=S["mat"], InsideDiameter_m=2*ri, Wall_mm=t*1000,
@@ -346,7 +359,7 @@ def build_station(m, bldg):
             k.storey = st; r = math.sqrt(ri*ri - (z-.1)**2) - .05
             slab = k.ext(k.circ(r), c + up*(z-.1), up, .1)
             if lv == "A": slab = k.cut(slab, k.box(c + np.array((0, -2.2, z-.2)), .8, .8, .4))
-            k.add("IfcSlab", f"{n} deck {lv}", slab, "deck", predef="FLOOR")
+            slabs.append((st, f"{n} deck {lv}", slab, (i, lv), c, k.phase, z))
             occ = {"R5A": 10, "R5B": 6}.get(n + lv, 0); k.space(nm, c + up*z, r if lv == "B" else min(r, 3.0), h, n + lv, nm, occ)
         k.storey = s2
         at = [(np.array((2.9*math.cos(a), 2.9*math.sin(a), 0)), (-math.sin(a), math.cos(a), 0)) for a in np.radians((30, 150, 210, 330))]      # doorways sit on the 60 degree lines
@@ -431,8 +444,8 @@ def build_station(m, bldg):
         c = np.array((x, y, 5.0)); rr, rt = 2.6, .13; S_ = f"Power {L}"
         k.add("IfcElectricGenerator", f"Reactor module {L}", k.shell(c, rr, rt), "reactor", "Sealed heat-pipe fission microreactor, 3 MW heat, 1 MW electric; no coolant pumps, sea is the heat sink; lifted out whole at end of life", system=S_, Material=S["mat"], Power_kW=1000, Heat_kW=3000)
         k.add("IfcBuildingElementProxy", f"Core and heat pipes {L}", [k.tube(c+up*-1.5, c+up*.1, .85)] + [k.tube(c+up*.1+np.array((.55*math.cos(q), .55*math.sin(q), 0)), c+up*1.7+np.array((.55*math.cos(q), .55*math.sin(q), 0)), .06) for q in np.linspace(0, 2*math.pi, 13)[:-1]], "core", "Sodium heat pipes move heat by evaporation and capillary return", system=S_)
-        k.add("IfcEnergyConversionDevice", f"Turbine-generator {L}", [k.tube(c+np.array((-1.2, 0, 1.75)), c+np.array((1.2, 0, 1.75)), .38)], "plant", "Closed Brayton set, the only moving part", system=S_)
-        k.add("IfcEnergyConversionDevice", f"Thermoelectric bypass {L}", [k.box(c+np.array((1.35*math.cos(q), 1.35*math.sin(q), -.6)), .3, .3, 1.0) for q in np.linspace(0, 2*math.pi, 9)[:-1]], "te", "Solid state, no moving parts; carries the life-safety load if the turbine stops", system=S_, Power_kW=60)
+        k.add("IfcElectricGenerator", f"Turbine-generator {L}", [k.tube(c+np.array((-1.2, 0, 1.75)), c+np.array((1.2, 0, 1.75)), .38)], "plant", "Closed Brayton set, the only moving part", system=S_)
+        k.add("IfcElectricGenerator", f"Thermoelectric bypass {L}", [k.box(c+np.array((1.35*math.cos(q), 1.35*math.sin(q), -.6)), .3, .3, 1.0) for q in np.linspace(0, 2*math.pi, 9)[:-1]], "te", "Solid state, no moving parts; carries the life-safety load if the turbine stops", system=S_, Power_kW=60)
         fins = [k.box(c+np.array((3.45*math.cos(q), 3.45*math.sin(q), -1.25)), 1.35, .05, 2.5, (math.cos(q), math.sin(q), 0)) for q in np.linspace(0, 2*math.pi, 25)[:-1]]
         k.add("IfcHeatExchanger", f"Passive sea cooler {L}", fins, "cool", "Natural convection, no pumps, no valves to open", system=f"Cooling water {L}", Area_m2=162)
         k.add("IfcMember", f"Reactor cradle {L}", [k.rev([(2.2, -2.3), (3.0, -2.3), (3.0, -1.7), (2.35, -1.7)], c, up)] + [k.tube((x+2.7*math.cos(q), y+2.7*math.sin(q), 0), (x+2.7*math.cos(q), y+2.7*math.sin(q), 2.9), .22) for q in (.5, 2.07, 3.64, 5.21)], "frame")
@@ -444,7 +457,7 @@ def build_station(m, bldg):
     k.add("IfcCableSegment", "Surface raft tether", k.tube(tp+up*1.4, tp+up*34, .09), "raft", "First 34 m of a 4,000 m riser to a wave and solar raft; about 60 kW average, plus a data link", system="Power A", Power_kW=60)
     k.add("IfcBuildingElementProxy", "Riser float", k.ball(tp+up*22, 1.0), "foam", "Keeps the tether off the seabed"); k.add("IfcCableSegment", "Raft cable", k.tube((-10, 50.7, .3), (-7, 32.5, .3), .1), "raft", system="Power A")
     # isotope heat sources: beacons and instruments only
-    for i, (x, y) in enumerate(((12.5, 20), (-12.5, -20), (-14, 21), (19, -20))): k.add("IfcEnergyConversionDevice", f"Radioisotope unit {i+1}", [k.tube((x, y, .1), (x, y, 1.1), .32)] + [k.box((x+.5*math.cos(q), y+.5*math.sin(q), .2), .4, .03, .8, (math.cos(q), math.sin(q), 0)) for q in np.linspace(0, 2*math.pi, 9)[:-1]], "te", "About 100 W for decades with nothing moving: beacon, leak and atmosphere sensors, acoustic modem", Power_kW=.1)
+    for i, (x, y) in enumerate(((12.5, 20), (-12.5, -20), (-14, 21), (19, -20))): k.add("IfcElectricGenerator", f"Radioisotope unit {i+1}", [k.tube((x, y, .1), (x, y, 1.1), .32)] + [k.box((x+.5*math.cos(q), y+.5*math.sin(q), .2), .4, .03, .8, (math.cos(q), math.sin(q), 0)) for q in np.linspace(0, 2*math.pi, 9)[:-1]], "te", "About 100 W for decades with nothing moving: beacon, leak and atmosphere sensors, acoustic modem", Power_kW=.1)
     for L, x0, y0, sg in (("A", -7, 30, 1), ("B", -40, -25, -1)):
         S_ = f"Power {L}"
         for j in range(2): k.add("IfcElectricFlowStorageDevice", f"Station battery {L}{j+1}", k.box((x0+j*4.2, y0, .3), 3.2, 5, 2.4), "battery", "Oil-compensated, 10 MWh", "BATTERY", system=S_, Capacity_MWh=10)
@@ -467,8 +480,8 @@ def build_station(m, bldg):
         el = m.by_guid(g); el.Name = sysn + " yard line"; dress(m, el, el.Representation.Representations[0], tag); material(m, el, "HY-100 steel" if r == "add_pipe" else "Copper cable, armored"); ps = api("pset.add_pset", m, product=el, name="Massing_Subsea"); api("pset.edit_pset", m, pset=ps, properties={"Group": tag, "Phase": 6, "System": sysn, "AuthoredBy": "Massing recipe " + r})
     for a_ in (("add_pipe", (-10, -24.6), (6, -24.6), .2, "Oxygen A", "supply_o2"), ("add_pipe", (-2, -24.6), (-2, -21.5), .2, "Oxygen A", "supply_o2"), ("add_pipe", (-6, -23.8), (10, -23.8), .2, "Fresh water", "supply_w"), ("add_pipe", (2, -23.8), (2, -21.5), .2, "Fresh water", "supply_w"),
                ("add_wire", (-7, 26.5), (2.2, 26.5), .22, "Power A", "power"), ("add_wire", (0, 26.5), (0, 22), .22, "Power A", "power"), ("add_wire", (-40, -21.5), (-30.8, -21.5), .22, "Power B", "powerb"), ("add_wire", (-32, -21.5), (-18.5, -12), .22, "Power B", "powerb"),
-               ("add_wire", (-24, 39), (-24, 28), .16, "Data A", "data"), ("add_wire", (-24, 28), (-9.9, 17.2), .16, "Data A", "data"), ("add_wire", (-29.2, 46), (-31, 46), .16, "Data B", "data"), ("add_wire", (-31, 46), (-31, 18), .16, "Data B", "data"), ("add_wire", (-31, 18), (-18.9, 10.9), .16, "Data B", "data")): yard(*a_)
-    for L_, (x, y), T_ in (("A", (-9.9, 17.2), C[3]), ("B", (-18.9, 10.9), C[4])):
+               ("add_wire", (-24, 39), (-24, 28), .16, "Data A", "data"), ("add_wire", (-24, 28), (-10.6, 18.36), .16, "Data A", "data"), ("add_wire", (-29.2, 46), (-31, 46), .16, "Data B", "data"), ("add_wire", (-31, 46), (-31, 18), .16, "Data B", "data"), ("add_wire", (-31, 18), (-18.9, 10.9), .16, "Data B", "data")): yard(*a_)
+    for L_, (x, y), T_ in (("A", (-10.6, 18.36), C[3]), ("B", (-18.9, 10.9), C[4])):
         p = np.array((x, y, 10.6)); g_ = T_ + nrm(p - T_)*(ro - .06); k.add("IfcCableSegment", f"Compute cable riser {L_}", [k.tube((x, y, .1), p, .08), k.tube(p, g_, .07)], "data", "Power and data for one compute vessel", system=f"Data {L_}")
     # ring mains: every sphere is fed from both directions on both systems
     k.storey = s1
@@ -506,6 +519,8 @@ def build_station(m, bldg):
         k.add("IfcBuildingElementProxy", f"Survey AUV {j+1}", k.rev([(0, -2.6), (.3, -2.2), (.45, -1.2), (.45, 1.6), (.3, 2.3), (0, 2.6)], (x, 43.5, 1.2), (0, -1, 0)), "pods")
     k.storey = s3; k.add("IfcCommunicationsAppliance", "Acoustic mast", [k.tube((0, 0, Z+ro-.1), (0, 0, Z+ro+9), .18)] + [k.tube((-1.6, 0, Z+ro+h), (1.6, 0, Z+ro+h), .06) for h in (5, 7)] + [k.ball((0, 0, Z+ro+9.2), .4)], "trim")
     k.add("IfcLightFixture", "Mast lights", [k.ball((x, 0, Z+ro+h), .22, 8) for x in (-1.6, 1.6) for h in (5, 7)], "light")
+    services.station(k, C, (D1, D2), Z, ro, MODS, (s1, s2), holes); services.link(k)
+    for st, nm, slab, h, c, ph, z in slabs: k.storey, k.phase = st, ph; k.add("IfcSlab", nm, k.cut(slab, *[k.ext(k.circ(r), (a, b, c[2]+z-.3), up, .5) for a, b, r in holes[h]]), "deck", predef="FLOOR")
     k.phase = 0; k.storey = s0; k.add("IfcGeographicElement", "Seabed datum", k.ext(k.circ(62), (0, 0, -.4), up, .4), "seabed", "Nominal abyssal clay at 4,000 m", "TERRAIN")
     return k
 
@@ -525,6 +540,32 @@ def programme(m):
     for x in m.by_type("IfcTask"): x.IsMilestone = False            # required by IFC4, left empty by the writer
     for x in m.by_type("IfcWorkSchedule"): x.CreationDate = "2026-12-28T00:00:00"; x.StartTime = "2032-04-01T00:00:00"
     return r
+def bound(m):
+    """Tie each room to the hull and deck around it."""
+    import ifcopenshell.util.element as ue
+    E = {}
+    for e in m.by_type("IfcTank") + m.by_type("IfcSlab"): E.setdefault(e.Name.split(":")[0], e)
+    for sp in m.by_type("IfcSpace"):
+        n = sp.LongName; sub = ue.get_aggregate(sp).Name == "Submarine deck"
+        names = (f"Sphere {n[1]} pressure hull", f"Deck {n[1]}") if sub else (f"Dock {n[1]} pressure sphere", f"Dock {n[1]} deck") if n[0] == "D" else (f"{n[:-1]} pressure sphere", f"{n[:-1]} deck {n[-1]}")
+        for q in names: m.create_entity("IfcRelSpaceBoundary", GlobalId=ifcopenshell.guid.new(), Name=f"{n} to {q}", RelatingSpace=sp, RelatedBuildingElement=E[q], PhysicalOrVirtualBoundary="PHYSICAL", InternalOrExternalBoundary="INTERNAL" if "eck" in q else "EXTERNAL")
+def type_up(m):
+    """One IFC type per kind and size of part, plus run lengths, so schedules and takeoffs work."""
+    import re, ifcopenshell.util.element as ue
+    sch = ifcopenshell.schema_by_name("IFC4"); T = {}
+    for e in m.by_type("IfcElement"):
+        n = re.sub(r"^(S\d|Hub|R\d|D\d)[AB]? ", "", e.Name).split(":")[0]; n = re.sub(r"(,? (port|starboard)|(?<=[a-z]) ([AB]|\d(-\d)?|[AB]\d))+$", "", n); n = re.sub(r"^(Station |)?(Sphere|Deck|Trunk|Dock|Hub|R\d) ?\d?(-\d)? ?", lambda q: q[2] + " " if not q[2][0] == "R" else "", n).strip()
+        z = ue.get_psets(e).get("Pset_Massing_MEPSizing", {}); size = z.get("NominalSize_mm"); pt = getattr(e, "PredefinedType", None)
+        if size: q = api("pset.add_qto", m, product=e, name=f"Qto_{e.is_a()[3:]}BaseQuantities"); api("pset.edit_qto", m, qto=q, properties={"Length": z["Length_m"]})
+        T.setdefault((e.is_a() + "Type", n[:1].upper() + n[1:] + (f", {size:.0f} mm" if size else ""), pt), []).append(e)
+    for (cls, nm, pt), L in T.items():
+        if cls == "IfcTransformerType": continue                    # a misspelling in the IFC4 schema rejects this one
+        d = sch.declaration_by_name(cls); kw = {}
+        for i, a in enumerate(d.all_attributes()):
+            if not a.optional() and a.name() not in ("GlobalId",) and "enumeration" in str(a.type_of_attribute()): kw[a.name()] = "NOTDEFINED"
+        if pt and any(a.name() == "PredefinedType" for a in d.all_attributes()): kw["PredefinedType"] = pt
+        t = m.create_entity(cls, GlobalId=ifcopenshell.guid.new(), Name=nm, **kw); m.create_entity("IfcRelDefinesByType", GlobalId=ifcopenshell.guid.new(), Name=nm, RelatedObjects=L, RelatingType=t)
+    api("project.assign_declaration", m, definitions=m.by_type("IfcTypeObject"), relating_context=m.by_type("IfcProject")[0])
 def dock_T():
     T = np.eye(4); T[:3, :3] = np.array([[0, -1, 0], [1, 0, 0], [0, 0, 1.]]); T[:3, 3] = (STA["dock_x"], 0, STA["seat"] - SUB["seat"]); return T
 
@@ -537,5 +578,12 @@ def make(which):
         m, site, bl = new_project("Benthos Station with Ondine docked"); bl.Name = "Benthos Station"; build_station(m, bl)
         b2 = api("root.create_entity", m, ifc_class="IfcBuilding", name="Ondine"); api("aggregate.assign_object", m, products=[b2], relating_object=site)
         build_sub(m, b2, dock_T(), STA["seat"] - SUB["seat"]); programme(m)
+    bound(m); type_up(m); return m
+def systems_only(m):
+    """Strip a saved model to its services and rooms, for a trade that wants only its own scope. IDs stay the same."""
+    import ifcopenshell.util.element as ue
+    for e in m.by_type("IfcElement"):
+        if not (e.is_a("IfcDistributionElement") and ue.get_psets(e).get("Massing_Subsea", {}).get("System")): api("root.remove_product", m, product=e)
     return m
+SYSTEMS = {"ondine-submarine": ("ondine-systems", "Ondine, services only"), "benthos-station": ("benthos-systems", "Benthos Station, services only")}
 MODELS = {"ondine-submarine": "Ondine, 6,000 m research submarine", "benthos-station": "Benthos Station, 4,000 m seabed base", "station-with-submarine-docked": "Station with the submarine docked"}
