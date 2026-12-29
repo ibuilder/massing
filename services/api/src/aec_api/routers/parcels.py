@@ -1,7 +1,9 @@
 """Land/parcel screening endpoints — screen a parcel set + data-connector status."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Depends
+from typing import Literal
+
+from fastapi import APIRouter, Body, Depends, Query
 
 from .. import parcels, parcels_bridge
 from ..rbac import current_user
@@ -37,3 +39,21 @@ def analyze(body: dict = Body(...), _: str = Depends(current_user)):
                           body.get("zoning"), body.get("proposal"))
     except (ValueError, TypeError, KeyError) as e:
         raise HTTPException(422, f"could not parse the parcel boundary: {e}")
+
+
+@router.get("/parcels/nyc/lookup")
+def nyc_lookup(address: str = Query(min_length=3, max_length=200),
+               use: Literal["residential", "commercial", "facility"] = "residential",
+               _: str = Depends(current_user)):
+    """NYC address -> tax lot, zoning district, published floor-area ratios and the inputs
+    `/generate/massing` can take from them. Yards, height, coverage and parking are listed in
+    `needs_input`, not guessed. Unknown address -> 404; city feed down -> 502."""
+    from fastapi import HTTPException
+
+    from .. import nyc_site, opendata
+    try:
+        return nyc_site.lookup(address, use)
+    except nyc_site.SiteNotFound as e:
+        raise HTTPException(404, str(e)) from None
+    except opendata.OpendataError:
+        raise HTTPException(502, "NYC public data is unavailable right now; try again shortly.") from None

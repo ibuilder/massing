@@ -208,7 +208,7 @@ describe("the API client's public surface", () => {
       "enqueueJob", "jobs", "jobArtifactUrl", "deliverJobArtifact", // 21 job tray
       "projects", "createProject", "importBundle",                  // 22 project catalog
       "integrations", "license", "capabilities",                    // 23 deploy entitle
-      "siteContext", "parcelAnalyze", "parcelsScreen",              // 24 land around site
+      "siteContext", "parcelAnalyze", "parcelsScreen", "nycLookup",              // 24 land around site
       "pins",                                                       // 25 field marks
       "preflight",                                                   // 26 issuance gate
       "types", "typeDetail", "createType", "editType",               // 27 families

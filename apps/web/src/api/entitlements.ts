@@ -156,6 +156,21 @@ export function withEntitlements<TBase extends Ctor<HttpCore>>(Base: TBase) {
       compliance?: { checks: Check[]; ok: boolean | null; violations: string[] }; note: string;
     }>(`/parcels/analyze`, { method: "POST", body: JSON.stringify(body) });
   }
+  /** NYC address → tax lot, zoning district and published FARs. `needs_input` is what the City's
+   *  record does not say; `massing` is null when `blocked` says why. */
+  nycLookup(address: string, use: "residential" | "commercial" | "facility") {
+    return this.json<{
+      match: { bbl: string; label: string | null; borough: string | null; lat: number | null; lon: number | null;
+        exact: boolean; confidence: number | null };
+      bbl: string; address: string | null; zip: string | null; lot_area_sf: number; frontage_ft: number; depth_ft: number;
+      districts: string[]; far: Record<string, number | null>; far_affordable_residential: number | null;
+      transit_zone: string | null; flags: string[]; blocked: string | null;
+      massing: { lot_area: number; far: number; use_type: "residential" | "commercial";
+        lot_width?: number; lot_depth?: number } | null;
+      needs_input: { field: string; why: string }[];
+      source: { dataset: string; name: string; version: string | null }; note: string;
+    }>(`/parcels/nyc/lookup?${new URLSearchParams({ address, use })}`);
+  }
   /** Parcel screening — match a list against zoning / flood / acres criteria. */
   parcelsScreen(parcelList: unknown[], criteria: Record<string, unknown>) {
     return this.json<{ matches: { id: string; acres: number; zoning?: string; flood_zone?: string;

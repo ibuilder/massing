@@ -495,6 +495,9 @@ export interface MassingMetrics {
   plate_w: number; plate_d: number; floors: number; floor_to_floor: number;
   building_height_m: number; buildable_gfa_m2: number; buildable_gfa_sf: number;
   net_sellable_m2: number; units: number; binding_constraint: string;
+  /** Present when the floor was planned as one layout; `units` is then counted off that plan. */
+  layout?: { fitted: boolean; scheme?: string; units_per_floor?: number; efficiency?: number;
+    mix?: Record<string, number>; notes: string[] };
   structure?: { system: string; lateral_system: string; rationale: string; load_path: string;
     slenderness: number; members_mm: { slab: number; beam_depth: number; column: number; uses_beams: boolean };
     column_schedule?: { floor: number; floors_carried: number; side_mm: number }[];

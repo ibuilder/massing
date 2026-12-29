@@ -545,13 +545,24 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
 
     gx = gridlines(fw, bay)
     gy = gridlines(fd, bay)
+    plan = None
+    if units and core and unit_layout == "corridor":   # core, stairs and units planned as one layout
+        from . import floorplan
+        target = metrics.get("target_unit_m2") or (
+            float(metrics.get("net_sellable_m2") or 0) / max(1, int(metrics.get("units") or 0)))
+        plan = floorplan.plan_floor(fw, fd, target, bay, lat_core, col_schedule[0] if col_schedule else fac.col)
+        if plan:
+            gx, gy = floorplan.column_lines(plan)
     for i in range(floors):
         elev = i * f2f
         storey = ifcopenshell.api.run("root.create_entity", model, ifc_class="IfcBuildingStorey",
                                       name=f"Level {i + 1}")
         storey.Elevation = elev
         ifcopenshell.api.run("aggregate.assign_object", model, products=[storey], relating_object=building)
-        _floor_spaces(fac, storey, elev, i, fw, fd, units_per_floor, unit_layout)
+        if plan:
+            floorplan.emit_floor(fac, storey, elev, i, plan, bay)
+        else:
+            _floor_spaces(fac, storey, elev, i, fw, fd, units_per_floor, unit_layout)
         # renderable floor plate (IfcSlab) so the massing is visible in the viewer
         fac.add_slab(storey, elev, f"Level {i + 1} plate", fw, fd, slab_t)
         if frame:
@@ -561,7 +572,7 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
             _floor_frame(fac, storey, elev, gx, gy, col_side)
         if envelope:
             _floor_envelope(fac, storey, elev, fw, fd, wwr)
-        if core:
+        if core and not plan:
             _floor_core(fac, storey, elev, i, fw, fd, bay, lat_core, core_wall)
     if parking:
         _parking_storey(model, fac, building, fw, fd, int(parking), parcel_polygon)

@@ -289,12 +289,49 @@ def create_blank_model(pid: str, body: BlankModelIn, db: Session = Depends(get_d
             "source_ifc": str(ifc_path), "publish": "running"}
 
 
+def _size_program(body: MassingIn) -> tuple[dict, dict, dict]:
+    """(metrics, structure recommendation, generator members) for a zoning envelope.
+
+    Preview and generate both come through here, so the units the pro forma prices are the units the
+    model draws. With core + units + the corridor layout the floor is planned as a whole
+    (`aec_data.floorplan`) and the unit count is counted off that plan; otherwise it stays the
+    GFA-based estimate it always was."""
+    from aec_data import floorplan  # type: ignore
+    from aec_data.massing import compute_massing  # type: ignore
+
+    from .. import structure as st
+    metrics = compute_massing(body.model_dump())
+    fitted = body.units and body.core and body.unit_layout == "corridor" and body.avg_unit_m2 > 0
+    if fitted:
+        metrics = floorplan.fit_plate_to_far(metrics)
+    # R3: pick a plausible structural system + member sizes for the building's scale
+    rec = st.recommend(metrics["building_height_m"], metrics["floors"], body.bay_m, body.use_type)
+    mm = rec["members_mm"]
+    # lateral core sized on the REAL footprint (recommend() used a nominal plate); the generator
+    # extrudes it as thickened shear walls per floor
+    lat_core = st.lateral_core(metrics["building_height_m"], metrics["floors"],
+                               float(metrics["plate_w"]), float(metrics["plate_d"]), rec["lateral_system"])
+    rec["lateral_core"] = lat_core
+    members = {"slab_m": mm["slab"] / 1000, "column_m": mm["column"] / 1000,
+               "beam_depth_m": mm["beam_depth"] / 1000, "beam_width_m": max(0.3, mm["beam_depth"] / 1000 * 0.6),
+               "column_schedule_mm": [s["side_mm"] for s in rec["column_schedule"]],
+               "lateral_core": lat_core}
+    if fitted:
+        metrics["target_unit_m2"] = body.avg_unit_m2
+        sched = members["column_schedule_mm"]
+        plan = floorplan.plan_floor(
+            float(metrics["plate_w"]), float(metrics["plate_d"]), body.avg_unit_m2, body.bay_m, lat_core,
+            sched[0] / 1000 if sched else members["column_m"])
+        metrics = floorplan.fit_program(metrics, plan)
+    return metrics, rec, members
+
+
 @router.post("/projects/{pid}/generate/massing")
 def generate_massing(pid: str, body: MassingIn, db: Session = Depends(get_db),
                      actor: str = Depends(require_role("editor"))):
     """Generate an IFC massing model from a zoning envelope, set it as the project's source IFC,
     publish it (off-thread), and return the buildable program + a starter acquisition proforma."""
-    from aec_data.massing import compute_massing, dome_metrics, generate_dome_ifc, generate_ifc  # type: ignore
+    from aec_data.massing import dome_metrics, generate_dome_ifc, generate_ifc  # type: ignore
 
     p = db.get(Project, pid)
     if not p:
@@ -315,23 +352,9 @@ def generate_massing(pid: str, body: MassingIn, db: Session = Depends(get_db),
             return _finalize_generated(db, p, pid, body, metrics, staged, actor)
 
         try:
-            metrics = compute_massing(body.model_dump())
+            metrics, rec, members = _size_program(body)
         except ValueError:
             raise HTTPException(422, _ENVELOPE_422) from None
-
-        # R3: pick a plausible structural system + member sizes for the building's scale
-        from .. import structure as st
-        rec = st.recommend(metrics["building_height_m"], metrics["floors"], body.bay_m, body.use_type)
-        mm = rec["members_mm"]
-        # lateral core sized on the REAL footprint (recommend() used a nominal plate); the generator
-        # extrudes it as thickened shear walls per floor
-        lat_core = st.lateral_core(metrics["building_height_m"], metrics["floors"],
-                                   float(metrics["plate_w"]), float(metrics["plate_d"]), rec["lateral_system"])
-        rec["lateral_core"] = lat_core
-        members = {"slab_m": mm["slab"] / 1000, "column_m": mm["column"] / 1000,
-                   "beam_depth_m": mm["beam_depth"] / 1000, "beam_width_m": max(0.3, mm["beam_depth"] / 1000 * 0.6),
-                   "column_schedule_mm": [s["side_mm"] for s in rec["column_schedule"]],
-                   "lateral_core": lat_core}
 
         generate_ifc(metrics, str(staged), name=body.name, frame=body.frame, bay=body.bay_m,
                      units=body.units, envelope=body.envelope, wwr=body.wwr, core=body.core,
@@ -547,8 +570,7 @@ def massing_option_recipes(body: MassingRecipesIn):
 
 
 def compute_massing_only(body: MassingIn) -> dict:
-    from aec_data.massing import compute_massing  # type: ignore
-    return compute_massing(body.model_dump())
+    return _size_program(body)[0]
 
 
 @router.post("/projects/{pid}/model/ensure")

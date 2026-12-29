@@ -300,6 +300,12 @@ def _bake_uncached(model: ifcopenshell.file) -> list[tuple[str, str, trimesh.Tri
         if verts.size and faces.size:
             el = model.by_guid(shape.guid)
             cls = el.is_a() if el else shape.type
+            # a void is not a thing: its box already cut the host wall, and drawing it as well put a
+            # 1 m square across every door in plan
+            if el is not None and el.is_a("IfcFeatureElementSubtraction"):
+                if not it.next():
+                    break
+                continue
             try:
                 meshes.append((shape.guid, cls,
                                trimesh.Trimesh(vertices=verts, faces=faces, process=False)))

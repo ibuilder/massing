@@ -6,6 +6,30 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### ADDRESS-TO-BUILDING — an NYC address becomes zoning inputs, and the plan holds the units it prices
+
+**Added — `GET /parcels/nyc/lookup`.** Address → tax lot → zoning district, lot size and published
+floor-area ratios from the City's free public feeds (GeoSearch and PLUTO), shaped for
+`/generate/massing`. Height, yards, coverage and parking are not in those records, so they come back in
+`needs_input` rather than as defaults. A near miss (different house number or ZIP) is refused.
+
+The Massing tab has an address field that fills the form from it.
+
+**Added — fitted floor plans** (`services/data/src/aec_data/floorplan.py`), used when a residential
+generate asks for units, a core and the corridor layout. Core, two stairs, corridor, units, partitions
+and hosted doors are planned together; narrow infill lots get a front-and-rear layout.
+
+**Fixed, for that layout:**
+- the core and second stair were drawn on top of apartments;
+- the pro forma priced an area-based unit count that differed from the units in the model;
+- a rounded-up floor count could model more floor area than the zoning allows;
+- a structural core size the advisor had marked as not needed is no longer reserved.
+
+**Fixed — plan drawings outlined each door's void** as a square across the doorway.
+
+Other layouts keep their previous behaviour, including the first three defects above.
+
+
 ### ROUTE-SHADOW — four routes were registered on a URL another route already owned
 
 Starlette matches the **first** route whose path and method fit, so a second registration on the same

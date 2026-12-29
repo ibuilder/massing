@@ -5,6 +5,7 @@ import type { ApiClient, MassingParams, MassingResult } from "../api/client";
 import { escapeHtml } from "../ui/feedback";
 
 import { money, pct } from "./format";
+import { nycAddressControl } from "./nycAddress";
 import { type LoadedParcel, parcelBoundaryControl } from "./parcelBoundary";
 
 /** SITE-1 — the tail of each project's parcel-boundary save chain; see the write in the tab below.
@@ -44,6 +45,15 @@ export interface MassingTabCtx {
   setStatus: (m: string) => void;
   /** Adopt the generated acquisition assumptions as the live proforma and re-render/solve. */
   adoptAssumptions: (assumptions: unknown) => void;
+}
+
+/** What the planned floor holds, and anything the plan already knows it is short of. */
+function layoutHtml(layout: NonNullable<MassingResult["metrics"]["layout"]>): string {
+  const mix = Object.entries(layout.mix ?? {}).map((e) => `${e[1]} × ${e[0]}`).join(", ");
+  const plan = layout.fitted ? `Planned floor: ${layout.units_per_floor ?? 0} units per floor · ${mix}` : "";
+  const notes = layout.notes.join(" ");
+  return (plan ? `<div class="meta">${escapeHtml(plan)}</div>` : "")
+    + (notes ? `<div class="meta" style="color:var(--status-warn)">${escapeHtml(notes)}</div>` : "");
 }
 
 export function renderMassingTab(root: HTMLElement, ctx: MassingTabCtx): void {
@@ -172,6 +182,21 @@ export function renderMassingTab(root: HTMLElement, ctx: MassingTabCtx): void {
   pkWrap.append(document.createTextNode("Surface parking stalls (real IfcSpaces)"), pkInput);
   host.appendChild(pkWrap);
 
+  // NYC lookup. The recorded lot area rides along only while the form still shows that lot: on an
+  // irregular lot it is NOT width × depth, and once the user edits either it describes another lot.
+  let nycLot: { width: string; depth: string; area: number } | null = null;
+  host.insertBefore(nycAddressControl({ api: ctx.api }, () => useSel.value as "residential" | "commercial", (s) => {
+    const z = s.massing;
+    if (!z) return;
+    const set = (key: string, v: number | undefined) => { const i = inputs[key]; if (i && v !== undefined) i.value = String(v); };
+    set("far", z.far);
+    if (!parcel && z.lot_width && z.lot_depth) {
+      set("lot_width", z.lot_width); set("lot_depth", z.lot_depth);
+      nycLot = { width: String(z.lot_width), depth: String(z.lot_depth), area: z.lot_area };
+    }
+    if (z.use_type === "residential") for (const c of [unitChk, envChk, coreChk, corrChk, frameChk]) c.checked = true;
+  }).el, grid);
+
   const params = (): MassingParams => {
     const p: MassingParams = { use_type: useSel.value as "residential" | "commercial", name: "Massing Study" };
     for (const [, key] of fields) {
@@ -191,6 +216,9 @@ export function renderMassingTab(root: HTMLElement, ctx: MassingTabCtx): void {
     // one, and leaving width/depth in keeps the request self-describing rather than making the
     // rectangle vanish from the record of what was asked for.
     if (parcel) p.lot_polygon = parcel.ring;
+    else if (nycLot && inputs.lot_width?.value === nycLot.width && inputs.lot_depth?.value === nycLot.depth) {
+      p.lot_area = nycLot.area;
+    }
     return p;
   };
   const out = document.createElement("div"); out.style.marginTop = "6px";
@@ -200,6 +228,7 @@ export function renderMassingTab(root: HTMLElement, ctx: MassingTabCtx): void {
       `<div class="meta" style="margin-bottom:4px"><b>${m.floors} floors</b> · ${Math.round(m.building_height_m)} m · ` +
       `<b>${m.buildable_gfa_sf.toLocaleString()} sf</b> GFA · ${m.units} units · ${m.footprint_m2.toLocaleString()} m² plate ` +
       `<span class="meta">(bound by ${m.binding_constraint}, ${m.far_achieved} FAR)</span></div>` +
+      (m.layout ? layoutHtml(m.layout) : "") +
       // Say which lot the figures above were computed on. A GFA sized on a real 1,600 m² parcel and
       // one sized on its 2,500 m² bounding box look identical on screen, and differ by 56%.
       (parcel
