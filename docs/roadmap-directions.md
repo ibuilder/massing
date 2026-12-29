@@ -235,8 +235,8 @@ item's entry in the middle of another's, under the wrong heading, and carried ac
 existed only on the source branch. Every doc gate passed. Give a new entry its own `###` heading: a bare bold
 paragraph has nothing for a merge to anchor to.
 
-**Two branches can solve the same problem without conflicting enough to say so.** `nyc_lots.py` and `nyc_site.py`
-were written days apart for the same lookup. Before merging a second branch, list its new files beside the ones
+**Two branches can solve the same problem without conflicting enough to say so.** Two NYC lot lookups and two
+floor planners were written days apart, on two branches, for the same job. Before merging a second branch, list its new files beside the ones
 already merged and compare what they are *for*. Take one engine, and record which one was left and why.
 
 ### Two implementations of one layout agree with each other and can both be wrong
