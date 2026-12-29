@@ -567,7 +567,7 @@ never contingent on the npm question.
 
 **What an agent working in `apps/web/src/viewer` should know.** **Seventy-nine** commits have touched that
 directory since extraction began on 2026-08-06, and `apps/web/src/viewer/app.ts` has gone from 5,064 lines to
-**2,410** — largely R39-DECOMP-VIEWER, which is the same decomposition the extraction plan asks for and is being
+**2,332** — largely R39-DECOMP-VIEWER, which is the same decomposition the extraction plan asks for and is being
 done here first. That is good and it is also divergence: every one of those commits is a change the swap will
 have to reconcile. So:
 
@@ -589,6 +589,9 @@ have to reconcile. So:
   narrative copy of a number that has a gate, and a copy is what drifts.** Read the pin, not the prose.
   The `wc -l` in the re-measure command above was also bare and would have waited on stdin — an instruction to
   verify that hangs is an instruction nobody runs twice.)*
+
+  *(**2,410 → 2,332 on 2026-12-29**, R39-DECOMP-VIEWER (19): the edit-in-place gizmos left for
+  `apps/web/src/viewer/editGizmos.ts`. Two branches each cut from 2,442; the figure is the merged tree's.)*
 
   *(**2,442 → 2,410 on 2026-10-12**, BATCH-DARK: the "Script this" window left for
   `apps/web/src/viewer/tools/scriptThis.ts`, and this line moved in the same edit because
