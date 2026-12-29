@@ -17,6 +17,10 @@ about a thousand lines before it was declared, so every page load threw and the 
 reached a release. Typecheck, lint, the build and every unit test passed, because none of them ran the entry
 module; `apps/web/src/boot.test.ts` now does.
 
+**Fixed: security scanning skipped languages on large pull requests.** The CodeQL workflow picks languages from the
+changed-file list, and read only its first 100 entries. It now reads them all, and analyses every language if the
+count does not match.
+
 **Fixed: composed sheets ran views through the title block.** Both sheet composers moved the drawing area down by
 the title block's height while the renderers draw that block at the bottom of the page, so every composed sheet
 had an empty band on top and its last row under the title block. `sheet_regions` reported the block at the top as

@@ -86,8 +86,15 @@ jobs:
         # Full coverage on main and on the schedule. Only pull requests are ever scoped.
         [ "$EVENT" = "pull_request" ] || emit "$ALL" "$EVENT is not a pull request -> all languages"
 
-        files=$(gh pr view "$PR" --repo "$REPO" --json files --jq '.files[].path' 2>/dev/null) || files=""
+        # Paged REST, not `gh pr view --json files`: that returns the first 100 files and says nothing
+        # about the rest. On a 574-file pull request the 100 stopped inside `apps/web/`, so Python was
+        # never analysed and the run was green. The count check covers any other way the list comes back
+        # short, including the endpoint's own 3,000-file limit.
+        files=$(gh api --paginate "repos/$REPO/pulls/$PR/files?per_page=100" --jq '.[].filename' 2>/dev/null) || files=""
         [ -n "$files" ] || emit "$ALL" "changed-file list unavailable -> all languages (fail-safe)"
+        want=$(gh api "repos/$REPO/pulls/$PR" --jq '.changed_files' 2>/dev/null) || want=""
+        got=$(printf '%s\n' "$files" | wc -l)
+        [ "$got" = "$want" ] || emit "$ALL" "listed $got of ${want:-unknown} changed files -> all languages (fail-safe)"
         echo "changed files:"; echo "$files" | sed 's/^/  /'
 
         langs=""
