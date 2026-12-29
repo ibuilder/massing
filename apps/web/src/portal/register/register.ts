@@ -1880,11 +1880,11 @@ export class RegisterUI {
     const trade = (r.data?.trade as string | undefined)?.trim() || undefined;
 
     let lib: Awaited<ReturnType<typeof api.scopeLibrary>>;
-    let def: Awaited<ReturnType<typeof api.scopeExhibit>>;
+    let def: Awaited<ReturnType<typeof api.recordExhibit>>;
     try {
       // Both narrowed by the same trade. The catalog fills the picker; the exhibit supplies which
       // boxes start ticked, so the default cannot disagree with what the document would render.
-      [lib, def] = await Promise.all([api.scopeLibrary({ trade }), api.scopeExhibit({ trade })]);
+      [lib, def] = await Promise.all([api.scopeLibrary({ trade }), api.recordExhibit(pid, m.key, rid)]);
     } catch { toast("couldn't load scope library", "error"); return; }
 
     const { card, ready } = modalShell("Compose Exhibit A — Scope of Work", 460);
@@ -1906,7 +1906,7 @@ export class RegisterUI {
       : `${offerable.length} clauses · whole catalog — no division for ${trade ? `trade “${trade}”` : "an unset trade"}`;
     card.appendChild(scope);
 
-    const preselected = new Set(def.clauses.map((c) => c.id));
+    const preselected = new Set(def.clauses);
     const boxes: Record<string, HTMLInputElement> = {};
     const list = document.createElement("div");
     list.style.cssText = "max-height:300px;overflow:auto;display:flex;flex-direction:column;gap:2px;margin:6px 0";

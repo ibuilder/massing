@@ -4,6 +4,7 @@ import { escapeHtml as esc, toast } from "../../ui/feedback";
 import { money as cmoney, usd } from "../../ui/charts";
 import { noProjectHtml } from "../../ui/empty";
 import type { PanelContext } from "../panelContext";
+import { renderTradeScopes } from "./tradeScopes";
 
 /**
  * AI-assist / risk-review render cluster (contract risk, scope gaps, doc Q&A, draft RFI/scope/
@@ -267,11 +268,15 @@ export async function renderAiAssist(ctx: PanelContext) {
             invI.value = "";
           } catch (e) { out.textContent = `invite failed: ${(e as Error).message}`; }
         };
-        try {
-          const pkgs = await ctx.host.api.moduleRecords(pid, "bid_package");
-          pick.innerHTML = `<option value="">All packages (leveling summary)</option>`
-            + pkgs.map((p) => `<option value="${p.id}">${(p.title || p.ref || p.id) as string}</option>`).join("");
-        } catch { pick.innerHTML = `<option value="">No bid packages</option>`; }
+        const fillPick = async () => {
+          try {
+            const pkgs = await ctx.host.api.moduleRecords(pid, "bid_package");
+            pick.innerHTML = `<option value="">All packages (leveling summary)</option>`
+              + pkgs.map((p) => `<option value="${esc(p.id)}">${esc(String(p.title || p.ref || p.id))}</option>`).join("");
+          } catch { pick.innerHTML = `<option value="">No bid packages</option>`; }
+        };
+        await fillPick();
+        void renderTradeScopes(body, ctx.host.api, pid, (url) => window.open(url, "_blank"), () => void fillPick());
         // SURF-2b: the ALL-packages leveling summary (low/high/avg/spread per package) — backed by
         // GET /bids/leveling, never surfaced. Shown by default; picking a package drills into detail.
         const summary = async () => {

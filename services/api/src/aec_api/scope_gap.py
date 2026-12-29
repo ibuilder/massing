@@ -27,14 +27,20 @@ def analyze(db: Session, pid: str, rows: list[dict]) -> dict[str, Any]:
     """Coverage of the model takeoff (``rows`` = ``qto.takeoff`` output) by the project's bid packages."""
     from . import classification as cls
     from . import modules as me
+    from . import trade_scopes
 
+    numbers = trade_scopes._section_numbers(db, pid)
     packages = me.list_records(db, "bid_package", pid, limit=100_000)
     claimed: dict[str, list[str]] = {}          # discipline name -> [package names]
     pkgs: list[dict] = []
     for p in packages:
         d = p.get("data") or {}
         disc = (d.get("discipline") or "").strip()
-        specs = [s.strip() for s in (d.get("spec_sections") or "").replace(";", ",").split(",") if s.strip()]
+        raw = d.get("spec_sections")
+        # the register stores a table of references; imported and older records hold comma-separated text
+        specs = ([trade_scopes.section_number(c) for c in trade_scopes.package_sections(d, numbers)]
+                 if isinstance(raw, list) else
+                 [s.strip() for s in str(raw or "").replace(";", ",").split(",") if s.strip()])
         name = d.get("name") or p.get("ref") or "package"
         pkgs.append({"name": name, "discipline": disc, "spec_sections": specs})
         if disc:

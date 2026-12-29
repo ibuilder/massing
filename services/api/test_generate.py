@@ -57,7 +57,11 @@ with TestClient(app) as c:  # context manager triggers startup -> create tables
 
     # generate also completes the GC pillar: cost codes + budget + GMP + cost-loaded schedule
     assert g["gc_seed"]["seeded"] and g["gc_seed"]["activities"] == floors, g["gc_seed"]
-    assert len(c.get(f"/projects/{pid}/modules/cost_code").json()) == 6, "CSI cost codes seeded"
+    codes = {r["data"]["code"]: r["id"] for r in c.get(f"/projects/{pid}/modules/cost_code?limit=200").json()}
+    assert {"01-0000", "03-3000", "05-1000", "23-0000", "26-0000", "09-0000"} <= set(codes), codes
+    # the other trades get a code so their packages trace, and NO budget line: the split covers six
+    budgeted = {r["data"]["cost_code"] for r in c.get(f"/projects/{pid}/modules/budget?limit=200").json()}
+    assert len(budgeted) == 6 and len(codes) > 6, (len(budgeted), len(codes))
     assert len(c.get(f"/projects/{pid}/modules/schedule_activity").json()) == floors, "one structure activity per floor"
     gmp = c.get(f"/projects/{pid}/budget/gmp").json()
     assert gmp["gmp"]["computed"] > 0 and gmp["gmp"]["contract_value"] > 0, gmp["gmp"]

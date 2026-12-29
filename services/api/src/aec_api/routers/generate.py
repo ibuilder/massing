@@ -128,42 +128,7 @@ def _seed_dev_budget(body: MassingIn, m: dict) -> dict:
     ]}
 
 
-def _seed_spine_skeleton(db, pid: str, cc: dict, cc_budget: dict, actor: str) -> dict:
-    """Discipline Spine skeleton (D5): a bid package per discipline linked to its cost code, and a spec
-    section per division linked to that package — so a generated project is traceable end to end
-    (discipline → specs → bid package → cost code → budget) the moment it's created. Reuses the D1
-    classification vocabulary for the division titles."""
-    from .. import classification as cls
-    from .. import modules as me
-    if "bid_package" not in me.TABLES or "spec_section" not in me.TABLES:
-        return {"seeded": False}
-    # discipline -> (primary cost-code key, the divisions it procures, its spec sections)
-    plan = [
-        ("Structural", "03-3000", ["03-3000", "05-1000"],
-         [("03 30 00", "Cast-in-Place Concrete", "03"), ("05 12 00", "Structural Steel Framing", "05")]),
-        ("Architectural", "09-0000", ["09-0000"], [("09 29 00", "Gypsum Board Assemblies", "09")]),
-        ("Mechanical", "23-0000", ["23-0000"], [("23 00 00", "Heating, Ventilating & Air Conditioning", "23")]),
-        ("Electrical", "26-0000", ["26-0000"], [("26 00 00", "Electrical", "26")]),
-    ]
-    packages = specs = 0
-    for disc, primary, codes, sections in plan:
-        if primary not in cc:
-            continue
-        budget = sum(cc_budget.get(c, 0) for c in codes)
-        bp = me.create_record(db, "bid_package", pid, {"data": {
-            "name": f"{disc} package", "trade": disc, "discipline": disc,
-            "cost_code": cc[primary], "budget": budget}}, actor, "GC", commit=False)
-        packages += 1
-        for num, title, div in sections:
-            me.create_record(db, "spec_section", pid, {"data": {
-                "section_number": num, "title": title,
-                "division": f"{div} — {cls.MF_DIVISIONS.get(div, '')}".strip(" —"),
-                "discipline": disc, "bid_package": bp["id"]}}, actor, "GC", commit=False)
-            specs += 1
-    return {"seeded": True, "bid_packages": packages, "spec_sections": specs}
-
-
-def _seed_gc_portal(db, pid: str, body: MassingIn, m: dict, actor: str) -> dict:
+def _seed_gc_portal(db, pid: str, body: MassingIn, m: dict, actor: str, facts: dict) -> dict:
     """Seed the GC portal so a generated project is complete across all three pillars (model · GC ·
     deal), not just the proforma: CSI cost codes, a hard-cost-allocated budget, a GMP prime contract
     (value = hard cost, so it reconciles in-sync with the underwriting), and a cost-loaded schedule
@@ -190,7 +155,12 @@ def _seed_gc_portal(db, pid: str, body: MassingIn, m: dict, actor: str) -> dict:
         cc[code] = r["id"]
         cc_budget[code] = round(hard * frac)
         me.create_record(db, "budget", pid, {"data": {"cost_code": r["id"], "description": desc, "revised": cc_budget[code]}}, actor, "GC", commit=False)
-    _seed_spine_skeleton(db, pid, cc, cc_budget, actor)
+    # one bid package per trade, each tied to its clauses, spec sections and (where there is one) its cost
+    # code, so the project is traceable discipline -> specs -> package -> budget from the first save
+    scopes = {"created": []}
+    if "bid_package" in me.TABLES and "spec_section" in me.TABLES:
+        from .. import trade_scopes
+        scopes = trade_scopes.create(db, pid, facts, actor, new_cost_codes=True)
     me.create_record(db, "prime_contract", pid, {"data": {
         "name": "GMP w/ Owner", "type": "GMP", "value": hard,
         "overhead_pct": 5, "fee_pct": 4, "contingency_pct": 3}}, actor, "GC", commit=False)
@@ -207,7 +177,8 @@ def _seed_gc_portal(db, pid: str, body: MassingIn, m: dict, actor: str) -> dict:
             "budget": round(struct_budget / floors), "cost_code": cc["03-3000"], "percent": 0}}, actor, "GC", commit=False)
         acts += 1
     db.commit()
-    return {"seeded": True, "cost_codes": len(divisions), "activities": acts, "gmp": hard}
+    return {"seeded": True, "cost_codes": len(divisions), "activities": acts, "gmp": hard,
+            "trade_scopes": len(scopes["created"])}
 
 
 def _finalize_generated(db, p: Project, pid: str, body: MassingIn, metrics: dict, staged,
@@ -245,7 +216,11 @@ def _finalize_generated(db, p: Project, pid: str, body: MassingIn, metrics: dict
     audit.record(db, action="ifc.generate", actor=actor, method="POST",
                  path=f"/projects/{pid}/generate/massing", detail=metrics)
     db.commit()
-    gc_seed = _seed_gc_portal(db, pid, body, metrics, actor)    # complete the GC pillar too
+    from aec_data.ifc_loader import open_model  # type: ignore
+
+    from .. import trade_scopes
+    facts = trade_scopes.building_facts(open_model(str(final)))
+    gc_seed = _seed_gc_portal(db, pid, body, metrics, actor, facts)    # complete the GC pillar too
     design_phase.seed_phases(db, pid, actor)                   # lay the 8 RIBA/AIA design phases
     _publish_bg(pid)                                            # convert→.frag + reindex off-thread
     return {"metrics": metrics, "proforma": _proforma_seed(body, metrics), "gc_seed": gc_seed,

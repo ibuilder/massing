@@ -49,7 +49,7 @@ def build(ctx: dict[str, Any], clause_ids: list[str] | None = None) -> bytes:
     if (div := sl.division_for_trade(ctx.get("trade"))):
         doc.add_paragraph(f"CSI Division {div} — {sl.division_name(div)}")
 
-    clauses = sl.numbered(sl.exhibit_clauses(clause_ids, ctx.get("trade")))
+    clauses = sl.numbered(sl.exhibit_clauses(clause_ids or ctx.get("scope_clauses"), ctx.get("trade")))
     if not clauses:
         # Said out loud rather than producing a document that merely looks short. An empty exhibit
         # attached to a subcontract reads as "no scope was agreed", which is a very different claim
@@ -69,6 +69,11 @@ def build(ctx: dict[str, Any], clause_ids: list[str] | None = None) -> bytes:
         p.add_run(f"{c['number']}  {sl.merge(c['title'], ctx)}").bold = True
         body = doc.add_paragraph(sl.merge(c["body"], ctx))
         body.paragraph_format.space_after = Pt(8)
+
+    if ctx.get("spec_sections"):
+        doc.add_heading("Specification sections", level=1)
+        for s in ctx["spec_sections"]:
+            doc.add_paragraph(str(s)).paragraph_format.space_after = Pt(2)
 
     counts = ", ".join(f"{sum(1 for c in clauses if c['category'] == k)} {k.lower()}"
                        for k in dict.fromkeys(c["category"] for c in clauses))

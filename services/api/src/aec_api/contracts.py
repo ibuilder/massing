@@ -10,7 +10,9 @@ from __future__ import annotations
 import io
 from datetime import date
 from typing import Any
+from xml.sax.saxutils import escape
 
+from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
 from . import modules as me
@@ -41,8 +43,33 @@ def _context(db: Session, key: str, pid: str, rid: str) -> tuple[dict, dict, dic
         "retainage": f"{d.get('retainage_pct', prime.get('retainage_pct', 10) or 10)}%",
         "scope": d.get("scope") or "",
         "prime_value": prime.get("value"),
+        **_bought_scope(db, pid, d),
     }
     return rec, d, ctx
+
+
+def _bought_scope(db: Session, pid: str, d: dict) -> dict[str, Any]:
+    """The clause selection and specification sections this record's exhibit should carry.
+
+    A trade package stores its own selection (`trade_scopes`). A subcontract awarded from a bid has none,
+    so it takes the package's: the contract must say what was bid, not a fresh default for the trade."""
+    from . import trade_scopes  # noqa: PLC0415 - it reads the register, and only exhibits need it
+    src = d
+    if not d.get("scope_clauses") and d.get("awarded_from"):
+        try:
+            bid = me.get_record(db, "bid_submission", pid, str(d["awarded_from"])).get("data") or {}
+            if bid.get("package"):
+                src = me.get_record(db, "bid_package", pid, str(bid["package"])).get("data") or {}
+        except HTTPException:                    # the bid or its package was deleted: use the trade default
+            src = d
+    if not src.get("scope_clauses"):
+        return {}
+    out: dict[str, Any] = {"scope_clauses": [c for c in src["scope_clauses"] if isinstance(c, str)]}
+    if isinstance(src.get("spec_sections"), list):
+        numbers = trade_scopes._section_numbers(db, pid)
+        out["spec_sections"] = [f"{numbers.get(str(r.get('spec_section') or ''), '')} {r.get('note') or ''}".strip()
+                                for r in src["spec_sections"] if isinstance(r, dict)]
+    return out
 
 
 # --- reportlab building blocks ----------------------------------------------
@@ -97,11 +124,14 @@ def _exhibit_flowables(ss, ctx: dict, clause_ids: list[str] | None):
     # `clause_ids`: one authority decides what belongs in an exhibit, not the caller.
     out = [Paragraph("Exhibit A — Scope of Work", ss["DocTitle"]),
            Paragraph(f"{ctx['project']} · {ctx['vendor']}", ss["Sub"])]
-    for c in sl.exhibit_clauses(clause_ids, ctx.get("trade")):
+    for c in sl.exhibit_clauses(clause_ids or ctx.get("scope_clauses"), ctx.get("trade")):
         out.append(Paragraph(sl.merge(c["title"], ctx), ss["H"]))
         out.append(Paragraph(sl.merge(c["body"], ctx), ss["Body"]))
     if len(out) <= 2:
         out.append(Paragraph("No scope clauses selected.", ss["Body"]))
+    if ctx.get("spec_sections"):
+        out.append(Paragraph("Specification sections", ss["H"]))
+        out += [Paragraph(escape(s), ss["Body"]) for s in ctx["spec_sections"]]
     out.append(Spacer(1, 8))
     return out
 
@@ -186,6 +216,11 @@ def change_order(db: Session, key: str, pid: str, rid: str, clause_ids: list[str
 def exhibit(db: Session, key: str, pid: str, rid: str, clause_ids: list[str] | None = None) -> bytes:
     _, _, ctx = _context(db, key, pid, rid)
     return _build(_exhibit_flowables(_styles(), ctx, clause_ids))
+
+
+def exhibit_clause_ids(db: Session, key: str, pid: str, rid: str) -> list[str]:
+    _, _, ctx = _context(db, key, pid, rid)
+    return [c["id"] for c in sl.exhibit_clauses(ctx.get("scope_clauses"), ctx.get("trade"))]
 
 
 def exhibit_docx(db: Session, key: str, pid: str, rid: str,

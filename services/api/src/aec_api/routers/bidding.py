@@ -37,6 +37,35 @@ def scope_gap_analysis(pid: str, db: Session = Depends(get_db), _: str = Depends
     return scope_gap.analyze(db, pid, rows)
 
 
+@router.get("/projects/{pid}/bidding/scope-coverage")
+def scope_coverage(pid: str, db: Session = Depends(get_db), _: str = Depends(require_role("viewer"))):
+    """TRADE-SCOPES — what the trade packages say, checked against the building and each other: trades with
+    no package, specification sections nobody carries or two packages carry, shared work a trade dropped
+    (its own firestopping), and exclusions that hand work to a trade not on the job. Works without a model,
+    with `model_checked` false and no missing-trade check."""
+    from .. import trade_scopes
+    from ..deps import get_project, open_source_ifc
+
+    facts = trade_scopes.building_facts(open_source_ifc(db, pid)) if get_project(db, pid).source_ifc else None
+    return trade_scopes.coverage(db, pid, facts)
+
+
+@router.post("/projects/{pid}/bidding/trade-scopes", status_code=201)
+def write_trade_scopes(pid: str, db: Session = Depends(get_db), user: str = Depends(require_role("editor"))):
+    """TRADE-SCOPES — write a bid package, with clauses and specification sections, for every trade the
+    model's building needs and the project does not have. Existing packages are left as they are.
+    409 without a source IFC."""
+    from .. import pid_lock, trade_scopes
+    from ..deps import open_source_ifc
+
+    facts = trade_scopes.building_facts(open_source_ifc(db, pid))
+    with pid_lock.mutating(pid):                 # two clicks must not write two sets
+        made = trade_scopes.create(db, pid, facts, user)
+        db.commit()
+    return {"created": made["created"], "already_present": made["already_present"],
+            "decisions": made["decisions"], "coverage": trade_scopes.coverage(db, pid, facts)}
+
+
 @router.post("/projects/{pid}/bidding/packages/{rid}/invite")
 def invite_bidders(pid: str, rid: str, companies: list[str] = Body(..., embed=True),
                    db: Session = Depends(get_db), user: str = Depends(require_role("editor"))):

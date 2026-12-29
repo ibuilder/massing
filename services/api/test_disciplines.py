@@ -145,7 +145,10 @@ with TestClient(app) as cl:
     gp = cl.post("/projects", json={"name": "Generated"}).json()["id"]
     with SessionLocal() as _db:
         seeded = _seed_gc_portal(_db, gp, type("B", (), {"hard_cost_psf": 300})(),
-                                 {"buildable_gfa_sf": 100000, "floors": 10}, "sys")
+                                 {"buildable_gfa_sf": 100000, "floors": 10}, "sys",
+                                 {"counts": {"IfcSlab": 10, "IfcDuctSegment": 10}, "units": 80, "parking": 0,
+                                  "steel_frame": False, "steel_stairs": False, "stairs": 20, "elevators": 10,
+                                  "top_floor_m": 31.5, "high_rise": True})
         _db.commit()
     assert seeded["seeded"], seeded
     gtr = cl.get(f"/projects/{gp}/spine/traceability").json()
