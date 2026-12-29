@@ -15,6 +15,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
+from . import floor_layout
 from .ifc_scaffold import new_project, rect_profile
 
 M2_TO_SF = 10.7639
@@ -351,6 +352,30 @@ class _ElementFactory:
             ifcopenshell.api.run("pset.edit_pset", self.model, pset=ps, properties=props)
         return el
 
+    def add_door(self, wall, elev, x, y, name, wall_t=floor_layout.PARTITION):
+        """A hinged entry door filling a real opening in an X-running `wall`, so the wall is cut and
+        the door is hosted (IfcRelVoidsElement + IfcRelFillsElement), not laid over it."""
+        import ifcopenshell.api
+        import ifcopenshell.util.element
+        import numpy as np
+        w, h, t = floor_layout.DOOR_W, floor_layout.DOOR_H, wall_t
+        m = np.eye(4); m[0, 3] = x; m[1, 3] = y; m[2, 3] = elev
+        made = []
+        for cls, nm, depth in (("IfcOpeningElement", f"{name} opening", t * 1.5), ("IfcDoor", name, 0.05)):
+            el = ifcopenshell.api.run("root.create_entity", self.model, ifc_class=cls, name=nm)
+            ifcopenshell.api.run("geometry.edit_object_placement", self.model, product=el, matrix=m)
+            rep = ifcopenshell.api.run("geometry.add_profile_representation", self.model, context=self.body,
+                                       profile=rect_profile(self.model, w, depth), depth=h)
+            ifcopenshell.api.run("geometry.assign_representation", self.model, product=el, representation=rep)
+            made.append(el)
+        opening, door = made
+        door.OverallWidth, door.OverallHeight = w, h
+        ifcopenshell.api.run("feature.add_feature", self.model, feature=opening, element=wall)
+        ifcopenshell.api.run("feature.add_filling", self.model, opening=opening, element=door)
+        ifcopenshell.api.run("spatial.assign_container", self.model, products=[door],
+                             relating_structure=ifcopenshell.util.element.get_container(wall))
+        return door
+
 
 def _unit_grid(n: int, w: float, d: float) -> tuple[int, int]:
     """Rows × cols to lay `n` units on a `w × d` plate with roughly square units."""
@@ -359,38 +384,29 @@ def _unit_grid(n: int, w: float, d: float) -> tuple[int, int]:
     return cols, rows
 
 
-def _floor_spaces(fac: _ElementFactory, storey, elev, i, fw, fd, units_per_floor, unit_layout):
-    """The floor's IfcSpaces: a double-loaded corridor test-fit, a unit grid, or one floor plate."""
-    if units_per_floor and unit_layout == "corridor":   # double-loaded corridor test-fit layout
-        corridor_w = min(2.0, fd * 0.2)
-        bay_d = max(2.5, (fd - corridor_w) / 2)
-        per_side = math.ceil(units_per_floor / 2)
-        uw = fw / per_side
-        k = 0
-        for side in (1, -1):                  # N then S of the central corridor
-            cy = side * (corridor_w / 2 + bay_d / 2)
-            for c in range(per_side):
-                if k >= units_per_floor:
-                    break
-                k += 1
-                cx = -fw / 2 + (c + 0.5) * uw
-                fac.make_space(storey, elev, f"L{i + 1} Unit {k:02d}", f"Unit {k:02d}",
-                               cx, cy, uw * 0.96, bay_d * 0.96, "UNIT")
-        fac.make_space(storey, elev, f"L{i + 1} Corridor", "Corridor", 0.0, 0.0, fw, corridor_w, "CIRCULATION")
-    elif units_per_floor:                    # subdivide the floor into per-unit apartments
-        cols, rows = _unit_grid(units_per_floor, fw, fd)
+def _floor_spaces(fac: _ElementFactory, storey, elev, i, fw, fd, n_units, plan):
+    """The floor's IfcSpaces: a planned corridor floor (`plan`, see floor_layout), a unit grid, or one
+    floor plate."""
+    if plan is not None:
+        for k, u in enumerate(plan["units"], 1):
+            fac.make_space(storey, elev, f"L{i + 1} Unit {k:02d}", f"Unit {k:02d}",
+                           u["cx"], u["cy"], u["w"], u["d"], "UNIT")
+        fac.make_space(storey, elev, f"L{i + 1} Corridor", "Corridor", 0.0, 0.0, fw - floor_layout.EXT_WALL,
+                       plan["corridor_w"], "CIRCULATION")
+        walls = [fac.add_planar("IfcWall", storey, elev, *w, 1.0, floor_layout.PARTITION, fac.f2f,
+                                psets={"Pset_WallCommon": {"IsExternal": False, "LoadBearing": False}})
+                 for w in plan["walls"]]
+        for d in plan["doors"]:
+            fac.add_door(walls[d["wall"]], elev, d["x"], d["y"],
+                         f"L{i + 1} Unit {d['unit']:02d} entry" if d["unit"] else f"L{i + 1} Stair 2 door")
+    elif n_units:                            # subdivide the floor into per-unit apartments
+        cols, rows = _unit_grid(n_units, fw, fd)
         cw, cd = fw / cols, fd / rows
-        k = 0
-        for r in range(rows):
-            for c in range(cols):
-                if k >= units_per_floor:
-                    break
-                k += 1
-                cx = -fw / 2 + (c + 0.5) * cw
-                cy = -fd / 2 + (r + 0.5) * cd
-                # 0.96 leaves a hair of demising-wall gap so units read as separate volumes
-                fac.make_space(storey, elev, f"L{i + 1} Unit {k:02d}", f"Unit {k:02d}",
-                               cx, cy, cw * 0.96, cd * 0.96, "UNIT")
+        for k in range(n_units):
+            r, c = divmod(k, cols)
+            # 0.96 leaves a hair of demising-wall gap so units read as separate volumes
+            fac.make_space(storey, elev, f"L{i + 1} Unit {k + 1:02d}", f"Unit {k + 1:02d}",
+                           -fw / 2 + (c + 0.5) * cw, -fd / 2 + (r + 0.5) * cd, cw * 0.96, cd * 0.96, "UNIT")
     else:
         fac.make_space(storey, elev, f"Level {i + 1} floor plate", f"Floor plate {i + 1}",
                        0.0, 0.0, fw, fd, "PLATE")
@@ -416,41 +432,52 @@ def _floor_envelope(fac: _ElementFactory, storey, elev, fw, fd, wwr):
     hw, hd = fw / 2, fd / 2
     edges = [(-hw, -hd, hw, -hd), (hw, hd, -hw, hd),     # front, back (along X)
              (hw, -hd, hw, hd), (-hw, hd, -hw, -hd)]      # right, left (along Y)
-    sill = fac.f2f * 0.1
+    sill, win_h = floor_layout.window_band(fac.f2f, wwr)
     for (x1, y1, x2, y2) in edges:
         fac.add_planar("IfcWall", storey, elev, x1, y1, x2, y2, 1.0, 0.2, fac.f2f,
                        psets={"Pset_WallCommon": {"IsExternal": True, "LoadBearing": False}})
         win = fac.add_planar("IfcWindow", storey, elev + sill, x1, y1, x2, y2, 0.9, 0.05,
-                             max(0.3, fac.f2f * float(wwr)))
+                             win_h)
         length = math.hypot(x2 - x1, y2 - y1) or 1.0
         try:
             win.OverallWidth = length * 0.9
-            win.OverallHeight = max(0.3, fac.f2f * float(wwr))
+            win.OverallHeight = win_h
         except Exception:                # noqa: BLE001 — attributes are optional
             pass
 
 
-def _floor_core(fac: _ElementFactory, storey, elev, i, fw, fd, bay, lat_core, core_wall):
+def _floor_core(fac: _ElementFactory, storey, elev, i, fw, fd, bay, lat_core, core_wall, plan=None):
     """Service core for one floor: core walls (thickened to shear walls when `core_wall` is set),
     elevator, TWO code-separated egress stairs (IBC 1007.1.1 remoteness), MEP risers + ceiling
-    mains + diffusers on a ~bay grid. `lat_core` (structure.lateral_core) sizes the core plan."""
+    mains + diffusers on a ~bay grid. `lat_core` (structure.lateral_core) sizes the core plan. On a
+    planned unit floor (`plan`) the core and second stair take the slots the plan left for them, and
+    the ceiling mains run in the corridor instead of through apartments."""
     f2f = fac.f2f
     # lateral core sizes the core when provided (structure.lateral_core), else the default
     cw = min(7.0, fw * 0.4) if not lat_core.get("plan_w_m") else min(float(lat_core["plan_w_m"]), fw * 0.6)
     cd = min(5.0, fd * 0.5) if not lat_core.get("plan_d_m") else min(float(lat_core["plan_d_m"]), fd * 0.6)
     ccx, ccy = 0.0, fd / 2 - cd / 2 - 1.0    # core to the rear, off the facade
+    if plan is not None:
+        c = plan["core"]
+        cw, cd, ccx, ccy = c["w"], c["d"], c["cx"], c["cy"]
     half_w, half_d = cw / 2, cd / 2
     wall_t = core_wall or 0.2               # thicken to the shear-wall spec when supplied
+    core_walls = []
     for (x1, y1, x2, y2) in [(ccx - half_w, ccy - half_d, ccx + half_w, ccy - half_d),
                              (ccx + half_w, ccy + half_d, ccx - half_w, ccy + half_d),
                              (ccx + half_w, ccy - half_d, ccx + half_w, ccy + half_d),
                              (ccx - half_w, ccy + half_d, ccx - half_w, ccy - half_d)]:
-        fac.add_planar("IfcWall", storey, elev, x1, y1, x2, y2, 1.0, wall_t, f2f,
+        core_walls.append(fac.add_planar("IfcWall", storey, elev, x1, y1, x2, y2, 1.0, wall_t, f2f,
                        psets={"Pset_WallCommon": {"IsExternal": False, "LoadBearing": True,
-                                                  "ThicknessMm": round(wall_t * 1000)}})
-    fac.add_box("IfcTransportElement", storey, elev, ccx - 1.4, ccy, 2.0, 2.4, f2f,
+                                                  "ThicknessMm": round(wall_t * 1000)}}))
+    fit = min(1.0, cw / 7.0)                # shrink the shafts with a core narrower than the default
+    fac.add_box("IfcTransportElement", storey, elev, ccx - 1.4 * fit, ccy, 2.0 * fit, min(2.4, cd * 0.8), f2f,
                 predefined="ELEVATOR", name="Elevator")
-    fac.add_box("IfcStair", storey, elev, ccx + 1.6, ccy, 2.6, cd * 0.8, f2f, name="Egress stair 1")
+    s1x = ccx + (plan["core"]["stair_dx"] if plan is not None else floor_layout.STAIR1_DX * fit)
+    fac.add_box("IfcStair", storey, elev, s1x, ccy, 2.6 * fit, cd * 0.8, f2f, name="Egress stair 1")
+    if plan is not None:                    # the stair and lift open onto the corridor
+        for x, nm in ((s1x, "Stair 1 door"), (ccx - 1.4 * fit, "Elevator door")):
+            fac.add_door(core_walls[0], elev, x, ccy - half_d, f"L{i + 1} {nm}", wall_t)
     fac.add_box("IfcDuctSegment", storey, elev, ccx - half_w + 0.4, ccy + half_d - 0.4,
                 0.5, 0.5, f2f, name="Supply riser")
     fac.add_box("IfcPipeSegment", storey, elev, ccx + half_w - 0.4, ccy + half_d - 0.4,
@@ -458,9 +485,10 @@ def _floor_core(fac: _ElementFactory, storey, elev, i, fw, fd, bay, lat_core, co
     # per-floor MEP distribution off the risers — a supply-air duct main + a domestic-water main
     # near the ceiling, plus ceiling diffusers on a ~bay grid. Parametric: scales with plate/bay.
     ceil = elev + f2f - 0.5
-    fac.add_box("IfcDuctSegment", storey, ceil, 0.0, ccy, fw * 0.85, 0.5, 0.35,
+    duct_y, pipe_y = (ccy, ccy - 1.0) if plan is None else (plan["corridor_w"] * 0.2, -plan["corridor_w"] * 0.25)
+    fac.add_box("IfcDuctSegment", storey, ceil, 0.0, duct_y, fw * 0.85, 0.5, 0.35,
                 name=f"Supply-air main L{i + 1}")
-    fac.add_box("IfcPipeSegment", storey, ceil - 0.2, 0.0, ccy - 1.0, fw * 0.6, 0.25, 0.25,
+    fac.add_box("IfcPipeSegment", storey, ceil - 0.2, 0.0, pipe_y, fw * 0.6, 0.25, 0.25,
                 name=f"Domestic-water main L{i + 1}")
     diff_sp = max(bay * 1.5, 6.0)          # diffuser spacing — coarse so counts stay sane
     for tx in gridlines(fw, diff_sp):
@@ -470,7 +498,10 @@ def _floor_core(fac: _ElementFactory, storey, elev, i, fw, fd, bay, lat_core, co
     # A2 — a SECOND means of egress, placed at the opposite corner from the rear core so the
     # two stairs are remote (≥⅓-diagonal separation, IBC 1007.1.1) — two code-positioned exits.
     esx, esy = -fw / 2 + 1.6, -(fd / 2 - cd / 2 - 1.0)
-    fac.add_box("IfcStair", storey, elev, esx, esy, 2.6, min(4.0, fd * 0.45), f2f, name="Egress stair 2")
+    esd = min(4.0, fd * 0.45)
+    if plan is not None:
+        esx, esy, esd = plan["stair2"]["cx"], plan["stair2"]["cy"], plan["stair2"]["d"]
+    fac.add_box("IfcStair", storey, elev, esx, esy, 2.6, esd, f2f, name="Egress stair 2")
 
 
 def _parking_storey(model, fac: _ElementFactory, building, fw, fd, n, parcel_polygon):
@@ -527,7 +558,6 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
 
     floors = int(metrics["floors"])
     fw, fd, f2f = float(metrics["plate_w"]), float(metrics["plate_d"]), float(metrics["floor_to_floor"])
-    units_per_floor = max(1, round(int(metrics.get("units", 0)) / floors)) if units else 0
     # member sizes — defaults, overridable by the structural advisor (R3) via `members` (metres).
     # column_schedule_mm: per-floor column side lengths in MILLIMETRES, base floor first, so the
     # frame narrows storey-by-storey along the axial load path. lateral_core: an optional
@@ -537,6 +567,17 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
     col_schedule = [float(s) / 1000.0 for s in mem.get("column_schedule_mm", [])]
     lat_core = mem.get("lateral_core") or {}
     core_wall = float(lat_core.get("wall_mm", 0)) / 1000.0 if lat_core.get("wall_mm") else 0.0
+
+    plans: list = [None] * floors
+    grid = [0] * floors
+    if units and int(metrics.get("units") or 0):
+        # Ask for the PROGRAM's units, not an already-reconciled count: re-planning from the reduced
+        # figure would redistribute it and could draw a different building from the one that was priced.
+        want = {**metrics, "units": metrics.get("units_program") or metrics["units"]}
+        if floor_layout.uses_corridor(unit_layout, core):
+            plans = floor_layout.plan_floors(want, core=core, lat_core=lat_core, core_wall=core_wall)
+        else:
+            grid = floor_layout.grid_counts(want)
 
     model, body, _, building = new_project(name)
     fac = _ElementFactory(model, body, f2f, col=float(mem.get("column_m", 0.6)),
@@ -551,7 +592,7 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
                                       name=f"Level {i + 1}")
         storey.Elevation = elev
         ifcopenshell.api.run("aggregate.assign_object", model, products=[storey], relating_object=building)
-        _floor_spaces(fac, storey, elev, i, fw, fd, units_per_floor, unit_layout)
+        _floor_spaces(fac, storey, elev, i, fw, fd, grid[i], plans[i])
         # renderable floor plate (IfcSlab) so the massing is visible in the viewer
         fac.add_slab(storey, elev, f"Level {i + 1} plate", fw, fd, slab_t)
         if frame:
@@ -562,7 +603,7 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
         if envelope:
             _floor_envelope(fac, storey, elev, fw, fd, wwr)
         if core:
-            _floor_core(fac, storey, elev, i, fw, fd, bay, lat_core, core_wall)
+            _floor_core(fac, storey, elev, i, fw, fd, bay, lat_core, core_wall, plans[i])
     if parking:
         _parking_storey(model, fac, building, fw, fd, int(parking), parcel_polygon)
     from . import material_layers, materials

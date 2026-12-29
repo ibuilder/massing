@@ -1323,6 +1323,29 @@ dumped in CI (a step needing the API importable in the web job) — and it neede
 input does not have to be committed *or* produced in CI if it does not persist. *An item parked on a
 decision stays parked until somebody re-derives whether the decision was load-bearing.*
 
+### Generated apartment floors that work, sized from a real NYC lot, checked against NYC code
+
+**Fixed: the core and second stair were drawn inside apartments.** Unit rectangles were tiled across the
+whole plate and the core was dropped on top. `services/data/src/aec_data/floor_layout.py` now plans the
+floor first (corridor, core, both stairs, then units in the frontage that is left), and the generator
+draws exactly that plan. Floors gain demising and corridor walls and hosted doors for every unit, both
+stairs and the elevator. On long plates the core moves off centre so no corridor dead end passes 12 m.
+
+**Fixed: the proforma priced units the model did not contain.** Rounding per floor turned a 32-unit program
+into 30 drawn units. With units laid out, preview, generate, rent and the IFC now share one count; when the plan holds fewer
+units than the zoning math allows, `metrics.units` is what fits and `metrics.units_program` is the
+zoning figure. **Expect lower unit counts and rent on tight plates.** A cored unit floor now always uses
+the corridor plan, and ribbon windows sit higher (head at 2.2 m where the storey allows).
+
+**Added: NYC lot lookup.** `GET /opendata/nyc-lot` takes an address or BBL and returns lot size, zoning and
+base FAR from the city's PLUTO file, plus height, rear yard and coverage where the zoning district alone
+settles them. An ambiguous address lists the lots and picks none.
+
+**Added: NYC code screen.** With `jurisdiction: "nyc"`, residential box massings get `metrics.code_screen`, which measures the plan against cited
+sections of the 2022 Building Code (egress, light and air, room sizes), 2022 Fire Code (access), 2025
+Energy Code (window share) and reports `ok`, `fail` or `verify`. It is an early-design screen, not a code
+review, and every result carries the list of what was not checked.
+
 ### ROUTE-SHADOW — four routes were registered on a URL another route already owned
 
 Starlette matches the **first** route whose path and method fit, so a second registration on the same

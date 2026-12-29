@@ -1,0 +1,229 @@
+"""NYC early-design screen — a generated apartment floor measured against the city's own code numbers.
+
+Scope, stated first because a screen that hides its edges reads as an approval: this is **not a code
+review**. It checks the handful of provisions a massing model carries enough geometry to answer, and
+every result names the section and the document it was read from. `NOT_COVERED` lists what was not
+checked and is returned with every result.
+
+Editions read 2026-12-28: 2022 NYC Building Code (ch. 10 as amended by LL 77/2023, ch. 12), 2022 NYC
+Fire Code ch. 5, 2025 NYC Energy Conservation Code (enforced for applications from 2026-03-30), and
+the Zoning Resolution ch. 23 after the December 2024 amendments. Numbers are facts of law; the prose
+is ours — follow `source` for the text.
+
+Status is `ok`, `fail`, or `verify`. `verify` is a result, not a gap in the code: it means the answer
+turns on something the model does not know (street width, construction type, the energy path chosen).
+"""
+from __future__ import annotations
+
+import math
+import re
+from typing import Any
+
+FT, SF = 0.3048, 0.09290304
+_DOB = "https://www.nyc.gov/assets/buildings/"
+BC10 = _DOB + "codes-pdf/cons_codes_2022/2022BC_Chapter10_EgressWBwm.pdf"
+BC12 = _DOB + "codes-pdf/cons_codes_2022/2022BC_Chapter12_InteriorEnvironmentWBwm.pdf"
+FC5 = "https://www.nyc.gov/assets/fdny/downloads/pdf/about/chapter-5-2022.pdf"
+ECC = _DOB + "pdf/envelope25.pdf"
+ZR = "https://zr.planning.nyc.gov/article-ii/chapter-3/"
+
+ASSUMES = ["Group R-2 apartments, sprinklered throughout (BC 903.2.8 generally requires it in Group R).",
+           "Every floor is the same plan; the ground floor lobby and exit discharge are not modelled."]
+NOT_COVERED = [
+    "Building Code chapters other than 10 and 12: construction type and allowable area, fire ratings and "
+    "separations, high-rise provisions, structure, elevators and accessibility (chapter 11)",
+    "Fire Code beyond chapter 5 access rules", "Multiple Dwelling Law and Housing Maintenance Code",
+    "Mechanical, Plumbing, Fuel Gas and Electrical Codes",
+    "Energy Code U-factors, air leakage, thermal bridges and systems",
+    "Local Law 97 emissions limits and Local Law 154 all-electric rules",
+    "Zoning beyond FAR, height, rear yard and lot coverage: use, parking, street wall, setbacks above the "
+    "base, special districts, landmarks, flood zones",
+]
+
+#: ZR 23-432, maximum building height in feet: (standard, qualifying affordable or senior housing).
+#: Where the table splits a district by its distance from a wide street, both readings are kept —
+#: `wide` within 100 ft of one, `narrow` beyond — because the lot file does not say which applies.
+_H = {"R6-1": (75, 95), "R6A": (75, 95), "R6B": (55, 65), "R6D": (65, 75), "R6-2": (65, 75), "R7A": (85, 115),
+      "R7B": (75, 95), "R7D": (105, 125), "R7X": (125, 145), "R7-3": (125, 145), "R8A": (125, 145),
+      "R8B": (75, 95), "R8X": (155, 175), "R9D": (175, 215), "R9-1": (175, 215), "R12": (325, 395)}
+_H_STREET = {"R6": ((75, 95), (55, 85)), "R7-1": ((85, 115), (75, 105)), "R7-2": ((85, 115), (75, 105)),
+             "R8": ((135, 145), (115, 145)), "R9": ((145, 185), (135, 185)), "R9A": ((145, 185), (135, 185)),
+             "R9X": ((175, 215), (165, 215)), "R10": ((215, 235), (185, 235)), "R10A": ((215, 235), (185, 235)),
+             "R10X": ((215, 235), (185, 235))}
+
+
+def zoning_envelope(district: str | None, lot_width_ft: float | None = None) -> dict[str, Any]:
+    """Height, rear yard and coverage for an R6-R12 district. `inputs` holds only what the district
+    alone settles; anything that depends on the street is described in `notes` and left to the user."""
+    d = (district or "").strip().upper()
+    out: dict[str, Any] = {"district": d or None, "inputs": {}, "notes": []}
+    height: int | None = None
+    if d in _H:
+        height, aff = _H[d]
+        out["notes"].append(f"{d} allows {height} ft, or {aff} ft with qualifying affordable or senior "
+                            "housing (ZR 23-432).")
+    elif d in _H_STREET:
+        (w, wa), (n, na) = _H_STREET[d]
+        out["notes"].append(f"{d} height depends on the street: {w} ft within 100 ft of a wide street "
+                            f"({wa} ft affordable), {n} ft otherwise ({na} ft affordable). Set it to match "
+                            "the lot (ZR 23-432).")
+    else:
+        return out
+    if height:
+        out["inputs"]["height_limit"] = round(height * FT, 2)
+    out["inputs"]["coverage_max"] = 0.8
+    out["notes"].append("Lot coverage is set to the 80% interior-lot limit; a corner lot may use 100% (ZR 23-362).")
+    # ZR 23-342: 20 ft up to 75 ft high and 30 ft above it; 30 ft on lots narrower than 40 ft. One
+    # setback serves the whole massing, so a building that can pass 75 ft takes the deeper yard.
+    if lot_width_ft:
+        tall = height is None or height > 75
+        yard = 30 if lot_width_ft < 40 or tall else 20
+        out["inputs"]["rear_setback"] = round(yard * FT, 2)
+        out["notes"].append(f"Rear yard is set to {yard} ft (ZR 23-342).")
+    return out
+
+
+def _check(cid: str, name: str, status: str, value: Any, limit: Any, unit: str, section: str, source: str,
+           note: str = "") -> dict[str, Any]:
+    return {"id": cid, "name": name, "status": status, "value": value, "limit": limit, "unit": unit,
+            "section": section, "source": source, "note": note}
+
+
+def _limit(cid, name, value, limit, unit, section, source, note="", at_least=False, otherwise="fail"):
+    good = value >= limit - 1e-6 if at_least else value <= limit + 1e-6
+    return _check(cid, name, "ok" if good else otherwise, round(value, 2), limit, unit, section, source, note)
+
+
+def _window_run(u: dict, fw: float, fd: float) -> float:
+    """Metres of the drawn ribbon windows this unit actually has. Each facade carries one ribbon, centred,
+    over 90% of its length, so a corner unit loses some of the long side and gains part of the short one."""
+    def overlap(centre: float, size: float, facade: float) -> float:
+        return max(0.0, min(centre + size / 2, 0.45 * facade) - max(centre - size / 2, -0.45 * facade))
+    run = overlap(u["cx"], u["w"], fw)
+    if fw / 2 - (abs(u["cx"]) + u["w"] / 2) < 0.15:      # its side wall is the building's end wall
+        run += overlap(u["cy"], u["d"], fd)
+    return run
+
+
+def _worse(new: dict, old: dict) -> bool:
+    """Whether `new` is the more adverse reading of the same rule."""
+    if new["status"] != old["status"]:
+        return new["status"] == "fail"
+    lower_is_worse = new["id"] in ("corridor_width", "exit_separation")
+    return new["value"] < old["value"] if lower_is_worse else new["value"] > old["value"]
+
+
+def _egress(plan: dict, fw: float, fd: float, floors: int, height_ft: float) -> list[dict]:
+    """The chapter 10 checks, measured on one planned floor."""
+    core, stair2 = plan["core"], plan["stair2"]
+    exits = [core["cx"] + core["stair_dx"], stair2["cx"]]
+    area_sf = fw * fd / SF
+    occupants = math.ceil(area_sf / 200)
+    doors = {d["unit"]: d["x"] for d in plan["doors"] if d["unit"]}
+    out = [_limit("corridor_width", "Corridor width", plan["corridor_w"] / 0.0254, 36 if occupants <= 50 else 44,
+                  "in", "BC 1020.2", BC10, at_least=True),
+           _limit("exit_separation", "Distance between the two stairs", abs(exits[0] - exits[1]) / FT,
+                  round(math.hypot(fw, fd) / 3 / FT, 1), "ft", "BC 1007.1.1", BC10,
+                  "One third of the floor's diagonal, for a sprinklered building.", at_least=True)]
+    if doors:
+        ends = [max(0.0, x - max(exits), min(exits) - x) for x in doors.values()]
+        out.append(_limit("dead_end", "Longest dead-end corridor", max(ends) / FT, 40, "ft", "BC 1020.4", BC10,
+                          "80 ft is allowed with a 2-hour corridor and 1½-hour self-closing doors."))
+        # right-angle path: across the unit and back to its door, then along the corridor
+        inside = {i: u["w"] + u["d"] for i, u in enumerate(plan["units"], 1)}
+        travel = [inside[i] + min(abs(x - e) for e in exits) for i, x in doors.items()]
+        out += [_limit("travel", "Longest walk to a stair", max(travel) / FT, 200, "ft", "BC 1017.2", BC10),
+                _limit("unit_travel", "Longest walk inside a unit", max(inside.values()) / FT, 125, "ft",
+                       "BC 1006.2.1", BC10, "Common path allowed from an apartment with one door."),
+                _limit("unit_occupants", "Occupants in the largest unit",
+                       math.ceil(max(u["w"] * u["d"] for u in plan["units"]) / SF / 200), 20, "people",
+                       "BC 1006.2.1", BC10, "Above this an apartment needs a second way out.")]
+    need = occupants * 0.3 / 2
+    stair_min = 36 if height_ft <= 125 and occupants / 2 <= 30 else 44
+    out.append(_check("stair_width", "Clear width each stair must provide", "verify", max(stair_min, round(need, 1)),
+                      stair_min, "in", "BC 1011.2, 1005.3.1", BC10,
+                      f"{occupants} occupants a floor. Stair flights are not modelled, so confirm the drawn stair."))
+    if area_sf <= 2000 and floors <= 6:
+        out.append(_check("single_stair", "One stair may be enough", "verify", round(area_sf), 2000, "sf/floor",
+                          "BC 1006.3.2 item 7", BC10,
+                          "Allowed at six stories or fewer in Type I or II construction. The model draws two."))
+    return out
+
+
+def screen(metrics: dict, plans: list[dict] | None, *, wwr: float, front_setback_m: float = 0.0,
+           slab_m: float = 0.3, envelope: bool = False) -> dict[str, Any]:
+    """Screen a generated building. `plans` are floor_layout plans, or None when units are not laid out."""
+    fw, fd = float(metrics["plate_w"]), float(metrics["plate_d"])
+    floors, f2f = int(metrics["floors"]), float(metrics["floor_to_floor"])
+    height_ft = float(metrics["building_height_m"]) / FT
+    checks = [_limit("ceiling", "Floor to underside of slab", (f2f - slab_m) / FT, 8, "ft", "BC 1208.2", BC12,
+                     "Ceiling finishes and ducts come out of this.", at_least=True)]
+    if plans:
+        if all(p["core"] and p["stair2"] for p in plans):
+            # every floor, keeping the worst: the floor with fewest units can have the longest walk
+            worst: dict[str, dict] = {}
+            for p in plans:
+                for c in _egress(p, fw, fd, floors, height_ft):
+                    old = worst.get(c["id"])
+                    if old is None or (c["status"], c["value"]) != (old["status"], old["value"]) and _worse(c, old):
+                        worst[c["id"]] = c
+            checks += worst.values()
+        else:
+            checks.append(_check("exits", "Two stairs per floor", "fail", 0, 2, "stairs", "BC 1006.3.1", BC10,
+                                 "Turn on the service core to add stairs."))
+        units = [u for p in plans for u in p["units"]]
+        if units:
+            checks += [
+                _limit("room_depth", "Farthest point from a window", max(u["d"] for u in units) / FT, 30, "ft",
+                       "BC 1205.2.4, 1203.5.1.2.4", BC12, "Deeper is possible only in larger Type I or II units.",
+                       otherwise="verify"),
+                _limit("unit_area", "Smallest unit", min(u["w"] * u["d"] for u in units) / SF, 150, "sf",
+                       "BC 1208.3.2", BC12, "Each apartment needs one room of this size.", at_least=True),
+                _limit("unit_width", "Narrowest unit", min(u["w"] for u in units) / FT, 8, "ft", "BC 1208.1", BC12,
+                       at_least=True)]
+            if envelope:                                 # the ribbon window is 90% of the wall length
+                from aec_data.floor_layout import window_band  # type: ignore
+                sill, h = window_band(f2f, wwr)
+                counted = max(0.0, sill + h - max(sill, 0.762))      # only glass above 30 in counts
+                lit = [_window_run(u, fw, fd) * counted / (u["w"] * u["d"]) for u in units]
+                glass = min(lit) * 100
+                checks += [
+                    _limit("daylight", "Glass as a share of unit floor area", glass, 10, "%", "BC 1205.2.1", BC12,
+                           "Measured on the whole unit; the rule is per room.", at_least=True),
+                    _limit("window_head", "Top of window", (sill + h) / FT, 7, "ft", "BC 1205.2.7.2", BC12,
+                           at_least=True)]
+    if envelope:
+        share = wwr * 0.9 * 100
+        low_rise = floors <= 3               # R-2 of three storeys or fewer follows the residential provisions
+        status = "verify" if low_rise else "ok" if share <= 30 else "verify" if share <= 40 else "fail"
+        checks.append(_check("window_share", "Windows as a share of outside wall", status, round(share, 1), 30, "%",
+                             "2025 NYCECC C402.5.1", ECC,
+                             "At three stories or fewer the residential provisions apply instead; they were not checked."
+                             if low_rise else "Up to 40% needs daylight-responsive controls; more needs whole-building modelling."
+                             if share > 30 else "Prescriptive limit under the commercial provisions."))
+    unchecked = list(NOT_COVERED)
+    if not plans or not any(p["units"] for p in plans):
+        unchecked.insert(0, "Egress, unit sizes, room depth and daylight: no corridor floor plan was laid out. Turn on "
+                            "units and the service core to check them")
+    if not envelope:
+        unchecked.insert(0, "Daylight and window share: the facade is switched off")
+    set_back = front_setback_m / FT
+    checks.append(_limit("fire_access", "Entrance set back from the street", set_back, 40, "ft", "FC 503.2", FC5,
+                         "Beyond this a fire apparatus road at least 34 ft wide is generally needed.",
+                         otherwise="verify"))
+    checks.append(_check("street_width", "Street at least 34 ft wide", "verify", None, 34, "ft", "FC 503.3.2", FC5,
+                         "On a narrower street the building must be sprinklered throughout."))
+    if height_ft <= 100:
+        checks.append(_check("roof_access", "Clear 6 ft path across the roof", "verify", None, 6, "ft", "FC 504.4",
+                             FC5, "Applies to flat roofs up to 100 ft high; keep it free of equipment and solar."))
+    tally = {s: sum(c["status"] == s for c in checks) for s in ("ok", "fail", "verify")}
+    return {"jurisdiction": "nyc", "checks": checks, "counts": tally, "assumes": ASSUMES, "not_covered": unchecked,
+            "note": "An early-design screen, not a code review or approval. A registered design professional "
+                    "must confirm it."}
+
+
+def district_of(lot_districts: list[str]) -> str | None:
+    """The residence district to size on. None for a lot split between districts, and for commercial and
+    manufacturing lots, whose residential equivalent has to be looked up in the Zoning Resolution."""
+    first = lot_districts[0] if len(set(lot_districts)) == 1 else ""
+    return first if re.match(r"^R\d", first) and "/" not in first else None

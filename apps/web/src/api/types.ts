@@ -166,6 +166,17 @@ export interface ConnectionItem {
   status?: { ok: boolean; detail: string };
 }
 
+/** A New York City tax lot with the inputs it settles for the massing form (metres). */
+export interface NycLot {
+  bbl: string; address: string | null; borough: string | null; zip: string | null;
+  zoning: string[]; overlays: string[]; special_districts: string[];
+  lot_area_sf: number | null; lot_front_ft: number | null; lot_depth_ft: number | null;
+  far: { residential: number | null; commercial: number | null; facility: number | null };
+  built_far: number | null; lat: number | null; lon: number | null;
+  massing_inputs: { lot_width?: number; lot_depth?: number; lot_area?: number; far?: number;
+    height_limit?: number; coverage_max?: number; rear_setback?: number };
+  notes: string[]; source: string;
+}
 /** A normalized municipal building-permit filing from a city's open data feed. */
 export interface OpendataPermit {
   source: string; city: string; authority: string;

@@ -1,6 +1,7 @@
 """Municipal permit open data — interchangeable multi-city feed, wired into the GC permit module.
 
 - GET  /opendata/permit-cities                         the selectable cities
+- GET  /opendata/nyc-lot                               address or BBL -> lot size + zoning (PLUTO)
 - GET  /projects/{pid}/opendata/permits                query a city (near a point / text)
 - GET  /projects/{pid}/opendata/permits.geojson        same, as a GIS overlay layer
 - POST /projects/{pid}/opendata/permits/import         create `permit` module records (dedup), GC side
@@ -13,7 +14,7 @@ from fastapi import APIRouter, Body, Depends, HTTPException
 from sqlalchemy.orm import Session
 
 from .. import modules as mod_engine
-from .. import opendata, rbac
+from .. import nyc_lots, opendata, rbac
 from ..db import get_db
 from ..models import Project
 from ..rbac import require_role
@@ -53,6 +54,23 @@ def permits_timeline(pid: str, body: dict = Body(default={}), db: Session = Depe
 def permit_cities(_: str = Depends(rbac.current_user)):
     """Cities whose building-permit open data we can read, and whether radius search is supported."""
     return {"cities": opendata.list_cities()}
+
+
+@router.get("/opendata/nyc-lot")
+def nyc_lot(address: str | None = None, bbl: str | None = None, use_type: str = "residential",
+            _: str = Depends(rbac.current_user)):
+    """A New York City address or BBL -> its tax lot: size, zoning district, base FAR, and the
+    `massing_inputs` to size a building on. Several matches come back as `candidates` with `lot` null;
+    height limit and setbacks are not in the city's file and are reported as missing, not guessed."""
+    if not (address or bbl):
+        raise HTTPException(422, "address or bbl is required")
+    try:
+        return nyc_lots.lookup(address, bbl, use_type)
+    except ValueError:
+        raise HTTPException(422, "enter a house number and street (120 Broadway, Manhattan) or a "
+                                 "10-digit BBL") from None
+    except opendata.OpendataError:
+        raise HTTPException(502, "the NYC lot data feed could not be reached") from None
 
 
 def _query(city: str, lat, lon, radius, address, q, limit):
