@@ -168,6 +168,10 @@ def save(m, path, title, settle=True):
             v = getattr(r, f, None)
             if v and len(v) > 1: setattr(r, f, sorted(v, key=lambda e: e.id()))
     for u in m.by_type("IfcUnitAssignment"): u.Units = sorted(u.Units, key=lambda e: e.id())
+    for t, f in (("IfcCartesianPoint", "Coordinates"), ("IfcDirection", "DirectionRatios"), ("IfcExtrudedAreaSolid", "Depth"), ("IfcCircleProfileDef", "Radius"), ("IfcCircleHollowProfileDef", "WallThickness")):
+        for e in m.by_type(t):                                          # processors disagree in the last digit, so stop at a billionth of a meter
+            v = getattr(e, f); w = tuple(round(x, 9) + 0. for x in v) if isinstance(v, tuple) else round(v, 9)
+            if w != v: setattr(e, f, w)
     if settle: settle_ids(m)
     h = m.header if hasattr(m, "header") else m.wrapped_data.header
     h.file_name.name = path.split("/")[-1]; h.file_name.time_stamp = "2026-12-28T00:00:00"; h.file_description.description = ("ViewDefinition [ReferenceView_V1.2]", title); m.write(path)
