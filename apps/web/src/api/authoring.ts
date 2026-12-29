@@ -487,14 +487,27 @@ export interface MassingParams {
   frame?: boolean; bay_m?: number; units?: boolean; envelope?: boolean; wwr?: number; core?: boolean;
   unit_layout?: "grid" | "corridor"; parking?: number;
   shape?: "box" | "dome"; dome_radius?: number;
+  /** "nyc" adds `metrics.code_screen`. */
+  jurisdiction?: "" | "nyc";
   land_cost?: number; hard_cost_psf?: number; rent_per_unit_month?: number; rent_psf_year?: number;
   exit_cap?: number; ltc?: number; rate?: number;
+}
+/** An early-design check of the generated floor against cited NYC code sections. */
+export interface CodeScreen {
+  jurisdiction: "nyc";
+  checks: { id: string; name: string; status: "ok" | "fail" | "verify"; value: number | null; limit: number;
+    unit: string; section: string; source: string; note: string }[];
+  counts: { ok: number; fail: number; verify: number };
+  assumes: string[]; not_covered: string[]; note: string;
 }
 export interface MassingMetrics {
   lot_area_m2: number; far: number; far_achieved: number; footprint_m2: number;
   plate_w: number; plate_d: number; floors: number; floor_to_floor: number;
   building_height_m: number; buildable_gfa_m2: number; buildable_gfa_sf: number;
   net_sellable_m2: number; units: number; binding_constraint: string;
+  /** The zoning-math count, present when floors are laid out in units; `units` is what the plan holds. */
+  units_program?: number; avg_unit_drawn_m2?: number;
+  code_screen?: CodeScreen;
   structure?: { system: string; lateral_system: string; rationale: string; load_path: string;
     slenderness: number; members_mm: { slab: number; beam_depth: number; column: number; uses_beams: boolean };
     column_schedule?: { floor: number; floors_carried: number; side_mm: number }[];

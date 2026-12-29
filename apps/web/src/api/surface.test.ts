@@ -164,7 +164,7 @@ describe("the API client's public surface", () => {
       "verifiedProgress", "progressRollup", "progressCaptureDiff",
       "verificationCoverage", "setVerification", "verificationDeviations",
       "rentRoll", "leaseManagement",
-      "permitCities", "opendataPermits", "importOpendataPermits",
+      "permitCities", "nycLot", "opendataPermits", "importOpendataPermits",
       "reports", "reportUrl",
       "tmSummary", "tmByChangeEvent",
       "payroll", "wh347Url",

@@ -1,0 +1,71 @@
+"""NYC early-design screen: each rule can pass AND fail, cites its section, and never claims coverage it lacks.
+Run: PYTHONPATH="src;../data/src" ./.venv/Scripts/python.exe test_nyc_code_screen.py"""
+import os
+
+os.environ["DATABASE_URL"] = "sqlite:///./test_nyc_code_screen.db"
+os.environ["STORAGE_DIR"] = "./test_storage_nyc_code_screen"
+os.environ.pop("AEC_RBAC", None)
+if os.path.exists("./test_nyc_code_screen.db"):
+    os.remove("./test_nyc_code_screen.db")
+
+from fastapi.testclient import TestClient  # noqa: E402
+
+from aec_api import nyc_code_screen as ny  # noqa: E402
+from aec_api.main import app  # noqa: E402
+
+GOOD = {"lot_width": 46, "lot_depth": 20, "far": 4.0, "coverage_max": 1.0, "front_setback": 0, "rear_setback": 0,
+        "side_setback": 0, "height_limit": 22, "avg_unit_m2": 65, "units": True, "core": True, "envelope": True,
+        "wwr": 0.33, "unit_layout": "corridor", "jurisdiction": "nyc"}
+
+with TestClient(app) as c:
+    def run(**over):
+        r = c.post("/generate/massing/preview", json={**GOOD, **over})
+        assert r.status_code == 200, r.text
+        s = r.json()["metrics"]["code_screen"]
+        return s, {k["id"]: k for k in s["checks"]}
+
+    s, ok = run()
+    assert s["counts"]["fail"] == 0, [k for k in s["checks"] if k["status"] == "fail"]
+    assert all(k["section"] and k["source"].startswith("https://") for k in s["checks"]), s["checks"]
+    assert any("Multiple Dwelling Law" in n for n in s["not_covered"]) and "not a code review" in s["note"]
+    for need in ("dead_end", "exit_separation", "travel", "corridor_width", "daylight", "window_head", "ceiling"):
+        assert ok[need]["status"] == "ok", ok.get(need)
+    # things the model cannot know are never reported as passes
+    assert ok["street_width"]["status"] == ok["stair_width"]["status"] == ok["roof_access"]["status"] == "verify"
+
+    # --- every rule must be able to fail; a check that only ever passes is decoration ---------------
+    fails = {
+        "exits": run(core=False),
+        "ceiling": run(floor_to_floor=2.6),
+        "daylight": run(wwr=0.1),
+        "window_share": run(wwr=0.6),
+    }
+    for cid, (_, checks) in fails.items():
+        assert checks[cid]["status"] == "fail", (cid, checks[cid])
+    assert run(wwr=0.4)[1]["window_share"]["status"] == "verify"
+    assert run(lot_depth=40, coverage_max=1.0)[1]["room_depth"]["status"] == "verify"
+    assert run(front_setback=15, lot_depth=35)[1]["fire_access"]["status"] == "verify"
+    assert "single_stair" in run(lot_width=15, lot_depth=12, height_limit=18)[1] and "single_stair" not in ok
+
+    # geometry rules, driven with plans that break them
+    base = {"plate_w": 60.0, "plate_d": 20.0, "floors": 5, "floor_to_floor": 3.5, "building_height_m": 17.5}
+    unit = {"cx": 25.0, "cy": 5.0, "w": 8.0, "d": 8.7}
+    bad = {"corridor_w": 1.0, "units": [unit], "doors": [{"unit": 1, "x": 25.0, "y": 1.0, "wall": 0}], "walls": [],
+           "core": {"cx": -20.0, "stair_dx": 1.6}, "stair2": {"cx": -28.6}}
+    got = {k["id"]: k["status"] for k in ny.screen(base, [bad], wwr=0.3)["checks"]}
+    assert got["dead_end"] == got["exit_separation"] == got["corridor_width"] == "fail", got
+    tiny = {**bad, "units": [{**unit, "w": 2.0, "d": 5.0}]}
+    got = {k["id"]: k["status"] for k in ny.screen(base, [tiny], wwr=0.3)["checks"]}
+    assert got["unit_area"] == got["unit_width"] == "fail", got
+    huge = {**bad, "units": [{**unit, "w": 48.0, "d": 9.0}]}
+    got = {k["id"]: k["status"] for k in ny.screen(base, [huge], wwr=0.3)["checks"]}
+    assert got["unit_occupants"] == got["unit_travel"] == got["travel"] == "fail", got
+
+    # opt-in: nobody outside NYC is measured against NYC's rules
+    plain = c.post("/generate/massing/preview", json={**GOOD, "jurisdiction": ""}).json()["metrics"]
+    assert "code_screen" not in plain
+    assert c.post("/generate/massing/preview", json={**GOOD, "jurisdiction": "boston"}).status_code == 422
+
+assert ny.district_of(["C5-5"]) is None and ny.district_of(["M1-2/R6A"]) is None and ny.district_of(["R7A"]) == "R7A"
+assert ny.zoning_envelope("R6A", 50)["inputs"] == {"height_limit": 22.86, "coverage_max": 0.8, "rear_setback": 6.1}
+print(f"NYC CODE SCREEN OK - {len(s['checks'])} cited checks; each failing case fails; unknowns say verify")

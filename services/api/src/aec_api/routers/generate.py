@@ -8,6 +8,8 @@ the IFC, set it as the project's source of truth, publish (convert→.frag + rei
 and solve a starter acquisition proforma seeded from the generated program."""
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
@@ -60,6 +62,7 @@ class MassingIn(BaseModel):
     core: bool = Field(default=False)                         # service core: shafts + stair + MEP risers
     unit_layout: str = Field(default="grid")                  # "grid" | "corridor" (double-loaded test-fit)
     parking: int = Field(default=0, ge=0, le=2000)            # surface parking stalls as real IfcSpaces (A2)
+    jurisdiction: Literal["", "nyc"] = ""                     # "nyc" adds metrics.code_screen (cited checks)
     # --- acquisition proforma seed ---
     land_cost: float = Field(default=2_500_000.0, ge=0)
     hard_cost_psf: float = Field(default=225.0, ge=0)         # $/sf GFA
@@ -319,15 +322,8 @@ def generate_massing(pid: str, body: MassingIn, db: Session = Depends(get_db),
         except ValueError:
             raise HTTPException(422, _ENVELOPE_422) from None
 
-        # R3: pick a plausible structural system + member sizes for the building's scale
-        from .. import structure as st
-        rec = st.recommend(metrics["building_height_m"], metrics["floors"], body.bay_m, body.use_type)
-        mm = rec["members_mm"]
-        # lateral core sized on the REAL footprint (recommend() used a nominal plate); the generator
-        # extrudes it as thickened shear walls per floor
-        lat_core = st.lateral_core(metrics["building_height_m"], metrics["floors"],
-                                   float(metrics["plate_w"]), float(metrics["plate_d"]), rec["lateral_system"])
-        rec["lateral_core"] = lat_core
+        rec = _structure_and_units(metrics, body)
+        lat_core, mm = rec["lateral_core"], rec["members_mm"]
         members = {"slab_m": mm["slab"] / 1000, "column_m": mm["column"] / 1000,
                    "beam_depth_m": mm["beam_depth"] / 1000, "beam_width_m": max(0.3, mm["beam_depth"] / 1000 * 0.6),
                    "column_schedule_mm": [s["side_mm"] for s in rec["column_schedule"]],
@@ -546,9 +542,40 @@ def massing_option_recipes(body: MassingRecipesIn):
         raise HTTPException(422, str(e)) from None
 
 
+def _structure_and_units(metrics: dict, body: MassingIn) -> dict:
+    """R3 structural system for the building's scale, then the unit count the floor plans can hold.
+    One function for both doors: the core size decides how much frontage is left for apartments, so a
+    preview that skipped it would quote more units than the generated model draws."""
+    from aec_data.floor_layout import plan_floors, reconcile_units, uses_corridor  # type: ignore
+
+    from .. import structure as st
+    rec = st.recommend(metrics["building_height_m"], metrics["floors"], body.bay_m, body.use_type)
+    # lateral core sized on the REAL footprint (recommend() used a nominal plate); the generator
+    # extrudes it as thickened shear walls per floor
+    rec["lateral_core"] = st.lateral_core(metrics["building_height_m"], metrics["floors"],
+                                          float(metrics["plate_w"]), float(metrics["plate_d"]),
+                                          rec["lateral_system"])
+    reconcile_units(metrics, units=body.units, unit_layout=body.unit_layout, core=body.core,
+                    lat_core=rec["lateral_core"])
+    if body.jurisdiction == "nyc" and body.use_type != "commercial":
+        from .. import nyc_code_screen
+        plans = None
+        if body.units and metrics["units"] and uses_corridor(body.unit_layout, body.core):
+            lat = rec["lateral_core"]
+            plans = plan_floors({**metrics, "units": metrics["units_program"]}, core=body.core, lat_core=lat,
+                                core_wall=lat["wall_mm"] / 1000)
+        metrics["code_screen"] = nyc_code_screen.screen(
+            metrics, plans, wwr=body.wwr, envelope=body.envelope, front_setback_m=body.front_setback,
+            slab_m=rec["members_mm"]["slab"] / 1000)
+    return rec
+
+
 def compute_massing_only(body: MassingIn) -> dict:
     from aec_data.massing import compute_massing  # type: ignore
-    return compute_massing(body.model_dump())
+    metrics = compute_massing(body.model_dump())
+    if body.shape != "dome":
+        _structure_and_units(metrics, body)
+    return metrics
 
 
 @router.post("/projects/{pid}/model/ensure")
