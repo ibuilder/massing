@@ -565,6 +565,8 @@ export interface MassingParams {
   frame?: boolean; bay_m?: number; units?: boolean; envelope?: boolean; wwr?: number; core?: boolean;
   /** Lay out rooms in each corridor, walk-up or compact apartment. */
   rooms?: boolean;
+  /** Footings, foundation walls, elevator pit, roof, parapet and bulkheads, on soil assumed to carry `soil_tsf` tons per sq ft. */
+  foundation?: boolean; soil_tsf?: number;
   unit_layout?: "grid" | "corridor" | "walkup" | "compact"; parking?: number;
   shape?: "box" | "dome"; dome_radius?: number;
   /** "nyc" adds `metrics.code_screen`. */

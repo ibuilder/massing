@@ -16,6 +16,7 @@ PALETTE: dict[str, tuple[str, str, tuple[float, float, float], float]] = {
     "IfcSlab": ("Concrete", "concrete", (0.76, 0.76, 0.78), 0.0),
     "IfcWall": ("Concrete masonry", "masonry", (0.82, 0.80, 0.76), 0.0),
     "IfcWallStandardCase": ("Concrete masonry", "masonry", (0.82, 0.80, 0.76), 0.0),
+    "IfcFooting": ("Concrete", "concrete", (0.62, 0.62, 0.64), 0.0),
     "IfcRoof": ("Roofing membrane", "roofing", (0.48, 0.50, 0.54), 0.0),
     "IfcWindow": ("Glazing", "glass", (0.42, 0.62, 0.86), 0.55),
     "IfcDoor": ("Timber", "wood", (0.55, 0.40, 0.26), 0.0),

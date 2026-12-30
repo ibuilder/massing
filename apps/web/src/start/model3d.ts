@@ -18,7 +18,7 @@ export function mountModel(host: HTMLElement, o: StartOption): () => void {
   const mat = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => {
     const m = new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra }); made.push(m); return m;
   };
-  const slab = mat(0xfffbe8), wall = mat(0xe8dcae), core = mat(0x15303f), ground = mat(0xd9c571);
+  const slab = mat(0xfffbe8), wall = mat(0xe8dcae), core = mat(0x15303f), ground = mat(0xd9c571, { transparent: true, opacity: 0.5, depthWrite: false }), base = mat(0x8a7f5c);
   const glass = mat(0x2f7690, { transparent: true, opacity: 0.42, roughness: 0.2, depthWrite: false });
   const building = new THREE.Group(); scene.add(building);
   const [w, d] = o.plate, h = o.floor_height_m;
@@ -47,14 +47,20 @@ export function mountModel(host: HTMLElement, o: StartOption): () => void {
         Math.hypot(dx, dy), h - 0.3, wl.t, Math.atan2(dy, dx)]);
     }
   }
-  const top = o.layouts[o.layout_of[o.floors - 1] ?? 0];
-  if (top?.lift) {
+  const top = o.layouts[o.layout_of[o.floors - 1] ?? 0], below = o.foundation, roof = o.floors * h;
+  const footings: B[] = (below?.boxes ?? []).map(([x0, y0, x1, y1, lo, hi]) =>
+    [(x0! + x1!) / 2, lo!, (y0! + y1!) / 2, x1! - x0!, hi! - lo!, y1! - y0!, 0]);
+  if (below) {
+    walls.push([0, roof, d / 2, w + 0.2, 1.1, 0.2, 0], [0, roof, -d / 2, w + 0.2, 1.1, 0.2, 0],
+      [w / 2, roof, 0, 0.2, 1.1, d, 0], [-w / 2, roof, 0, 0.2, 1.1, d, 0]);                     // the parapet
+    for (const [x0, y0, x1, y1] of below.bulkheads) cores.push([(x0! + x1!) / 2, roof, (y0! + y1!) / 2, x1! - x0!, 3, y1! - y0!, 0]);
+  } else if (top?.lift) {
     const [x0, y0, x1, y1] = top.lift as [number, number, number, number];
     cores.push([(x0 + x1) / 2, o.floors * h, (y0 + y1) / 2, x1 - x0, 2.4, y1 - y0, 0]);      // the lift overrun
   }
-  boxes(slab, slabs); if (walls.length) boxes(wall, walls); if (cores.length) boxes(core, cores); boxes(glass, panes);
+  boxes(slab, slabs); if (walls.length) boxes(wall, walls); if (cores.length) boxes(core, cores); if (footings.length) boxes(base, footings); boxes(glass, panes);
   const high = o.floors * h, reach = Math.max(w, d, high);
-  const land = new THREE.Mesh(unit, ground); land.scale.set(reach * 1.2, 0.2, reach * 1.2); land.position.y = -0.45; scene.add(land);
+  const land = new THREE.Mesh(unit, ground); land.scale.set(reach * 1.2, 0.2, reach * 1.2); land.position.y = -0.2; scene.add(land);
   scene.add(new THREE.HemisphereLight(0xffffff, 0xcdb964, 2.1));
   const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(reach, reach * 1.6, reach * 0.7); scene.add(sun);
 

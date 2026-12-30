@@ -177,7 +177,7 @@ def _candidate(base: dict, avg_m2: float, rent_psf: float) -> dict[str, Any] | N
     pf = _proforma_seed(body, metrics)
     if "returns" not in pf:
         return None
-    return {"body": body, "metrics": metrics, "proforma": pf, "unit_sf": unit_sf, "plans": plans,
+    return {"body": body, "metrics": metrics, "proforma": pf, "unit_sf": unit_sf, "plans": plans, "rec": rec,
             "yoc": pf["returns"].get("yield_on_cost") or 0.0}
 
 
@@ -264,6 +264,10 @@ def options(base: dict, want: dict, rent_psf: float) -> list[dict[str, Any]]:
     pool = [*found.values(), *extra]
     if not pool:
         return []
+    from .routers.generate import add_foundation
+    for c in pool:                                         # before the filter, which also asks whether the soil can carry it
+        c["body"] = c["body"].model_copy(update={"foundation": True})
+        add_foundation(c["metrics"], c["plans"], c["rec"], c["body"])
     # a building that fails a New York code check is offered only when nothing on this lot passes them all
     pool = [c for c in pool if not (c["metrics"].get("code_screen") or {"counts": {"fail": 0}})["counts"]["fail"]] or pool
 
@@ -309,10 +313,22 @@ def _plain(v: Any) -> float | None:
 
 def _notes(metrics: dict, kept_shallow: bool = False, layout: str = "corridor", stairs: int = 2) -> list[str]:
     """What the drawn building leaves open, and each code check it fails."""
+    screened = metrics.get("code_screen")
     out = ["Rooms are a first layout. Bedrooms are counted from the plan, each on a window. Plumbing, closets and "
            "step-free kitchens and baths are not worked out."]
     if n := metrics.get("mix", {}).get("Open"):
         out.append(f"{n} {'apartment is' if n == 1 else 'apartments are'} too tight to lay out and drawn open.")
+    if f := metrics.get("foundation"):
+        out.append(f"{f['system']} {f['depth_m'] / 0.3048:.1f} ft deep, sized for soil that carries {f['soil_tsf']:g} tons per sq ft. "
+                   f"That is a guess until somebody drills: New York asks for {f['borings']} {'boring' if f['borings'] == 1 else 'borings'} here. "
+                   "An engineer has to design the foundation." if screened else
+                   f"{f['system']} {f['depth_m'] / 0.3048:.1f} ft deep, sized for soil that carries {f['soil_tsf']:g} tons per sq ft. "
+                   "That is a guess until somebody drills. An engineer has to design the foundation.")
+        if not f["ok"]:
+            out.append("The building is too heavy for that soil even on one mat. It needs better ground, or piles.")
+        if f["at_lot_line"]:
+            out.append("The foundation runs along the lot line. Survey the neighbors' foundations first: digging beside "
+                       "them can mean shoring or underpinning.")
     if layout == "compact":
         out.append("One stair and an elevator serve the building. New York allows that up to six stories and 2,000 sq ft "
                    "a floor in fire-resistant construction. The building department has to confirm it." if stairs == 1 else
@@ -332,6 +348,27 @@ def _notes(metrics: dict, kept_shallow: bool = False, layout: str = "corridor", 
                 f"{c['unit']} ({c['section']})." for c in screen["checks"] if c["status"] == "fail"]
         out.append(f"{screen['counts']['verify']} NYC code checks need a person to confirm them. This was not a code review.")
     return out
+
+
+def _below(f: dict) -> dict[str, Any]:
+    """The foundation as boxes the page can draw ([x0, y0, x1, y1, bottom, top]), and what it rests on."""
+    def box(r: Any, bottom: float, top: float) -> list[float]:
+        return [round(v, 3) for v in (*r, bottom, top)]
+    boxes: list[list[float]] = []
+    for g in f["footings"]:
+        (x0, y0, x1, y1), z = g["rect"], (g["top"] - g["t"], g["top"])
+        parts = [g["rect"]]
+        if g["hole"]:                                      # a mat is drawn as the four pieces round its elevator pit
+            a, b, c, d = g["hole"]
+            parts = [(x0, y0, x1, b), (x0, d, x1, y1), (x0, b, a, d), (c, b, x1, d)]
+        boxes += [box(r, *z) for r in parts if r[2] - r[0] > 0.01 and r[3] - r[1] > 0.01]
+    boxes += [box(b["rect"], b["top"] - b["t"], b["top"]) for b in f["straps"]]
+    h, p = f["wall_t"] / 2, f["pier_m"] / 2
+    boxes += [box((min(w["a"][0], w["b"][0]) - h, min(w["a"][1], w["b"][1]) - h, max(w["a"][0], w["b"][0]) + h,
+                   max(w["a"][1], w["b"][1]) + h), w["bottom"], 0.0) for w in f["walls"]]
+    boxes += [box((q["at"][0] - p, q["at"][1] - p, q["at"][0] + p, q["at"][1] + p), q["bottom"], 0.0) for q in f["piers"]]
+    return {"system": f["system"], "soil_tsf": f["soil_tsf"], "depth_ft": round(f["depth_m"] / 0.3048, 1), "borings": f["borings"],
+            "boxes": boxes, "bulkheads": [[round(v, 3) for v in r] for r in f["bulkheads"]]}
 
 
 def _public(key: str, title: str, c: dict, kept_shallow: bool) -> dict[str, Any]:
@@ -358,7 +395,7 @@ def _public(key: str, title: str, c: dict, kept_shallow: bool) -> dict[str, Any]
         "avg_unit_sf": round(c["unit_sf"]), "far_used": m["far_achieved"], "notes": _notes(m, kept_shallow, body.unit_layout, stairs), "walkup": walkup,
         "compact": compact, "stairs": stairs,
         "plate": [m["plate_w"], m["plate_d"]], "floor_height_m": m["floor_to_floor"],
-        "layouts": layouts, "layout_of": layout_of,
+        "layouts": layouts, "layout_of": layout_of, "foundation": _below(m["foundation"]),
         # The shop is reported BESIDE the apartment rent, not folded into it. `rent_year` has meant
         # apartment rent on every card ever rendered, and quietly widening it would change what an
         # existing number means rather than add the new one.
@@ -379,8 +416,9 @@ READ_ME = """{name}
 
 What is in here
   model.ifc            The 3D building. Opens in Massing and other BIM software.
-  drawings.pdf         A plan of each different floor, and two elevations.
+  drawings.pdf         A plan of each different floor, two elevations, and the foundation in plan and section.
   pro-forma.xlsx       Costs, income and returns, with every assumption listed.
+  footings.csv         Size, depth and load of each footing, for soil nobody has tested yet.
   trade-scopes/        A draft scope of work for each trade.
   decide-first.txt     What nobody has decided yet, and what the model could not know.
 
@@ -448,6 +486,21 @@ def _workbook(name: str, option_body: Any, metrics: dict, pf: dict) -> bytes:
     return buf.getvalue()
 
 
+def _footings(f: dict) -> str:
+    """The footing schedule, in feet and tons."""
+    ft = 0.3048
+    names = {"mat": "Mat", "pit": "Elevator pit slab", "strip": "Wall footing", "edge": "Outside wall footing",
+             "combined": "Combined footing", "pad": "Column footing"}
+    rows = ["Mark,Kind,Width (ft),Length (ft),Thickness (ft),Bottom below ground (ft),Load (tons),Pressure (tons/sf)"]
+    for g in f["footings"]:
+        a, b = sorted((g["rect"][2] - g["rect"][0], g["rect"][3] - g["rect"][1]))
+        rows.append(",".join([g["mark"], names[g["kind"]], *(f"{v / ft:.1f}" for v in (a, b, g["t"], g["t"] - g["top"])),
+                              f"{g['load'] / 8.896:.0f}", f"{g['kpa'] / 95.76:.2f}"]))
+    rows += ["", f'"Assumed soil: {f["soil_tsf"]:g} tons per sq ft. Vertical weight only: no wind, earthquake, ground water or settlement. '
+             'An engineer has to design and seal the foundation."']
+    return "\n".join(rows) + "\n"
+
+
 def package(body: Any, name: str) -> bytes:
     """Generate one building and return the zip. CPU-bound; the route limits how many run at once.
     ValueError when the request does not hold a building the page would have offered."""
@@ -458,16 +511,18 @@ def package(body: Any, name: str) -> bytes:
     from aec_data.massing import compute_massing  # type: ignore
 
     from . import scope_docx, trade_scopes
-    from .routers.generate import _proforma_seed, _structure_and_units, _write_ifc
+    from .routers.generate import _proforma_seed, _structure_and_units, _write_ifc, add_foundation
 
     metrics = compute_massing(body.model_dump())
     walkup, compact = body.unit_layout == "walkup", body.unit_layout == "compact"
     if not metrics["units"] and not walkup and not compact:
         raise ValueError("no apartments fit")
-    rec = _structure_and_units(metrics, body)
+    # the foundation waits until the building is known to fit: a request that does not should cost little
+    rec = _structure_and_units(metrics, body.model_copy(update={"foundation": False}))
     plans = _plans(metrics, rec, body)
     if not _fits(plans):
         raise ValueError("no apartments fit")
+    add_foundation(metrics, plans, rec, body)
     pf = _proforma_seed(body, metrics)
     with tempfile.TemporaryDirectory() as tmp:
         path = str(Path(tmp) / "model.ifc")
@@ -479,8 +534,12 @@ def package(body: Any, name: str) -> bytes:
     levels = sorted({counts.index(n) for n in counts})
     views = [(f"A-10{k}", f"plan@{i * metrics['floor_to_floor']:g}", 1) for k, i in enumerate(levels, 1)]
     writer = PdfWriter()
-    for number, view, cols in [*views, ("A-201", "elevation:south,elevation:east", 2)]:
-        specs = [{**v, "fixtures": True} for v in drawings.parse_views(view)]
+    pit = plans[0]["lift"]["cx"] if compact else plans[0]["stair"]["cx"] if walkup else plans[0]["core"]["cx"]
+    sheets_ = [(number, [{**v, "fixtures": True} for v in drawings.parse_views(view)], cols)
+               for number, view, cols in [*views, ("A-201", "elevation:south,elevation:east", 2)]]
+    sheets_.append(("S-101", [{"kind": "plan", "cut_height": -0.3, "footings": True, "title": "FOUNDATION PLAN"},
+                              {"kind": "section", "axis": "x", "offset": pit, "title": "BUILDING SECTION"}], 2))
+    for number, specs, cols in sheets_:
         writer.append(io.BytesIO(drawings.sheet(model, specs, {
             "project": textwrap.shorten(name.upper(), 40, placeholder="..."), "sheet": number, "purpose": "FIRST STUDY", "revision": "",
             "date": "NOT FOR CONSTRUCTION", "drawn_by": "Massing"}, page="A3", cols=cols, fmt="pdf")))
@@ -493,6 +552,7 @@ def package(body: Any, name: str) -> bytes:
         z.writestr("README.txt", READ_ME.format(name=name))
         z.writestr("model.ifc", ifc)
         z.writestr("drawings.pdf", sheets.getvalue())
+        z.writestr("footings.csv", _footings(metrics["foundation"]))
         if "returns" in pf:
             z.writestr("pro-forma.xlsx", _workbook(name, body, metrics, pf))
         for t in trade_scopes.needed(facts):

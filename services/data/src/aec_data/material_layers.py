@@ -33,6 +33,10 @@ ASSEMBLIES: dict[str, list[tuple[str, str, str, float]]] = {
         ("Screed", "Cement screed", "screed", 0.050),
         ("Structural slab", "Concrete", "concrete", 0.200),
     ],
+    "foundation_wall": [
+        ("Dampproofing", "Bituminous membrane", "membrane", 0.003),
+        ("Foundation wall", "Concrete", "concrete", 0.250),
+    ],
     "flat_roof": [
         ("Roofing membrane", "Bituminous membrane", "roofing", 0.005),
         ("Rigid insulation", "PIR insulation", "insulation", 0.120),
@@ -52,6 +56,8 @@ def _assembly_for(el) -> str:
     """Pick the assembly key for an element from its class / Pset / predefined type."""
     cls = el.is_a()
     if cls in ("IfcWall", "IfcWallStandardCase"):
+        if getattr(el, "ObjectType", None) == "FOUNDATIONWALL":
+            return "foundation_wall"
         ext = _pset_bool(el, "Pset_WallCommon", "IsExternal")
         return "exterior_wall" if ext or ext is None else "interior_partition"
     if cls == "IfcRoof":
@@ -90,6 +96,8 @@ def apply_layer_sets(model, assemblies: dict | None = None) -> dict[str, Any]:
     by_key: dict[str, int] = {}
     targets = model.by_type("IfcWall") + model.by_type("IfcSlab") + model.by_type("IfcRoof")
     for el in targets:
+        if getattr(el, "ObjectType", None) in ("MAT", "ROOFDECK"):      # plain concrete, not a floor or a roof build-up
+            continue
         key = _assembly_for(el)
         try:
             ifcopenshell.api.run("material.assign_material", model, products=[el],

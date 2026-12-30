@@ -24053,6 +24053,16 @@ export interface components {
              */
             rooms: boolean;
             /**
+             * Foundation
+             * @default false
+             */
+            foundation: boolean;
+            /**
+             * Soil Tsf
+             * @default 3
+             */
+            soil_tsf: number;
+            /**
              * Parking
              * @default 0
              */
