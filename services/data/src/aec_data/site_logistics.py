@@ -22,6 +22,8 @@ FENCE_H, WALKWAY, CURB_GAP = 8 * FT, 5 * FT, 18 * 0.0254
 SHED_FROM, SHED_H, SHED_PAST, SHED_PAST_TALL, TALL = 40 * FT, 12 * FT, 5 * FT, 20 * FT, 100 * FT
 HOIST_FROM = 75 * FT
 GATE, DOOR = 14 * FT, 1.2
+MIN_FRONTAGE = 3.0 + DOOR + 0.6      # a 10 ft truck gate, a worker gate and the posts
+DRIVE = 3.0                   # open ground beside the building a truck can use
 
 #: Truck-mounted boom pumps: (class, reach up, reach across, outrigger spread or None), metres from makers' data sheets
 PUMPS = (("28 m", 27.3, 23.8, None), ("36 m", 35.6, 31.7, None), ("47 m", 46.1, 42.1, 8.7), ("62 m", 62.1, 58.1, None))
@@ -81,21 +83,22 @@ def plan(*, fw: float, fd: float, floors: int, f2f: float, slab_m: float, room: 
     rect("building", bldg)
 
     # --- the fence: on the lot line, or out on the sidewalk where the building leaves no room to work behind it
+    if frontage < MIN_FRONTAGE:
+        raise ValueError(f"A site plan needs {MIN_FRONTAGE:g} m of street for a truck gate and a worker gate; this lot has {frontage:.1f} m.")
     push = 0.0 if yard >= 1.5 else min(4 * FT, SIDEWALK - WALKWAY - CURB_GAP)
     front = line - push
     walk = SIDEWALK - push - CURB_GAP
-    gate_w = min(GATE, max(3.0, frontage * 0.6))
+    gate_w = min(GATE, frontage - DOOR - 0.6)
     gx0 = lot[2] - gate_w - 0.3                            # trucks at one end, people at the other
     dx1 = lot[0] + 0.3 + DOOR
     seg("fence", (lot[0], front), (lot[0] + 0.3, front))
     seg("door", (lot[0] + 0.3, front), (dx1, front), "Worker gate")
-    if gx0 > dx1:
+    if gx0 - dx1 > 1e-3:
         seg("fence", (dx1, front), (gx0, front))
     else:
         gx0 = dx1
-    seg("gate", (gx0, front), (gx0 + gate_w if gx0 + gate_w < lot[2] else lot[2], front), "Truck gate")
-    if gx0 + gate_w < lot[2]:
-        seg("fence", (gx0 + gate_w, front), (lot[2], front))
+    seg("gate", (gx0, front), (gx0 + gate_w, front), "Truck gate")
+    seg("fence", (gx0 + gate_w, front), (lot[2], front))
     fence_m = frontage
     for x in (lot[0], lot[2]):                             # a side the building fills closes itself once the walls are up
         end = lot[3]
@@ -146,7 +149,7 @@ def plan(*, fw: float, fd: float, floors: int, f2f: float, slab_m: float, room: 
         crane["jib_m"] = radius + 1.0
     rect("crane", (spot[0] - CRANE_W / 2, spot[1] - CRANE_W / 2, spot[0] + CRANE_W / 2, spot[1] + CRANE_W / 2), "Crane")
     shapes.append({"kind": "crane_reach", "circle": [round(spot[0], 3), round(spot[1], 3), round(radius, 3)], "label": ""})
-    over = max(0.0, spot[0] + radius - lot[2])
+    over = max(0.0, spot[0] + radius - lot[2], spot[1] + radius - lot[3])      # to the sides, and over the back
     crane.update(radius_m=radius, tip_m=max(b["tip_m"], top + LIFT_CLEAR), pick_t=LIFT_T, moment_tm=(LIFT_T + RIGGING_T) * radius,
                  at=[spot[0], spot[1]], over_neighbors_m=over, on_street=crane["type"] != "Tower crane")
     lifts_over_walk = crane["on_street"]
@@ -170,7 +173,8 @@ def plan(*, fw: float, fd: float, floors: int, f2f: float, slab_m: float, room: 
     # --- what is left of the lot
     back, yard_behind = lot[3] - bldg[3], None
     if back >= 3.0:
-        yard_behind = {"depth_m": back, "reached_m": min(back, max(0.0, spot[1] + radius - bldg[3]))}
+        yard_behind = {"depth_m": back, "reached_m": min(back, max(0.0, spot[1] + radius - bldg[3])),
+                       "all": _far(spot, (lot[0], bldg[3], lot[2], lot[3])) <= radius, "drive_in": bldg[0] - lot[0] >= DRIVE}
         rect("laydown", (lot[0] + 0.6, bldg[3] + 0.6, lot[2] - 0.6, lot[3] - 0.6), "Materials")
     if curb_m > frontage:
         needs.append(f"Curb space for pour days: {curb_m / FT:.0f} ft for the pump and one mixer, and the lot has {frontage / FT:.0f} ft")
@@ -187,7 +191,7 @@ def plan(*, fw: float, fd: float, floors: int, f2f: float, slab_m: float, room: 
     return {
         "shapes": shapes, "needs": needs, "frontage_m": frontage, "street_assumed": True,
         "sidewalk_m": SIDEWALK, "roadway_m": ROADWAY, "nyc": nyc,
-        "fence": {"length_m": fence_m, "height_m": FENCE_H, "on_sidewalk_m": push, "clear_walk_m": walk, "gate_m": min(gate_w, lot[2] - gx0)},
+        "fence": {"length_m": fence_m, "height_m": FENCE_H, "on_sidewalk_m": push, "clear_walk_m": walk, "gate_m": gate_w},
         "shed": shed,
         "pump": {"size": pump[0] if pump else None, "reach_m": reach, "decks_served": served, "decks": floors,
                  "at": [turn[0], turn[1]], "curb_m": curb_m, "pour_m3": pour, "trucks": trucks, "hours": pour / POUR_M3_H,

@@ -16,6 +16,8 @@ radius?, start?, end?}`. Dates are ISO `YYYY-MM-DD`; a missing bound is open-end
 """
 from __future__ import annotations
 
+import hashlib
+import json
 import math
 from datetime import date, timedelta
 from typing import Any
@@ -28,6 +30,34 @@ def _d(s: Any) -> date | None:
         return date.fromisoformat(str(s)[:10])
     except (TypeError, ValueError):
         return None
+
+
+def upgrade(resources: list[dict]) -> list[dict]:
+    """Positions are [east, north, up]. The panel used to save [east, 0, north], which put every resource it placed on
+    one line for the swing check. A resource with no north and something in the third place is one of those."""
+    out = []
+    for r in resources:
+        p = r.get("position") if isinstance(r, dict) else None
+        if isinstance(p, (list, tuple)) and len(p) == 3 and not p[1] and p[2]:
+            r = {**r, "position": [p[0], p[2], 0]}
+        out.append(r)
+    return out
+
+
+def fingerprint(resources: list[dict]) -> str:
+    """The same for a list that went to a browser and back, where 4.0 comes home as 4."""
+    def plain(v: Any) -> Any:
+        if isinstance(v, dict):
+            return {k: plain(x) for k, x in sorted(v.items()) if x is not None}
+        if isinstance(v, (list, tuple)):
+            return [plain(x) for x in v]
+        return round(float(v), 6) + 0.0 if isinstance(v, (int, float)) and not isinstance(v, bool) else v      # and -0 as 0
+    return hashlib.sha256(json.dumps(plain(resources), sort_keys=True).encode()).hexdigest()
+
+
+def untouched(saved: dict) -> bool:
+    """Is this still exactly the plan the generator wrote?"""
+    return bool(saved.get("generated")) and saved["generated"] == fingerprint(saved.get("resources") or [])
 
 
 def state_at(resources: list[dict], on: Any) -> dict[str, Any]:

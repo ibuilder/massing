@@ -187,8 +187,9 @@ def _walkups(base: dict, want: dict, size: float, rent_psf: float) -> list[dict]
     """One-stair walk-ups for a narrow lot. New York allows four floors; elsewhere the model code most places
     start from stops at three."""
     from aec_data import walkup_layout  # type: ignore
+    from aec_data.floor_layout import EXT_WALL  # type: ignore
     top = min(int(base["height_limit"] // base["floor_to_floor"]), walkup_layout.MAX_FLOORS if base.get("jurisdiction") == "nyc" else 3)
-    if top < 1 or base["lot_width"] - 2 * base["side_setback"] - base["outer_wall"] > walkup_layout.MAX_W:
+    if top < 1 or base["lot_width"] - 2 * base["side_setback"] - EXT_WALL > walkup_layout.MAX_W:
         return []
     found: dict[tuple, dict] = {}
     for shape in _shapes(base, min(top, want.get("floors") or top), want.get("floors"), 0.0):
@@ -204,7 +205,8 @@ def _walkups(base: dict, want: dict, size: float, rent_psf: float) -> list[dict]
 def _compacts(base: dict, want: dict, size: float, rent_psf: float) -> list[dict]:
     """Elevator buildings with the stair and lift mid-floor, for a New York lot too narrow for a good corridor."""
     from aec_data import compact_layout  # type: ignore
-    wide = base["lot_width"] - 2 * base["side_setback"] - base["outer_wall"]
+    from aec_data.floor_layout import EXT_WALL  # type: ignore
+    wide = base["lot_width"] - 2 * base["side_setback"] - EXT_WALL
     top = min(int(base["height_limit"] // base["floor_to_floor"]), compact_layout.MAX_FLOORS)
     if base.get("jurisdiction") != "nyc" or top < 1 or not compact_layout.MIN_W <= wide <= compact_layout.MAX_W:
         return []
@@ -221,9 +223,8 @@ def _compacts(base: dict, want: dict, size: float, rent_psf: float) -> list[dict
 
 def options(base: dict, want: dict, rent_psf: float) -> list[dict[str, Any]]:
     """Up to three buildings that differ in something a person can see. Fewer when the lot allows fewer."""
-    from aec_data.floor_layout import EXT_WALL  # type: ignore
     base = {**base, "use_type": "residential", "units": True, "core": True, "envelope": True, "frame": True,
-            "rooms": True, "unit_layout": "corridor", "outer_wall": EXT_WALL}
+            "rooms": True, "unit_layout": "corridor", "walls_inside_lot": True}
     allowed = int(base["height_limit"] // base["floor_to_floor"])
     size = want.get("avg_unit_m2") or 70.0
     found: dict[tuple, dict] = {}

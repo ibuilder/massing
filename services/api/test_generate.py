@@ -29,7 +29,7 @@ with TestClient(app) as c:  # context manager triggers startup -> create tables
     # --- site logistics: planned with the building, saved to the project, never over somebody's own plan -----
     lp = c.post("/projects", json={"name": "Logistics"}).json()["id"]
     ask = {"lot_width": 15.24, "lot_depth": 30.48, "far": 3, "coverage_max": 0.8, "front_setback": 0, "rear_setback": 9.144, "side_setback": 0,
-           "height_limit": 16, "floor_to_floor": 3.1, "outer_wall": 0.2, "avg_unit_m2": 60, "frame": True, "core": True, "units": True,
+           "height_limit": 16, "floor_to_floor": 3.1, "walls_inside_lot": True, "avg_unit_m2": 60, "frame": True, "core": True, "units": True,
            "foundation": True, "logistics": True}
     r = c.post(f"/projects/{lp}/generate/massing", json=ask)
     assert r.status_code == 200, r.text[:300]
@@ -38,12 +38,33 @@ with TestClient(app) as c:  # context manager triggers startup -> create tables
     assert {x["kind"] for x in got} == {"crane", "gate", "fence", "laydown"}, got
     assert [x["radius"] for x in got if x["kind"] == "crane"] == [round(planned["crane"]["radius_m"], 1)]
     assert c.get(f"/projects/{lp}/logistics/clash").json()["cranes"] == 1
+    crane = next(x for x in got if x["kind"] == "crane")
+    assert crane["position"][:2] == planned["crane"]["at"] and crane["position"][1] < -9, crane      # east, north: out in the street
+    # a list that went to the browser and back is still the generator's, so a new building brings its own
+    c.put(f"/projects/{lp}/logistics", json={"resources": [{**x, "position": [round(v, 9) + 0 for v in x["position"]]} for x in got]})
+    r = c.post(f"/projects/{lp}/generate/massing", json={**ask, "height_limit": 13, "rear_setback": 12})
+    now = r.json()["metrics"]["logistics"]["crane"]
+    lower = next(x for x in c.get(f"/projects/{lp}/logistics").json()["resources"] if x["kind"] == "crane")
+    assert lower["radius"] == round(now["radius_m"], 1) != crane["radius"], (lower, crane)
+    assert c.post(f"/projects/{lp}/generate/massing", json={**ask, "logistics": False}).status_code == 200
+    assert c.get(f"/projects/{lp}/logistics").json()["resources"] == [], "the old building's plan outlived it"
+    assert c.post(f"/projects/{lp}/generate/massing", json=ask).status_code == 200
+    c.put(f"/projects/{lp}/logistics", json={"resources": [{**crane, "label": "Ours"}]})
+    assert c.post(f"/projects/{lp}/generate/massing", json=ask).status_code == 200
+    assert [x["label"] for x in c.get(f"/projects/{lp}/logistics").json()["resources"]] == ["Ours"], "an edited plan was replaced"
+    # what the panel saved before, east, up, north, is read the right way round
+    c.put(f"/projects/{lp}/logistics", json={"resources": [{"id": "old", "kind": "crane", "radius": 9, "position": [3, 0, -7]}]})
+    assert c.get(f"/projects/{lp}/logistics").json()["resources"][0]["position"] == [3, -7, 0]
     c.put(f"/projects/{lp}/logistics", json={"resources": [{"id": "mine", "kind": "trailer"}]})
     assert c.post(f"/projects/{lp}/generate/massing", json=ask).status_code == 200
     assert [x["id"] for x in c.get(f"/projects/{lp}/logistics").json()["resources"]] == ["mine"]
     bare = {k: v for k, v in ask.items() if k not in ("lot_width", "lot_depth")} | {"lot_area": 464}
     r = c.post("/generate/massing/preview", json=bare)
     assert r.status_code == 422 and "rectangular lot" in r.text, r.text[:200]
+    # turned on or off, a lot's limits still bound the plate: a sliver of coverage is not rounded up to a metre
+    thin = {"lot_width": 10, "lot_depth": 100, "far": 0.01, "coverage_max": 0.005, "front_setback": 0, "rear_setback": 0, "side_setback": 0, "height_limit": 7}
+    assert c.post("/generate/massing/preview", json=thin).json()["metrics"]["plate_w"] == 0.71
+    assert c.post("/generate/massing/preview", json={**thin, "walls_inside_lot": True}).status_code == 422
 
     # --- family catalog (static, no project) --------------------------------
     r = c.get("/families/catalog")

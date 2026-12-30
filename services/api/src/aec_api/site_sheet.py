@@ -42,15 +42,16 @@ def notes(p: dict[str, Any]) -> list[str]:
         out.append(f"Concrete pump: no common truck pump reaches the farthest corner, {_feet(q['reach_m'])} away. Plan for a boom that stands on the building.")
     if q["mat_trucks"]:
         out.append(f"Largest foundation pour: about {q['mat_m3'] * 1.308:.0f} cubic yards, or {q['mat_trucks']} trucks.")
-    jib = f" and a {_feet(c['jib_m'])} jib" if c["jib_m"] else ""
+    jib = f" and {_feet(c['jib_m'])} of jib" if c["jib_m"] else ""
     out.append(f"Crane: {c['type'][0].lower() + c['type'][1:]} with about {_feet(c['boom_m'])} of {'mast' if c['type'] == 'Tower crane' else 'boom'}{jib}. "
                f"It lifts {c['pick_t']:g} metric tons at {_feet(c['radius_m'])}, plus rigging. A crane supplier has to pick the model from its load chart."
                + (" It stands where the pump does, on days nothing is poured." if c["on_street"] else ""))
     if p["yard"]:
         y = p["yard"]
         out.append(f"Materials: the yard behind the building is {_feet(y['depth_m'])} deep. " + (
-            "The crane reaches all of it." if y["reached_m"] >= y["depth_m"] else
-            f"The crane, sized for the building, reaches only its first {_feet(y['reached_m'])}, and there is no way in from the street."))
+            "The crane reaches all of it." if y["all"] else
+            f"The crane, sized for the building, reaches about {_feet(y['reached_m'])} into the middle of it and less at the corners.")
+            + (" There may be room to drive in beside the building." if y["drive_in"] else " There is no room to drive in beside the building."))
     return out
 
 
@@ -83,7 +84,9 @@ def pdf(p: dict[str, Any], project: str) -> bytes:
     lot = next(s["rect"] for s in p["shapes"] if s["kind"] == "lot")
     road = next(s["rect"] for s in p["shapes"] if s["kind"] == "road")
     pad = 4.0
-    left, right, low, high = min(road[0], lot[0]) + 2, max(road[2], lot[2]) - 2, road[1], lot[3] + pad
+    wide = [s["rect"] for s in p["shapes"] if s["kind"] in ("lot", "shed", "pump", "mixer")]
+    left, right = min(r[0] for r in wide) - 6, max(r[2] for r in wide) + 6
+    low, high = road[1], lot[3] + pad
     k = min(w / (right - left), h / (high - low))
     ox, oy = x0 + (w - (right - left) * k) / 2, y0 + (h - (high - low) * k) / 2
 
@@ -113,7 +116,10 @@ def pdf(p: dict[str, Any], project: str) -> bytes:
                 names.append((s["label"], *((a + 6, b + 6) if s["kind"] == "road" else (a + 6, e - 11) if s["kind"] == "sidewalk" else ((a + d) / 2, b + 5) if s["kind"] == "crane" else ((a + d) / 2, (b + e) / 2 - 3)),
                               s["kind"] in ("road", "sidewalk")))
         elif "line" in s:
-            c.line(*at(*s["line"][:2]), *at(*s["line"][2:]))
+            (a, b), (d, e) = at(*s["line"][:2]), at(*s["line"][2:])
+            c.line(a, b, d, e)
+            if s["label"]:                                 # inside the gate, so the shed does not cover it
+                names.append((s["label"], a if s["kind"] == "door" else (a + d) / 2, b + 4, s["kind"] == "door"))
         else:
             c.circle(*at(*s["circle"][:2]), s["circle"][2] * k, stroke=st, fill=0)
     c.setDash([])

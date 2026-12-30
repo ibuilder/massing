@@ -1189,6 +1189,8 @@ ORM_LEDGER = {
 IFC_PIPELINE = {
     ("src/aec_api/routers/authoring.py", "edit", "source_ifc"): ("LOCKED", "whole RMW inside `pid_lock.mutating`"),
     ("src/aec_api/routers/authoring.py", "edit_graph", "source_ifc"): ("LOCKED", "same"),
+    ("src/aec_api/routers/authoring.py", "put_logistics", "site_logistics"): ("LOCKED",
+        "same, and re-read inside the lock; the generator writes this column under it too"),
     ("src/aec_api/routers/authoring.py", "edit_batch", "source_ifc"): ("LOCKED", "same"),
     ("src/aec_api/routers/authoring.py", "macros_run", "source_ifc"): ("LOCKED", "same"),
     ("src/aec_api/routers/authoring.py", "option_activate", "source_ifc"): ("LOCKED", "same"),

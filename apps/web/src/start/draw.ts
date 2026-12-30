@@ -74,6 +74,7 @@ export function drawSite(shapes: SiteShape[]): SVGElement | null {
     } else if (s.line) {
       const [a, b, c, d] = s.line as [number, number, number, number];
       add(svg, "line", { x1: a, y1: -b, x2: c, y2: -d, ...look });
+      if (s.label) names.push([s.label, s.kind === "door" ? a : c, -b - f * 0.35, s.kind === "door" ? "start" : "end"]);
     } else if (s.circle) add(svg, "circle", { cx: s.circle[0]!, cy: -s.circle[1]!, r: s.circle[2]!, ...look });
   }
   for (const [text, x, y, anchor] of names) add(svg, "text", { x, y, "font-size": f * 0.85, "text-anchor": anchor, fill: INK,

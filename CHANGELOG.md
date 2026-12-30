@@ -19,10 +19,14 @@ permits and agreements to get.
 - **The street is assumed**: a 13 ft sidewalk and a 34 ft roadway. Neighbors, hydrants, wires and ground pressure are not checked.
 
 **Added: `logistics` on the massing generator**, off by default. A project made with it gets the crane, gates, fence and
-laydown in its site logistics list, unless somebody already drew one.
+laydown in its site logistics list. Generating again replaces that plan, unless somebody has changed it or drew their own.
+
+**Fixed: a crane placed in the panel was checked in the wrong place.** The panel saved east, up, north and the swing check read
+east, north, up, so every crane placed there sat on one line. Positions are now east, north, up everywhere, and older saved
+ones are read the right way round.
 
 **Fixed: outside walls crossed the lot line.** Walls were drawn centered on the edge of the building, so on a lot with no side
-yards they stood about 4 in. over the line. `outer_wall` now keeps their outer face on the lot, and the start page uses it.
+yards they stood about 4 in. over the line. `walls_inside_lot` now keeps their outer face on the lot, and the start page uses it.
 Apartments come out slightly smaller. The page tries more apartment sizes to make up for it, and still comes within 15% of
 the approved number of apartments on nine of the eleven real lots.
 

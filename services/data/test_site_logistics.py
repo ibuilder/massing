@@ -76,6 +76,12 @@ for w, d, floors, side, front, rear, framed in itertools.product((18, 25, 50, 75
         assert abs(math.hypot(c["radius_m"], c["tip_m"] - sl.CRANE_PIVOT) - c["boom_m"]) < 1e-6, (tag, c)
     elif c["jib_m"] and c["on_street"]:
         assert c["boom_m"] + c["jib_m"] <= sl.LUFFED and c["boom_m"] > roof, (tag, c)
+    beyond = max(c["at"][0] + c["radius_m"] - lot[2], lot[0] - c["at"][0] + c["radius_m"], c["at"][1] + c["radius_m"] - lot[3], 0)
+    assert abs(beyond - c["over_neighbors_m"]) < 2e-3, (tag, beyond, c)
+    if y := p["yard"]:
+        corner = max(math.dist(c["at"], (x, lot[3])) for x in (lot[0], lot[2]))
+        assert y["all"] == (corner <= c["radius_m"] + 2e-3) or abs(corner - c["radius_m"]) < 0.01, (tag, y)
+        assert y["drive_in"] == (side >= 10), (tag, y)
     assert (c["over_neighbors_m"] > 0.5) == any("past the lot line" in n for n in p["needs"]), tag
     assert p["hoist"] == (roof > 75 * FT) == any("standpipe" in n for n in p["needs"]), tag
 
@@ -87,6 +93,11 @@ assert len(kinds) == 3, kinds
 
 # a small building set well back from the street, built without lifting over the sidewalk, would need no shed
 assert sl.boom(10, 6, 12, 20)["tip_m"] == 6 + sl.LIFT_CLEAR, "a hook short of the building has nothing to clear"
+try:
+    job(12, 40, 3, 0, 0, 20)
+    raise SystemExit("a lot too narrow for its gates got a plan")
+except ValueError as e:
+    assert "truck gate" in str(e), e
 low, high = (job(50, 60, n, 0, 0, 20, framed=False) for n in (4, 9))
 assert low["crane"]["tip_m"] < high["crane"]["tip_m"] and int(low["pump"]["size"][:2]) <= int(high["pump"]["size"][:2])
 print(f"LOGISTICS OK - {sum(kinds.values())} sites ({', '.join(f'{k} {n}' for k, n in kinds.items())}); fences close, walkways stay open, "

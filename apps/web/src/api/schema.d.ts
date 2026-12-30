@@ -23998,10 +23998,10 @@ export interface components {
             /** Height Limit */
             height_limit?: number | null;
             /**
-             * Outer Wall
-             * @default 0
+             * Walls Inside Lot
+             * @default false
              */
-            outer_wall: number;
+            walls_inside_lot: boolean;
             /**
              * Floor To Floor
              * @default 3.5
