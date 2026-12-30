@@ -97,4 +97,11 @@ describe("the demo capture is a working backend, not a plausible one", () => {
     expect(Array.isArray(mods) && mods.length > 100,
       `demo /modules has ${Array.isArray(mods) ? mods.length : "no"} modules`).toBe(true);
   });
+
+  it("answers the viewer's pin request with an envelope, so it does not report a load failure", async () => {
+    const { demoJson } = await import("./demoApi");
+    const env = demoJson<{ pins: unknown[]; shown: number }>("/projects/any/pins/all");
+    expect(Array.isArray(env.pins)).toBe(true);
+    expect(env.shown).toBe(env.pins.length);
+  });
 });
