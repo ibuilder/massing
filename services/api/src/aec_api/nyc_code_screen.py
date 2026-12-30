@@ -232,28 +232,30 @@ def screen(metrics: dict, plans: list[dict] | None, *, wwr: float, front_setback
         from aec_data.floor_layout import unit_area  # type: ignore
         units = [u for p in plans for u in p["units"]]
         rooms = [_habitable(p, u, fw, fd) for p in plans for u in p["units"]]
-        laid = bool(units) and all(rooms)                # otherwise the whole apartment stands in for its rooms
+        laid = any(rooms)
+        some = " Apartments with no rooms laid out are measured whole." if laid and not all(rooms) else ""
+        # an apartment left open stands in for its own rooms, and only its own
+        rooms = [rs or [{"area": unit_area(u), "width": u["w"], "glass": _window_run(u, fw, fd)}]
+                 for rs, u in zip(rooms, units, strict=True)]
         if units:
             checks += [
                 _limit("room_depth", "Farthest point from a window", max(u.get("from_window", u["d"]) for u in units) / FT, 30, "ft",
                        "BC 1205.2.4, 1203.5.1.2.4", BC12, "Deeper is possible only in larger Type I or II units.",
                        otherwise="verify"),
                 _limit("unit_area", "Largest room of the tightest unit" if laid else "Smallest unit",
-                       min(max(r["area"] for r in rs) for rs in rooms) / SF if laid else min(unit_area(u) for u in units) / SF, 150, "sf",
-                       "BC 1208.3.2", BC12, "Each apartment needs one room of this size.", at_least=True),
+                       min(max(r["area"] for r in rs) for rs in rooms) / SF, 150, "sf",
+                       "BC 1208.3.2", BC12, "Each apartment needs one room of this size." + some, at_least=True),
                 _limit("unit_width", "Narrowest bedroom or living room" if laid else "Narrowest unit",
-                       min(r["width"] for rs in rooms for r in rs) / FT if laid else min(u["w"] for u in units) / FT, 8, "ft", "BC 1208.1", BC12,
-                       at_least=True)]
+                       min(r["width"] for rs in rooms for r in rs) / FT, 8, "ft", "BC 1208.1", BC12,
+                       some.strip(), at_least=True)]
             if envelope:                                 # the ribbon window is 90% of the wall length
                 from aec_data.floor_layout import window_band  # type: ignore
                 sill, h = window_band(f2f, wwr)
                 counted = max(0.0, sill + h - max(sill, 0.762))      # only glass above 30 in counts
-                lit = [r["glass"] * counted / r["area"] for rs in rooms for r in rs] if laid else \
-                    [_window_run(u, fw, fd) * counted / unit_area(u) for u in units]
-                glass = min(lit) * 100
+                glass = min(r["glass"] * counted / r["area"] for rs in rooms for r in rs) * 100
                 checks += [
                     _limit("daylight", "Glass as a share of floor area, darkest room" if laid else "Glass as a share of unit floor area", glass, 10, "%", "BC 1205.2.1", BC12,
-                           "Each bedroom and living room on its own." if laid else "Measured on the whole unit; the rule is per room.", at_least=True),
+                           "Each bedroom and living room on its own." + some if laid else "Measured on the whole unit; the rule is per room.", at_least=True),
                     _limit("window_head", "Top of window", (sill + h) / FT, 7, "ft", "BC 1205.2.7.2", BC12,
                            at_least=True)]
     if envelope:

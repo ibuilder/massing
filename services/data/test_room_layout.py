@@ -99,6 +99,12 @@ for fw, fd, n, area in itertools.product((16, 24, 36), (13, 16, 19.8), (2, 5, 9)
         framed[side] += sum(u["rooms"]["bedrooms"] if u["rooms"] else -1 for u in plan["units"])
 for fw, fd, n, ground in itertools.product((5.4, 6.1, 7.62, 9.14, 10.1), (12.4, 15.24, 17.5, 19.8), (1, 2), (True, False)):
     check((fw, fd, n, ground), rl.add_rooms(wl.plan_floor(fw, fd, n, ground=ground)), fd)
+
+# a wall with many columns along it is split once per column, not doubled by every one of them
+long = rl._Flat(tuple((i * 3.0, 0.0, i * 3.0 + 0.6, 0.6) for i in range(40)))
+assert long.counter(0.0, 0.0, 120.0, 0.6, 2.1, "high") and rl._Flat(((0.0, 0.0, 9.0, 0.6),)).counter(0.0, 0.0, 9.0, 0.6, 2.1, "low") is False
+a, b, c, d = long.fixtures[0][1]
+assert c - a <= rl.COUNTER_MAX + E and not any(rl._meet((a, b, c, d), k) for k in long.columns), long.fixtures
 assert min(framed.values()) > 0.95 * framed[0.0] > 0, framed        # making way for columns costs few bedrooms
 assert tally["walkup", "shell"] <= 2 and not tally["corridor", "shell"], tally
 

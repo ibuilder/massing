@@ -133,7 +133,9 @@ class _Flat:
         runs = [(strip[axis], strip[axis + 2])]
         for c in self.columns:
             if _meet(c, strip):
-                runs = [r for a, b in runs for r in ((a, min(b, c[axis])), (max(a, c[axis + 2]), b))]
+                runs = [r for a, b in runs for r in ((a, min(b, c[axis])), (max(a, c[axis + 2]), b)) if r[1] - r[0] > 1e-6]
+        if not runs:
+            return False
         a, b = max(runs, key=lambda r: min(COUNTER_MAX, r[1] - r[0]))
         a, b = (a, min(b, a + COUNTER_MAX)) if keep == "low" else (max(a, b - COUNTER_MAX), b)
         if b - a < least - 1e-6:
@@ -346,8 +348,8 @@ def unit_rooms(plan: dict[str, Any], i: int, columns: list[Box] | None = None) -
     left, side = u["cx"] - u["w"] / 2, 1 if u["cy"] > 0 else -1
     face = u["cy"] + side * u["d"] / 2                    # the window wall; v runs from it towards the corridor
     door = next(d["x"] for d in plan["doors"] if d["unit"] == i + 1) - left
-    inside = []
-    for x0, y0, x1, y1 in columns or []:
+    inside, wide = [], u["w"]
+    for x0, y0, x1, y1 in (c for c in columns or [] if c[2] > left and c[0] < left + wide):
         v0, v1 = sorted((side * (face - y0), side * (face - y1)))
         if _meet((x0 - left, v0, x1 - left, v1), (0.0, 0.0, u["w"], u["d"])):
             inside.append((x0 - left, v0, x1 - left, v1))

@@ -88,6 +88,11 @@ with TestClient(app) as c:
     ell = {**lounge, "parts": [lounge["rect"], [24.0, 0.85, 29.9, 4.0]]}
     glass = [ny._habitable(bad, {**unit, "rooms": {"rooms": [r]}}, 60, 20)[0]["glass"] for r in (lounge, ell)]
     assert abs(glass[0] - 4.0) < 1e-9 and abs(glass[1] - 7.15) < 1e-9, glass
+    # an apartment left open is measured whole, and does not hide a narrow room next door
+    slim = {"name": "Bedroom", "rect": [24.1, 5.0, 26.3, 9.9], "parts": [[24.1, 5.0, 26.3, 9.9]], "area": 11.0}
+    mixed = [{**unit, "rooms": {"rooms": [lounge, slim]}}, {**unit, "rooms": None}]
+    got = {k["id"]: k for k in ny.screen(base, [{**bad, "units": mixed}], wwr=0.4, envelope=True)["checks"]}
+    assert got["unit_width"]["status"] == "fail" and "measured whole" in got["unit_width"]["note"], got["unit_width"]
     huge = {**bad, "units": [{**unit, "w": 48.0, "d": 9.0}]}
     got = {k["id"]: k["status"] for k in ny.screen(base, [huge], wwr=0.3)["checks"]}
     assert got["unit_occupants"] == got["unit_travel"] == got["travel"] == "fail", got
