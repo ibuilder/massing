@@ -1,0 +1,156 @@
+"""START: the public page's three endpoints. A sentence is read or its gaps are listed, every building offered
+really fits the lot it was offered for, and the package says the same thing as the option it came from.
+Run: PYTHONPATH="src;../data/src" ./.venv/Scripts/python.exe test_start.py"""
+import io
+import os
+import zipfile
+
+os.environ["DATABASE_URL"] = "sqlite:///./test_start.db"
+os.environ["STORAGE_DIR"] = "./test_storage_start"
+os.environ["IFC_DIR"] = "./test_ifc_start"
+os.environ["AEC_THROTTLE_START_PACKAGE_RPM"] = "0"      # back on for its own check at the end
+os.environ["AEC_RBAC"] = "1"           # the page has no account behind it, so it must work with sign-in enforced
+if os.path.exists("./test_start.db"):
+    os.remove("./test_start.db")
+
+import ifcopenshell  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+from openpyxl import load_workbook  # noqa: E402
+from pypdf import PdfReader  # noqa: E402
+
+from aec_api.main import app  # noqa: E402
+from aec_api.quickstart import MAX_BAR_M, SIZE_BY_BEDS, bedrooms, read_brief  # noqa: E402
+
+# --- reading a sentence
+for text, units, floors, size in [
+        ("24 apartments over a café, mostly two-bedrooms", 24, None, SIZE_BY_BEDS[2]),
+        ("a 5 story condo", None, 5, None),
+        ("twenty-four units on six floors", 24, 6, None),
+        ("8 one-bedrooms and 4 two-bedrooms", 12, None, round((8 * SIZE_BY_BEDS[1] + 4 * SIZE_BY_BEDS[2]) / 12, 1)),
+        ("12 studio apartments", 12, None, SIZE_BY_BEDS[0]),
+        ("something nice", None, None, None), ("", None, None, None)]:
+    got = read_brief(text)
+    assert (got["units"], got["floors"], got["avg_unit_m2"]) == (units, floors, size), (text, got)
+cafe = read_brief("24 apartments over a café with parking")
+assert cafe["not_drawn"] == ["a ground-floor shop or cafe", "parking"], cafe      # asked for, said back, never dropped
+assert read_brief("a hotel")["other_use"] == "hotel" and read_brief("20 apartments")["other_use"] is None
+
+assert [bedrooms(w, a) for w, a in ((7, 42), (7, 60), (9.9, 85), (12.2, 105))] == [0, 1, 2, 3]
+assert bedrooms(3.2, 105) == 0          # a deep unit one window wide is a studio, however much floor it has
+
+LOT = {"lot_width": 30.48, "lot_depth": 30.48, "far": 3.0, "coverage_max": 0.6, "front_setback": 0, "rear_setback": 9.14,
+       "side_setback": 0, "land_cost": 2.5e6, "hard_cost_psf": 400, "rent_psf_month": 4.5, "exit_cap": 0.05}
+with TestClient(app) as c:
+    before = c.get("/projects").status_code
+    assert before in (401, 403), before              # sign-in really is on, so the 200s below mean something
+    assert c.post("/start/brief", json={"text": "10 units"}).json()["units"] == 10
+
+    # --- every option fits the lot, the ratio and the height it was offered for
+    for change in ({}, {"units": 24, "avg_unit_m2": 85}, {"height_limit": 12.0}, {"floors": 3}, {"far": 0.5}, {"lot_area": 700},
+                   {"far": 15, "coverage_max": 1, "lot_width": 150, "lot_depth": 150},
+                   {"lot_width": 60, "lot_depth": 90}, {"lot_width": 60, "lot_depth": 40, "side_setback": 3}):
+        ask = {**LOT, **change}
+        found = c.post("/start/options", json=ask)
+        assert found.status_code == 200, found.text
+        opts = found.json()["options"]
+        assert 1 <= len(opts) <= 3 and found.json()["reason"] is None, (change, opts)
+        assert len({(o["floors"], o["units"], str(o["plate"])) for o in opts}) == len(opts), change
+        lot_m2 = ask.get("lot_area") or ask["lot_width"] * ask["lot_depth"]
+        for o in opts:
+            w, d = o["plate"]
+            assert sum(o["mix"].values()) == o["units"], o["mix"]
+            assert o["floors"] * w * d <= ask["far"] * lot_m2 * 1.001, (change, o["id"], o["far_used"])
+            assert w * d <= ask["coverage_max"] * lot_m2 * 1.001, (change, o["id"])
+            assert w <= ask["lot_width"] - 2 * ask["side_setback"] + 0.01, (change, w)
+            assert d <= ask["lot_depth"] - ask["front_setback"] - ask["rear_setback"] + 0.01, (change, d)
+            assert d <= MAX_BAR_M + 0.01, (change, d)            # the corridor runs along the street
+            assert o["height_ft"] * 0.3048 <= ask.get("height_limit", 80) + 0.2, (change, o["height_ft"])
+            assert o["floors"] <= ask.get("floors", 25)
+            assert o["pencils"] is (o["yield_on_cost"] > ask["exit_cap"])
+            # drawn == counted, floor by floor: a building may hold one apartment more on some floors
+            assert len(o["layout_of"]) == o["floors"], change
+            drawn = [u for i in o["layout_of"] for u in o["layouts"][i]["units"]]
+            assert len(drawn) == o["units"], (change, o["id"], len(drawn))
+            assert abs(sum(u["area_m2"] for u in drawn) * 10.7639 / o["units"] - o["avg_unit_sf"]) < 3, change
+            for plan in o["layouts"]:                       # nothing drawn over anything else, or off the floor
+                rects = [plan["core"], plan["corridor"], plan["stairs"][1], *[u["rect"] for u in plan["units"]]]
+                assert all(-w / 2 - 0.01 <= x0 < x1 <= w / 2 + 0.01 and -d / 2 - 0.01 <= y0 < y1 <= d / 2 + 0.01
+                           for x0, y0, x1, y1 in rects), (change, rects)
+                for i, a in enumerate(rects):
+                    for b in rects[i + 1:]:
+                        lap = min(a[2], b[2]) - max(a[0], b[0]), min(a[3], b[3]) - max(a[1], b[1])
+                        assert min(lap) <= 0.01, (change, a, b)
+                lift, stair = plan["lift"], plan["stairs"][0]
+                assert min(lift[0], stair[0]) >= plan["core"][0] and max(lift[2], stair[2]) <= plan["core"][2]
+                assert lift[2] <= stair[0] and sum(len(wl["doors"]) for wl in plan["walls"]) == len(plan["units"]) + 3
+
+    # some of these buildings must have floors that differ, or the per-floor check above proves nothing
+    big = c.post("/start/options", json={**LOT, "lot_width": 60, "lot_depth": 40, "side_setback": 3}).json()["options"]
+    mixed = next(o for o in big if len(o["layouts"]) > 1)
+
+    # --- a New York lot carries its code screen, and only what fails is spelled out
+    nyc = c.post("/start/options", json={**LOT, "jurisdiction": "nyc", "front_setback": 0}).json()["options"]
+    assert all(any("NYC code checks need a person" in n for n in o["notes"]) for o in nyc), nyc[0]["notes"]
+    assert not any("NYC" in n for o in opts for n in o["notes"])
+    assert c.post("/start/options", json={**LOT, "jurisdiction": "london"}).status_code == 422
+
+    # --- a lot that takes nothing says why, and a silly one is refused
+    tiny = c.post("/start/options", json={**LOT, "lot_width": 7, "lot_depth": 20}).json()
+    assert tiny["options"] == [] and "two stairs" in tiny["reason"], tiny
+    for bad in ({"lot_width": 1000}, {"far": 0}, {"exit_cap": 0}, {"rent_psf_month": -1}, {"floors": 90}):
+        assert c.post("/start/options", json={**LOT, **bad}).status_code == 422, bad
+
+    # --- the package agrees with the option
+    o = c.post("/start/options", json={**LOT, "units": 24, "avg_unit_m2": 85}).json()["options"][0]
+    r = c.post("/start/package", json={"name": "Main St <b>\n= 1", "request": o["request"]})
+    assert r.status_code == 200 and r.headers["content-type"] == "application/zip", r.text[:300]
+    z = zipfile.ZipFile(io.BytesIO(r.content))
+    names = set(z.namelist())
+    assert {"README.txt", "model.ifc", "drawings.pdf", "pro-forma.xlsx", "decide-first.txt"} <= names, names
+    scopes = [n for n in names if n.startswith("trade-scopes/") and n.endswith(".docx")]
+    assert len(scopes) >= 10, scopes
+    assert not any(n.startswith("/") or ".." in n for n in names)
+    model = ifcopenshell.file.from_string(z.read("model.ifc").decode())
+    assert len(model.by_type("IfcBuildingStorey")) >= o["floors"]
+    from aec_api.trade_scopes import building_facts
+    assert building_facts(model)["units"] == o["units"]             # the model holds the apartments that were priced
+    pages = PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages
+    assert len(pages) == 2 and "A-101" in pages[0].extract_text() and "A-201" in pages[1].extract_text()
+    book = load_workbook(io.BytesIO(z.read("pro-forma.xlsx")))
+    total = sum(row[2] for row in book["Costs"].iter_rows(min_row=2, values_only=True))
+    assert abs(total - o["cost"]) <= 2, (total, o["cost"])          # the sheet adds up to the page's figure
+    assert book["Summary"]["B3"].value == o["units"]
+
+    # a building whose floors differ gets a plan of each, and the same count in the model
+    r = c.post("/start/package", json={"request": mixed["request"]})
+    z = zipfile.ZipFile(io.BytesIO(r.content))
+    assert len(PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages) == 1 + len(mixed["layouts"])
+    assert building_facts(ifcopenshell.file.from_string(z.read("model.ifc").decode()))["units"] == mixed["units"]
+
+    # --- only what the page can offer, so the route is not a way to order an enormous model
+    for bad in ({"height_limit": None}, {"height_limit": 500}, {"lot_width": 900}, {"far": 40}, {"avg_unit_m2": 1},
+                {"bay_m": 0.5}, {"floor_to_floor": 0.5}, {"shape": "dome"},
+                {"lot_width": 7.0}, {"use_type": "commercial"}):
+        got = c.post("/start/package", json={"request": {**o["request"], **bad}})
+        assert got.status_code == 422, (bad, got.status_code)
+    del os.environ["AEC_THROTTLE_START_PACKAGE_RPM"]
+    codes = [c.post("/start/package", json={"request": {**o["request"], "far": 40}}).status_code for _ in range(14)]
+    assert 429 in codes, codes          # a package is seconds of CPU, so one caller cannot ask without end
+
+# --- a name that looks like a formula stays text, whoever calls the workbook writer
+from aec_api.quickstart import _workbook  # noqa: E402
+from aec_api.routers.generate import MassingIn, _proforma_seed, compute_massing_only  # noqa: E402
+
+body = MassingIn(**o["request"])
+sized = compute_massing_only(body)
+top = load_workbook(io.BytesIO(_workbook('=HYPERLINK("x")', body, sized, _proforma_seed(body, sized))))["Summary"]["A1"]
+assert top.data_type == "s" and not str(top.value).startswith("="), top.value
+
+# --- nothing was kept
+from aec_api import models  # noqa: E402
+from aec_api.db import SessionLocal  # noqa: E402
+
+with SessionLocal() as s:
+    assert s.query(models.Project).count() == 0
+assert not any(files for _, _, files in os.walk("./test_ifc_start"))
+print("PASS start: briefs read, options fit their lot, package matches its option, nothing stored")

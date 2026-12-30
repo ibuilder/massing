@@ -196,6 +196,9 @@ Highlights, all **built and verified** in this repo unless noted:
   size, zoning district, base FAR and, where the district alone settles them, height, rear yard and coverage. An
   ambiguous address lists the matching lots and picks none. Generated residential floors are then measured
   against cited NYC building, fire and energy code sections, reported as `ok`, `fail` or `verify`.
+- **Start page (`/start.html`)** — describe an apartment building, give a lot size or New York address, and see up to
+  three that fit, each with 3D, floor plans, cost and return. Download one as an IFC model, drawings, pro forma
+  workbook and draft trade scopes, or save it as a project. Open to anyone; nothing is stored unless a project is saved.
 - **LOD-500 / turnover (field-verified as-built)** — stamp elements **field-verified as-built**
   (`Massing_AsBuilt`: Status + VerifiedBy/Date/Method/Note provenance) with a **readiness** rollup by
   method (field-measure / laser-scan / total-station / photo / submittal / inspection); stamp

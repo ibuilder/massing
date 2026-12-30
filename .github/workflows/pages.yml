@@ -112,7 +112,13 @@ jobs:
           # failed on its first real run. A local build is not a measurement of a commit unless the
           # tree is at that commit; under the temp-index release pattern the working tree is
           # routinely stale, so measure in CI or verify the tree first.
-          BUNDLE_BUDGET_KB: "320"
+          #
+          # 320 -> 349 on 2026-12-29. The default budget moved from 220 to 225 and the shell grew with it, but
+          # this number did not follow, so every deploy to the public site failed here from 2026-09-23 or
+          # earlier. Measured that day over the same chunks: default 225.4 KB, this build 340.0, so the corpus
+          # costs 114.6. Derived the same way as before: 228 (default) + 115 + 6 for the corpus reaching its
+          # ceiling. **When the default budget moves, move this by the same amount.**
+          BUNDLE_BUDGET_KB: "349"
 
       # assemble the Pages site: landing page at the root, viewer demo under /app/
       #

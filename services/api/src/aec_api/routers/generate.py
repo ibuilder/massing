@@ -273,7 +273,7 @@ def generate_massing(pid: str, body: MassingIn, db: Session = Depends(get_db),
                      actor: str = Depends(require_role("editor"))):
     """Generate an IFC massing model from a zoning envelope, set it as the project's source IFC,
     publish it (off-thread), and return the buildable program + a starter acquisition proforma."""
-    from aec_data.massing import compute_massing, dome_metrics, generate_dome_ifc, generate_ifc  # type: ignore
+    from aec_data.massing import compute_massing, dome_metrics, generate_dome_ifc  # type: ignore
 
     p = db.get(Project, pid)
     if not p:
@@ -299,16 +299,7 @@ def generate_massing(pid: str, body: MassingIn, db: Session = Depends(get_db),
             raise HTTPException(422, _ENVELOPE_422) from None
 
         rec = _structure_and_units(metrics, body)
-        lat_core, mm = rec["lateral_core"], rec["members_mm"]
-        members = {"slab_m": mm["slab"] / 1000, "column_m": mm["column"] / 1000,
-                   "beam_depth_m": mm["beam_depth"] / 1000, "beam_width_m": max(0.3, mm["beam_depth"] / 1000 * 0.6),
-                   "column_schedule_mm": [s["side_mm"] for s in rec["column_schedule"]],
-                   "lateral_core": lat_core}
-
-        generate_ifc(metrics, str(staged), name=body.name, frame=body.frame, bay=body.bay_m,
-                     units=body.units, envelope=body.envelope, wwr=body.wwr, core=body.core,
-                     unit_layout=body.unit_layout, members=members, parking=body.parking,
-                     parcel_polygon=metrics.get("buildable_polygon"))
+        _write_ifc(metrics, rec, body, str(staged), body.name)
         metrics["framed"] = body.frame
         metrics["unitized"] = body.units
         metrics["enclosed"] = body.envelope
@@ -547,6 +538,20 @@ def _structure_and_units(metrics: dict, body: MassingIn) -> dict:
             metrics, plans, wwr=body.wwr, envelope=body.envelope, front_setback_m=body.front_setback,
             slab_m=rec["members_mm"]["slab"] / 1000)
     return rec
+
+
+def _write_ifc(metrics: dict, rec: dict, body: MassingIn, path: str, name: str) -> None:
+    """Write the sized building to `path`. The project route and the start page's package share it, so a
+    building saved as a project is the one that was downloaded."""
+    from aec_data.massing import generate_ifc  # type: ignore
+    mm = rec["members_mm"]
+    members = {"slab_m": mm["slab"] / 1000, "column_m": mm["column"] / 1000,
+               "beam_depth_m": mm["beam_depth"] / 1000, "beam_width_m": max(0.3, mm["beam_depth"] / 1000 * 0.6),
+               "column_schedule_mm": [s["side_mm"] for s in rec["column_schedule"]],
+               "lateral_core": rec["lateral_core"]}
+    generate_ifc(metrics, path, name=name, frame=body.frame, bay=body.bay_m, units=body.units,
+                 envelope=body.envelope, wwr=body.wwr, core=body.core, unit_layout=body.unit_layout,
+                 members=members, parking=body.parking, parcel_polygon=metrics.get("buildable_polygon"))
 
 
 def compute_massing_only(body: MassingIn) -> dict:

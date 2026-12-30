@@ -73,7 +73,12 @@ const DIST = join(DIST_ROOT, "assets");
 // bought was four releases of nobody deciding anything; this leaves ~0.9 KB, which is roughly one
 // more feature's worth of client methods. The next thing to land eager should pay for itself by
 // deferring, the way the three tools above now do.
-const BUDGET_KB = Number(process.env.BUNDLE_BUDGET_KB || 225);
+//
+// 225 -> 228 on 2026-12-29 is a correction to the ruler, not room to grow. index.html also names chunks in
+// `modulepreload`, which load as eagerly as the entry, and this script never counted them. That was 2.9 KB of
+// small shared chunks until the start page became a second entry: the API client is now a chunk both pages
+// share, so 24 KB of shell would have left the count without leaving the page. The same 2.9 KB is added here.
+const BUDGET_KB = Number(process.env.BUNDLE_BUDGET_KB || 228);
 
 // The eager shell = exactly what index.html loads up front: the entry chunk + its CSS, plus the split
 // first-party `app-*` chunk the entry statically imports. Everything else is a lazy chunk that doesn't
@@ -114,7 +119,8 @@ try {
 const htmlEntry = (re) => [...html.matchAll(re)].map((m) => m[1]);
 const entryJs = htmlEntry(/<script[^>]+src="[^"]*\/assets\/([^"/]+\.js)"/g);
 const entryCss = htmlEntry(/<link[^>]+href="[^"]*\/assets\/([^"/]+\.css)"/g);
-const shellNames = new Set([...entryJs, ...entryCss, ...files.filter((f) => APP.test(f))]);
+const preloads = htmlEntry(/<link[^>]+modulepreload[^>]+href="[^"]*\/assets\/([^"/]+\.js)"/g);
+const shellNames = new Set([...entryJs, ...entryCss, ...preloads, ...files.filter((f) => APP.test(f))]);
 const shellFiles = files.filter((f) => shellNames.has(f));
 if (!entryJs.length) {
   console.error("bundle-budget: no entry <script> found in dist/index.html — did the build output change?");

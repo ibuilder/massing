@@ -47,6 +47,33 @@ Clauses and section catalog come from ScopeMaker; `scripts/gen_scope_sections.py
 **Fixed — the model-to-package scope check failed** on any package whose specification sections were entered in the
 register's own table.
 
+### START-PAGE — describe a building, give a lot, and take home a first study
+
+**Added: a public page at `/start.html`.** A person types an idea and a lot size, or a New York address, and gets up
+to three apartment buildings that fit, each with a 3D view, a plan of every different floor, its place on the lot,
+cost and return. No account is needed and nothing is stored. A signed-in user can save one as a project, which
+generates the same building.
+
+**Added: a download for each building**: the IFC model, plans and elevations, a pro forma workbook, a draft scope per
+trade, and a list of what is still undecided.
+
+- The sentence is read by fixed rules. What it asked for and will not get, such as a cafe or parking, is said back.
+- Buildings come from the same floor planner as the Massing tab. Whole floors never add up to more than the floor
+  area ratio allows.
+- A New York lot fills the form from the city's record and is measured against the code screen. An ambiguous address
+  lists the lots and picks none.
+- Limits and money that are still the page's starting values are listed beside the result.
+- Apartment buildings with two stairs and an elevator only, up to 25 floors. A lot too small for that gets a reason.
+- Apartments are open shells, and the model's columns are not fitted to the plan yet. Both are stated on the page.
+
+**Changed:** the NYC lot lookup is limited to 30 calls a minute per caller (`AEC_THROTTLE_NYC_LOT_RPM`).
+
+**Fixed: the installed web app was missing three scripts offline.** The offline cache kept scripts by name and missed
+small ones the page loads at once. It now keeps whatever `index.html` names. The bundle budget counts them too.
+
+**Fixed: the public demo site had stopped deploying.** Its size budget had not followed the app's, so every deploy
+since at least 2026-09-23 failed on that step.
+
 ### DASH-TERMINAL — the GC dashboard's headline KPIs ran on two hardcoded state sets across 139 module workflows
 
 `dashboard.build` held `terminal_states = {"closed","answered","verified","done"}` and

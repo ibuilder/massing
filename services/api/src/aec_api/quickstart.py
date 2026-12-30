@@ -1,0 +1,405 @@
+"""START: from a sentence and a lot to three buildings, without an account.
+
+`read_brief` turns "20 apartments over a cafe, mostly two-bedrooms" into the few numbers the generator
+takes, and says which words it could not act on. `options` runs the real sizing and floor planning over a
+small grid and picks up to three different buildings. `package` generates the chosen one and zips what a
+first meeting needs: the IFC model, drawings, a pro forma workbook and a scope for every trade.
+
+Nothing is stored. The reading is rules, not a model: the same sentence always means the same thing, it
+works offline, and what it did not understand is listed instead of guessed at."""
+from __future__ import annotations
+
+import io
+import math
+import re
+import tempfile
+import textwrap
+import zipfile
+from pathlib import Path
+from typing import Any
+
+M2_TO_SF = 10.7639
+#: Net apartment sizes the page plans to, by bedroom count (m2).
+SIZE_BY_BEDS = {0: 42.0, 1: 60.0, 2: 85.0, 3: 105.0}
+
+#: Deepest and shallowest double-loaded floor the options will plan (about 65 and 43 ft). Any deeper and rooms
+#: sit too far from a window; a lot shallower than the second figure still gets what depth it has.
+MAX_BAR_M = 19.8
+MIN_BAR_M = 13.0
+#: Smallest core offered (m). Below this the stair the planner squeezes in is not one that could be built.
+MIN_CORE_W = 6.0
+MIN_CORE_D = 4.4
+
+_ONES = {w: i for i, w in enumerate(
+    "zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen "
+    "seventeen eighteen nineteen".split())}
+_TENS = {w: i * 10 for i, w in enumerate("twenty thirty forty fifty sixty seventy eighty ninety".split(), 2)}
+_WORDS = "|".join([*_TENS, *sorted(_ONES, key=len, reverse=True)])
+_NUM = rf"(\d{{1,4}}|(?:{_WORDS})(?:[ -](?:{'|'.join(list(_ONES)[1:10])}))?|an?)"
+_HOME = r"(?:apartments?|units?|homes|flats?|condos?|condominiums?|dwellings?|residences)"
+_BEDS = r"(?:studios?|(?:(?:\d|one|two|three|four)[ -]?(?:bed(?:room)?s?|brs?)))"
+
+#: Asked-for things the generator does not draw. Said back to the person, never dropped quietly.
+_NOT_DRAWN = [
+    (r"caf[eé]s?|coffee shops?|shops?|stores?|retail|restaurants?|bars?|bakery|grocery|storefronts?",
+     "a ground-floor shop or cafe"),
+    (r"offices?|cowork\w*", "office space"), (r"parking|garages?|carport", "parking"),
+    (r"basements?|cellars?", "a basement"), (r"roof ?(?:deck|top|garden|terrace)s?", "a roof deck"),
+    (r"balcon(?:y|ies)|terraces?|patios?", "balconies or terraces"), (r"gyms?|lounges?|amenit\w+", "shared amenities"),
+    (r"courtyards?|gardens?", "a courtyard or garden"),
+    (r"affordable|low[- ]income|section 8|supportive", "affordable or supportive housing rules"),
+]
+_OTHER_USE = re.compile(r"\b(hotels?|warehouses?|schools?|hospitals?|clinics?|churches|church|factory|labs?|"
+                        r"single[- ]family|house|townhouses?|duplex|office building|data cent(?:er|re)s?)\b", re.I)
+
+
+def _number(text: str) -> int:
+    t = text.lower().strip()
+    if t.isdigit():
+        return int(t)
+    if t in ("a", "an"):
+        return 1
+    return sum(_TENS.get(p, _ONES.get(p, 0)) for p in re.split(r"[ -]", t))
+
+
+def _beds(text: str) -> int:
+    t = text.lower()
+    return 0 if t.startswith("studio") else _number(re.split(r"[ -]?(?:bed|br)", t)[0])
+
+
+def read_brief(text: str) -> dict[str, Any]:
+    """What the sentence asks for: `units`, `floors`, `avg_unit_m2` (None where it does not say), plus
+    `heard` (what was used, in words) and `not_drawn` (what was asked for and will not appear)."""
+    t = " ".join((text or "").split())[:600]
+    units = floors = None
+    size = None
+    heard: list[str] = []
+    mix = [(_number(m.group(1)), _beds(m.group(2)))
+           for m in re.finditer(rf"\b{_NUM}[ -]({_BEDS})\b(?!\s+{_HOME})", t, re.I)]
+    typed = [(_number(m.group(1)), _beds(m.group(2)))
+             for m in re.finditer(rf"\b{_NUM}[ -]({_BEDS})[ -]{_HOME}\b", t, re.I)]
+    mix = [(n, b) for n, b in mix + typed if n and b in SIZE_BY_BEDS]
+    total = re.search(rf"\b{_NUM}[ -](?:(?!stor|floor|level)[a-z-]+[ -]){{0,2}}?{_HOME}\b", t, re.I)
+    if total and not typed and not total.group(1).lower() in ("a", "an"):
+        units = _number(total.group(1))
+    elif mix:
+        units = sum(n for n, _ in mix)
+    if mix:
+        size = sum(n * SIZE_BY_BEDS[b] for n, b in mix) / sum(n for n, _ in mix)
+    else:
+        kinds = {b for m in re.finditer(rf"\b{_BEDS}\b", t, re.I) if (b := _beds(m.group(0))) in SIZE_BY_BEDS}
+        if kinds:
+            size = sum(SIZE_BY_BEDS[b] for b in kinds) / len(kinds)
+        elif re.search(r"\bfamil(?:y|ies)\b", t, re.I) and not re.search(r"\b(?:single|multi|two)[- ]?family\b", t, re.I):
+            size = SIZE_BY_BEDS[2]
+    if m := re.search(rf"\b{_NUM}[ -](?:stor(?:y|ey|ies|eys)|floors?|levels?)\b", t, re.I):
+        floors = _number(m.group(1)) or None
+    if units:
+        heard.append(f"{units} apartments")
+    if floors:
+        heard.append(f"{floors} floors")
+    if size:
+        heard.append(f"about {round(size * M2_TO_SF / 10) * 10:,} sq ft each")
+    other = _OTHER_USE.search(t)
+    return {"units": units or None, "floors": floors, "avg_unit_m2": round(size, 1) if size else None,
+            "heard": heard, "not_drawn": [what for pat, what in _NOT_DRAWN if re.search(rf"\b(?:{pat})\b", t, re.I)],
+            "other_use": other.group(1).lower() if other and not units else None}
+
+
+# --- options -----------------------------------------------------------------
+def _fits(plans: list[dict]) -> bool:
+    """Every floor has an apartment, and a core that holds a stair people can use."""
+    return bool(plans) and all(p["units"] and p["stair2"] and p["core"]["w"] >= MIN_CORE_W
+                               and p["core"]["d"] >= MIN_CORE_D for p in plans)
+
+
+def _plans(metrics: dict, lat_core: dict) -> list[dict]:
+    from aec_data.floor_layout import plan_floors  # type: ignore
+    return plan_floors({**metrics, "units": metrics.get("units_program") or metrics["units"]}, core=True,
+                       lat_core=lat_core, core_wall=lat_core["wall_mm"] / 1000)
+
+
+def _candidate(base: dict, avg_m2: float, rent_psf: float) -> dict[str, Any] | None:
+    from aec_data.massing import compute_massing  # type: ignore
+
+    from .routers.generate import MassingIn, _proforma_seed, _structure_and_units
+    body = MassingIn(**{**base, "avg_unit_m2": avg_m2})
+    metrics = compute_massing(body.model_dump())
+    if not metrics["units"]:
+        return None
+    lat = _structure_and_units(metrics, body)["lateral_core"]
+    plans = _plans(metrics, lat)
+    if not _fits(plans):
+        return None
+    # rent follows the apartments as drawn, so a layout with small units does not earn big-unit rent
+    unit_sf = metrics["avg_unit_drawn_m2"] * M2_TO_SF
+    body = body.model_copy(update={"rent_per_unit_month": round(rent_psf * unit_sf)})
+    pf = _proforma_seed(body, metrics)
+    if "returns" not in pf:
+        return None
+    return {"body": body, "metrics": metrics, "proforma": pf, "unit_sf": unit_sf, "plans": plans,
+            "yoc": pf["returns"].get("yield_on_cost") or 0.0}
+
+
+def _shapes(lot: dict, max_floors: int, want_floors: int | None) -> list[dict]:
+    """The buildings worth planning on this lot, one per floor count. Each is sized so that its whole
+    floors add up to no more than the floor area ratio allows: a generated model draws full floors, so a
+    part-floor in the arithmetic would be a building over the limit. Spare area comes off the depth first,
+    which keeps the street frontage, and then off the width."""
+    area = lot.get("lot_area") or lot["lot_width"] * lot["lot_depth"]
+    wide = lot["lot_width"] - 2 * lot["side_setback"]
+    deep = min(lot["lot_depth"] - lot["front_setback"] - lot["rear_setback"], MAX_BAR_M)
+    if wide <= 0 or deep <= 0:
+        return []
+    cover, total = min(wide * deep, area * lot["coverage_max"]), area * lot["far"]
+    full = max(1, math.ceil(total / cover - 1e-9))        # floors at which the ratio, not the lot, takes over
+    counts = {full + k for k in (-3, -2, -1, 0, 1, 2)} | {round(full / 2), want_floors or full}
+    out = []
+    for n in sorted(c for c in counts if 1 <= c <= max_floors) or [max_floors]:
+        plate = min(cover, total / n) * 0.9999            # a hair under, so rounding never tips it over
+        d = min(deep, max(plate / wide, min(deep, MIN_BAR_M)))
+        w = min(wide, plate / d)
+        out.append({**lot, "rear_setback": lot["lot_depth"] - lot["front_setback"] - d,
+                    "side_setback": (lot["lot_width"] - w) / 2,
+                    "height_limit": n * lot["floor_to_floor"] + 0.01})
+    return out
+
+
+def options(base: dict, want: dict, rent_psf: float) -> list[dict[str, Any]]:
+    """Up to three buildings that differ in something a person can see. Fewer when the lot allows fewer."""
+    base = {**base, "use_type": "residential", "units": True, "core": True, "envelope": True, "frame": True,
+            "unit_layout": "corridor"}
+    allowed = int(base["height_limit"] // base["floor_to_floor"])
+    size = want.get("avg_unit_m2") or 70.0
+    found: dict[tuple, dict] = {}
+    for shape in _shapes(base, min(allowed, want.get("floors") or allowed), want.get("floors")):
+        for avg in sorted({size, 45.0, 60.0, 75.0, 90.0, 110.0}):
+            c = _candidate(shape, avg, rent_psf)
+            if c:
+                m = c["metrics"]
+                found.setdefault((m["floors"], m["units"], round(m["footprint_m2"])), c)
+    pool = list(found.values())
+    if not pool:
+        return []
+
+    most_area = max(c["metrics"]["buildable_gfa_m2"] for c in pool)
+    sized = want.get("units") or want.get("floors")
+
+    def far_from_idea(c: dict) -> tuple:
+        m = c["metrics"]
+        miss = abs(m["units"] - want["units"]) / want["units"] if want.get("units") else 0.0
+        short = abs(m["floors"] - want["floors"]) / want["floors"] if want.get("floors") else 0.0
+        off = abs(c["unit_sf"] / M2_TO_SF - size) / size
+        # nobody said how big, so leaving allowed floor area unbuilt counts against it
+        unused = 0.0 if sized else 1 - m["buildable_gfa_m2"] / most_area
+        return (round(miss + short, 2) + 0.5 * off + unused, -m["buildable_gfa_m2"])
+
+    asked = bool(want.get("units") or want.get("avg_unit_m2") or want.get("floors"))
+    picks = [("idea", "Closest to your idea" if asked else "A balanced start", min(pool, key=far_from_idea)),
+             ("most", "Most apartments", max(pool, key=lambda c: (c["metrics"]["units"], c["yoc"]))),
+             ("return", "Best return", max(pool, key=lambda c: (round(c["yoc"], 5), c["metrics"]["units"])))]
+    out: list[dict] = []
+    for key, title, c in picks:
+        same = next((o for o in out if o["_c"] is c), None)
+        if same:
+            same["title"] += f", and the {title[0].lower()}{title[1:]}"
+        else:
+            out.append({"id": key, "title": title, "_c": c})
+    if len(out) < 3 and (rest := [c for c in pool if all(o["_c"] is not c for o in out)]):
+        roomy = max(rest, key=lambda c: c["unit_sf"])
+        small = min(rest, key=lambda c: c["metrics"]["buildable_gfa_m2"])
+        if roomy["unit_sf"] > 1.05 * max(o["_c"]["unit_sf"] for o in out):
+            out.append({"id": "larger", "title": "Larger apartments", "_c": roomy})
+        elif small["metrics"]["buildable_gfa_m2"] < min(o["_c"]["metrics"]["buildable_gfa_m2"] for o in out):
+            out.append({"id": "smaller", "title": "A smaller building", "_c": small})
+    more = base["lot_depth"] - base["front_setback"] - base["rear_setback"] > MAX_BAR_M + 0.5
+    return [_public(o["id"], o["title"], o["_c"], more and o["_c"]["metrics"]["plate_d"] > MAX_BAR_M - 0.05)
+            for o in out]
+
+
+def _plain(v: Any) -> float | None:
+    """The solver answers in numpy scalars, which are not all JSON."""
+    return None if v is None else float(v)
+
+
+def bedrooms(width_m: float, area_m2: float) -> int:
+    """Bedrooms an apartment this size could hold: enough floor for the plan sizes above, and a window's
+    width of outside wall for the living room and for each bedroom."""
+    by_area = sum(area_m2 >= least for least in (50.0, 72.0, 95.0))
+    return min(by_area, max(0, int(width_m / 2.75) - 1))
+
+
+def _notes(metrics: dict, kept_shallow: bool = False) -> list[str]:
+    """What the drawn building leaves open, and each code check it fails."""
+    out = ["Apartments are drawn as open shells. Bedroom counts are what each size could hold, not a room layout.",
+           "Columns in the model follow a regular grid that is not fitted to the plan yet, so some may stand in the corridor "
+           "or in an apartment."]
+    if kept_shallow:
+        out.append("Kept to 65 ft deep so rooms get daylight. A courtyard or a second wing could use more of the lot.")
+    screen = metrics.get("code_screen")
+    if screen:
+        out += [f"Fails an early NYC code check: {c['name'].lower()} is {c['value']} {c['unit']}, limit {c['limit']} "
+                f"{c['unit']} ({c['section']})." for c in screen["checks"] if c["status"] == "fail"]
+        out.append(f"{screen['counts']['verify']} NYC code checks need a person to confirm them. This was not a code review.")
+    return out
+
+
+def _public(key: str, title: str, c: dict, kept_shallow: bool) -> dict[str, Any]:
+    from aec_data.floor_layout import outline  # type: ignore
+    m, body = c["metrics"], c["body"]
+    layouts: list[dict] = []
+    layout_of: list[int] = []
+    for plan in c["plans"]:                      # floors can hold different numbers of apartments; send each once
+        o = outline(m["plate_w"], m["plate_d"], plan)
+        for u in o["units"]:
+            u["bedrooms"] = bedrooms(u["rect"][2] - u["rect"][0], u["area_m2"])
+        if o not in layouts:
+            layouts.append(o)
+        layout_of.append(layouts.index(o))
+    beds = [u["bedrooms"] for i in layout_of for u in layouts[i]["units"]]
+    r, su = c["proforma"]["returns"], c["proforma"]["sources_uses"] or {}
+    a = c["proforma"]["assumptions"]
+    return {
+        "id": key, "title": title, "units": m["units"], "floors": m["floors"],
+        "mix": {f"{b}BR" if b else "Studio": beds.count(b) for b in sorted(set(beds))},
+        "height_ft": round(m["building_height_m"] / 0.3048), "gross_sf": m["buildable_gfa_sf"],
+        "avg_unit_sf": round(c["unit_sf"]), "far_used": m["far_achieved"], "notes": _notes(m, kept_shallow),
+        "plate": [m["plate_w"], m["plate_d"]], "floor_height_m": m["floor_to_floor"],
+        "layouts": layouts, "layout_of": layout_of,
+        "cost": _plain(su.get("total_uses")), "equity": _plain(su.get("equity")), "rent_year": a["operations"]["potential_rent_annual"],
+        # worth more than it costs only when the income beats the cap rate a buyer would pay
+        "pencils": bool((r.get("yield_on_cost") or 0) > body.exit_cap), "exit_cap": body.exit_cap,
+        "yield_on_cost": _plain(r.get("yield_on_cost")), "irr": _plain(r.get("project_irr")), "equity_multiple": _plain(r.get("equity_multiple")),
+        # what `/generate/massing` and `/start/package` need to make exactly this building again
+        "request": body.model_dump(exclude_none=True),
+    }
+
+
+# --- the package -------------------------------------------------------------
+READ_ME = """{name}
+
+What is in here
+  model.ifc            The 3D building. Opens in Massing and other BIM software.
+  drawings.pdf         A plan of each different floor, and two elevations.
+  pro-forma.xlsx       Costs, income and returns, with every assumption listed.
+  trade-scopes/        A draft scope of work for each trade.
+  decide-first.txt     What nobody has decided yet, and what the model could not know.
+
+This is a first study made by software. It is not a permit set, an appraisal, an offer or legal or
+investment advice. An architect or engineer has to develop and stamp drawings before filing, zoning has to
+be confirmed with the city, and each trade scope needs a contractor's review before it goes to a bidder.
+"""
+
+
+def _workbook(name: str, option_body: Any, metrics: dict, pf: dict) -> bytes:
+    from openpyxl import Workbook
+    from openpyxl.styles import Font
+
+    from aec_data.cells import cell as csv_cell  # type: ignore
+    wb = Workbook()
+    ws = wb.active
+    ws.title = "Summary"
+    r, a = pf["returns"], pf["assumptions"]
+    rows = [(csv_cell(name), None), (None, None), ("Apartments", metrics["units"]), ("Floors", metrics["floors"]),
+            ("Gross floor area (sq ft)", metrics["buildable_gfa_sf"]),
+            ("Total cost", "=SUM(Costs!C2:C200)"), ("Rent, full year", a["operations"]["potential_rent_annual"]),
+            ("Yield on cost", r.get("yield_on_cost")), ("Project IRR", r.get("project_irr")),
+            ("Equity multiple", r.get("equity_multiple")), (None, None),
+            ("Total cost adds up the Costs sheet. The returns were calculated by Massing and do not "
+             "recalculate if you edit this file.", None)]
+    for row in rows:
+        ws.append(row)
+    ws["A1"].font = Font(bold=True, size=14)
+    for cell, fmt in {"B5": "#,##0", "B6": "$#,##0", "B7": "$#,##0", "B8": "0.00%", "B9": "0.00%", "B10": '0.00"x"'}.items():
+        ws[cell].number_format = fmt
+    costs = wb.create_sheet("Costs")
+    costs.append(("Category", "Item", "Amount"))
+    for ln in a["cost_lines"]:
+        costs.append((csv_cell(ln["category"]), csv_cell(ln["name"]), ln["amount"]))
+    # the solver sizes the loan and its interest; without this row the sheet would not add up to its total
+    interest = float((pf["sources_uses"] or {}).get("total_uses") or 0) - sum(ln["amount"] for ln in a["cost_lines"])
+    if round(interest):
+        costs.append(("financing", "Loan interest while building (calculated)", round(interest)))
+    ask = wb.create_sheet("Assumptions")
+    ask.append(("Assumption", "Value"))
+    for label, value in (("Land cost", option_body.land_cost), ("Hard cost per gross sq ft", option_body.hard_cost_psf),
+                         ("Soft cost, share of hard", option_body.soft_cost_pct),
+                         ("Contingency, share of hard", option_body.contingency_pct),
+                         ("Rent per apartment per month", option_body.rent_per_unit_month),
+                         ("Operating costs, share of rent", option_body.opex_ratio),
+                         ("Occupancy once leased", a["operations"]["stabilized_occ"]),
+                         ("Exit cap rate", option_body.exit_cap), ("Loan to cost", option_body.ltc),
+                         ("Loan rate", option_body.rate), ("Construction (months)", a["timing"]["construction_months"]),
+                         ("Lease-up (months)", a["timing"]["leaseup_months"]), ("Hold (years)", a["timing"]["hold_years"]),
+                         ("Floor area ratio allowed", option_body.far), ("Lot coverage allowed", option_body.coverage_max),
+                         ("Building height, at most (m)", round(option_body.height_limit or metrics["building_height_m"], 2)),
+                         ("Open yard at front, rear, each side (m)", f"{option_body.front_setback:.1f}, "
+                          f"{option_body.rear_setback:.1f}, {option_body.side_setback:.1f}")):
+        ask.append((label, value))
+    for sheet in wb:
+        sheet.column_dimensions["A"].width, sheet.column_dimensions["B"].width = 34, 44 if sheet is costs else 22
+        sheet.column_dimensions["C"].width = 16
+        if sheet is not ws:
+            for cell in sheet[1]:
+                cell.font = Font(bold=True)
+    for cell in costs["C"][1:]:
+        cell.number_format = "$#,##0"
+    buf = io.BytesIO()
+    wb.save(buf)
+    return buf.getvalue()
+
+
+def package(body: Any, name: str) -> bytes:
+    """Generate one building and return the zip. CPU-bound; the route limits how many run at once.
+    ValueError when the request does not hold a building the page would have offered."""
+    import ifcopenshell
+    from pypdf import PdfWriter
+
+    from aec_data import drawings  # type: ignore
+    from aec_data.massing import compute_massing  # type: ignore
+
+    from . import scope_docx, trade_scopes
+    from .routers.generate import _proforma_seed, _structure_and_units, _write_ifc
+
+    metrics = compute_massing(body.model_dump())
+    if not metrics["units"]:
+        raise ValueError("no apartments fit")
+    rec = _structure_and_units(metrics, body)
+    plans = _plans(metrics, rec["lateral_core"])
+    if not _fits(plans):
+        raise ValueError("no apartments fit")
+    pf = _proforma_seed(body, metrics)
+    with tempfile.TemporaryDirectory() as tmp:
+        path = str(Path(tmp) / "model.ifc")
+        _write_ifc(metrics, rec, body, path, name)
+        ifc = Path(path).read_bytes()
+        model = ifcopenshell.open(path)
+    # one plan per different floor: the first level that has each number of apartments
+    counts = [len(p["units"]) for p in plans]
+    levels = sorted({counts.index(n) for n in counts})
+    views = [(f"A-10{k}", f"plan@{i * metrics['floor_to_floor']:g}", 1) for k, i in enumerate(levels, 1)]
+    writer = PdfWriter()
+    for number, view, cols in [*views, ("A-201", "elevation:south,elevation:east", 2)]:
+        writer.append(io.BytesIO(drawings.sheet(model, drawings.parse_views(view), {
+            "project": textwrap.shorten(name.upper(), 40, placeholder="..."), "sheet": number, "purpose": "FIRST STUDY", "revision": "",
+            "date": "NOT FOR CONSTRUCTION", "drawn_by": "Massing"}, page="A3", cols=cols, fmt="pdf")))
+    sheets = io.BytesIO()
+    writer.write(sheets)
+    facts = trade_scopes.building_facts(model)
+    decide = [*trade_scopes.decisions(facts), *_notes(metrics)]
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
+        z.writestr("README.txt", READ_ME.format(name=name))
+        z.writestr("model.ifc", ifc)
+        z.writestr("drawings.pdf", sheets.getvalue())
+        if "returns" in pf:
+            z.writestr("pro-forma.xlsx", _workbook(name, body, metrics, pf))
+        for t in trade_scopes.needed(facts):
+            ctx = {"project": name, "vendor": t["name"], "trade": t["trade"], "owner": "the Owner",
+                   "scope_clauses": trade_scopes.clauses_for(t["division"], facts),
+                   "spec_sections": [f"{trade_scopes.section_number(c)} {trade_scopes.section_title(c)}"
+                                     for c in trade_scopes.sections_for(t["division"], facts)]}
+            z.writestr(f"trade-scopes/{t['division']} {t['name'].replace(',', '')}.docx", scope_docx.build(ctx))
+        z.writestr("decide-first.txt", "Settle these before relying on the study:\n\n"
+                   + "\n".join(f"- {d}" for d in decide) + "\n")
+    return buf.getvalue()

@@ -18,6 +18,7 @@ from .. import nyc_lots, opendata, rbac
 from ..db import get_db
 from ..models import Project
 from ..rbac import require_role
+from ..throttle import rate_limited
 
 router = APIRouter()
 
@@ -56,7 +57,7 @@ def permit_cities(_: str = Depends(rbac.current_user)):
     return {"cities": opendata.list_cities()}
 
 
-@router.get("/opendata/nyc-lot")
+@router.get("/opendata/nyc-lot", dependencies=[Depends(rate_limited("nyc_lot", 30))])
 def nyc_lot(address: str | None = None, bbl: str | None = None, use_type: str = "residential",
             _: str = Depends(rbac.current_user)):
     """A New York City address or BBL -> its tax lot: size, zoning district, base FAR, and the

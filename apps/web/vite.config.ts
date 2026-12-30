@@ -1,4 +1,5 @@
 import { brotliCompressSync, gzipSync } from "node:zlib";
+import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import path from "node:path";
@@ -70,6 +71,8 @@ const PAGES = process.env.VITE_PAGES === "1" || mode === "demo";
 // br/gz negotiation), so the siblings would only bloat the installer.
 const WEB_SERVED = !["desktop", "mobile"].includes(mode);
 const compressPlugins = WEB_SERVED ? [precompress] : [];
+let outDir = "dist";
+const whereBuilt: Plugin = { name: "where-built", configResolved: (c) => { outDir = path.resolve(c.root, c.build.outDir); } };
 return {
   base: BASE,
   // expose the Pages/demo flag to the client (no backend → skip API probes)
@@ -79,6 +82,7 @@ return {
   },
   plugins: PAGES ? [coiInject, ...compressPlugins] : [
     ...compressPlugins,
+    whereBuilt,
     VitePWA({
       registerType: "autoUpdate",
       includeAssets: ["icon.svg"],
@@ -102,8 +106,18 @@ return {
         // precache only the lean app shell; the heavy viewer libs (three/@thatopen/worker),
         // WASM, and streamed .frag tiles are runtime-cached on first use so the precache and
         // the per-deploy background download stay small.
-        globPatterns: ["**/*.{css,html,svg}", "assets/index-*.js", "assets/app-*.js"],
-        navigateFallbackDenylist: [/^\/api\//],            // never serve the API from cache
+        globPatterns: ["**/*.{css,html,svg}", "assets/*.js"],
+        // of the scripts, keep the ones the page loads at once. index.html names them, so a chunk the bundler
+        // splits out of the shell is still there offline; a list of names here missed three of them
+        manifestTransforms: [(entries) => {
+          const html = readFileSync(path.join(outDir, "index.html"), "utf8");
+          return { manifest: entries.filter(({ url }) => !url.endsWith(".js") || /^assets\/app-/.test(url) || html.includes(url)),
+            warnings: [] };
+        }],
+        // The start page needs the server for everything it does, so it is never precached: a cached copy
+        // would name last deploy's script and load blank. Same for the app shell answering in its place.
+        globIgnores: ["**/node_modules/**/*", "start.html", "assets/start-*", "assets/{three,thatopen}-*"],
+        navigateFallbackDenylist: [/^\/api\//, /^\/start\.html$/],     // never serve these from cache
         runtimeCaching: [
           { urlPattern: /\/assets\/(three|thatopen|worker)-.*\.(js|mjs)$/, handler: "CacheFirst",
             options: { cacheName: "viewer-libs", expiration: { maxEntries: 10 } } },
@@ -158,6 +172,12 @@ return {
     // Vite 8 renamed build.rollupOptions to build.rolldownOptions: the bundler underneath is
     // Rolldown now, with Oxc doing the transform. Vite 8 requires Node >= 22.12; we run 24.
     rolldownOptions: {
+      // Two pages: the app, and the public start page, which must not pull the app shell in with it. The
+      // viewer-only Pages build has no API behind it, so a page that only asks the API for things is left out.
+      input: {
+        index: fileURLToPath(new URL("./index.html", import.meta.url)),
+        ...(PAGES ? {} : { start: fileURLToPath(new URL("./start.html", import.meta.url)) }),
+      },
       output: {
         // Split heavy vendor libs into cacheable chunks — they change far less often than app code,
         // and three + the That Open stack are the bulk of the bundle.

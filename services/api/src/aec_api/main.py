@@ -79,6 +79,7 @@ from .routers import (
     scim,
     site,
     standards,
+    start,
     templates,
     turnover,
     uploads,
@@ -608,6 +609,7 @@ app.include_router(ids.router, tags=["ids"])
 app.include_router(procurement.router, tags=["procurement"])
 app.include_router(conceptual.router, tags=["conceptual"])
 app.include_router(parcels.router, tags=["parcels"])
+app.include_router(start.router, tags=["start"])
 app.include_router(pricing.router, tags=["pricing"])
 app.include_router(closeout.router, tags=["closeout"])
 app.include_router(convert.router, tags=["convert"])

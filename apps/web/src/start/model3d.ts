@@ -1,0 +1,92 @@
+/** The chosen building in 3D, drawn from the planned floors rather than from an IFC: this page never parses a
+ *  model in the browser. Loaded only when somebody looks at it, because three.js is most of the page's weight. */
+import * as THREE from "three";
+import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
+
+import type { StartOption } from "../api/entitlements";
+
+export function mountModel(host: HTMLElement, o: StartOption): () => void {
+  const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });     // throws without WebGL
+  renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
+  const canvas = renderer.domElement;
+  canvas.tabIndex = 0;
+  canvas.setAttribute("role", "img");
+  canvas.setAttribute("aria-label", `3D view: ${o.floors} floors, ${o.units} apartments. Drag to turn it.`);
+  host.replaceChildren(canvas);
+
+  const scene = new THREE.Scene(), made: { dispose(): void }[] = [];
+  const mat = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => {
+    const m = new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra }); made.push(m); return m;
+  };
+  const slab = mat(0xfffbe8), wall = mat(0xe8dcae), core = mat(0x15303f), ground = mat(0xd9c571);
+  const glass = mat(0x2f7690, { transparent: true, opacity: 0.42, roughness: 0.2, depthWrite: false });
+  const building = new THREE.Group(); scene.add(building);
+  const [w, d] = o.plate, h = o.floor_height_m;
+  const unit = new THREE.BoxGeometry(1, 1, 1); made.push(unit);
+  const boxes = (m: THREE.Material, list: [number, number, number, number, number, number, number][]) => {
+    // [x, up, y, width, height, depth, turn], one instanced mesh per material
+    const mesh = new THREE.InstancedMesh(unit, m, list.length), t = new THREE.Object3D();
+    list.forEach(([x, up, y, bw, bh, bd, turn], i) => {
+      t.position.set(x, up + bh / 2, -y); t.rotation.set(0, turn, 0); t.scale.set(bw, bh, bd); t.updateMatrix();
+      mesh.setMatrixAt(i, t.matrix);
+    });
+    building.add(mesh); made.push(mesh);
+  };
+  type B = [number, number, number, number, number, number, number];
+  const slabs: B[] = [], walls: B[] = [], cores: B[] = [], panes: B[] = [];
+  for (let i = 0; i <= o.floors; i++) slabs.push([0, i * h - 0.3, 0, w + 0.5, 0.3, d + 0.5, 0]);
+  for (let i = 0; i < o.floors; i++) {
+    panes.push([0, i * h, d / 2, w, h - 0.3, 0.08, 0], [0, i * h, -d / 2, w, h - 0.3, 0.08, 0],
+      [w / 2, i * h, 0, 0.08, h - 0.3, d, 0], [-w / 2, i * h, 0, 0.08, h - 0.3, d, 0]);
+    for (const wl of o.layouts[o.layout_of[i] ?? 0]?.walls ?? []) {
+      const dx = wl.b[0] - wl.a[0], dy = wl.b[1] - wl.a[1];
+      (wl.core ? cores : walls).push([(wl.a[0] + wl.b[0]) / 2, i * h, (wl.a[1] + wl.b[1]) / 2,
+        Math.hypot(dx, dy), h - 0.3, wl.t, Math.atan2(dy, dx)]);
+    }
+  }
+  const top = o.layouts[o.layout_of[o.floors - 1] ?? 0];
+  if (top) {
+    const [x0, y0, x1, y1] = top.lift as [number, number, number, number];
+    cores.push([(x0 + x1) / 2, o.floors * h, (y0 + y1) / 2, x1 - x0, 2.4, y1 - y0, 0]);      // the lift overrun
+  }
+  boxes(slab, slabs); if (walls.length) boxes(wall, walls); if (cores.length) boxes(core, cores); boxes(glass, panes);
+  const high = o.floors * h, reach = Math.max(w, d, high);
+  const land = new THREE.Mesh(unit, ground); land.scale.set(reach * 1.2, 0.2, reach * 1.2); land.position.y = -0.45; scene.add(land);
+  scene.add(new THREE.HemisphereLight(0xffffff, 0xcdb964, 2.1));
+  const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(reach, reach * 1.6, reach * 0.7); scene.add(sun);
+
+  const camera = new THREE.PerspectiveCamera(32, 1, 0.1, reach * 20);
+  camera.position.set(reach * 1.5, high * 0.5 + reach * 0.95, reach * 1.95);
+  const controls = new OrbitControls(camera, canvas);
+  controls.target.set(0, high * 0.42, 0); controls.enablePan = false; controls.enableZoom = false;
+  controls.maxPolarAngle = Math.PI / 2 - 0.03;
+  let alive = true, frame = 0;
+  const draw = () => { if (alive) renderer.render(scene, camera); };
+  controls.addEventListener("change", draw);
+  const fit = () => {
+    const { clientWidth: cw, clientHeight: ch } = host;
+    if (!cw || !ch) return;
+    renderer.setSize(cw, ch, false); camera.aspect = cw / ch;
+    camera.fov = cw < ch ? 46 : 32; camera.updateProjectionMatrix(); draw();
+  };
+  const seen = new ResizeObserver(fit); seen.observe(host);
+  controls.update(); fit();
+  if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    const t0 = performance.now();                                  // it goes up once, when it is chosen
+    const rise = (t: number) => {
+      const k = Math.min(1, (t - t0) / 650);
+      building.scale.y = Math.max(0.02, 1 - (1 - k) ** 3); draw();
+      if (k < 1 && alive) frame = requestAnimationFrame(rise);
+    };
+    frame = requestAnimationFrame(rise);
+  }
+  canvas.addEventListener("keydown", (e) => {
+    const step = e.key === "ArrowLeft" ? 0.2 : e.key === "ArrowRight" ? -0.2 : 0;
+    if (!step) return;
+    e.preventDefault(); camera.position.applyAxisAngle(new THREE.Vector3(0, 1, 0), step); controls.update(); draw();
+  });
+  return () => {
+    alive = false; cancelAnimationFrame(frame); seen.disconnect(); controls.dispose();
+    made.forEach((m) => m.dispose()); renderer.dispose(); canvas.remove();
+  };
+}

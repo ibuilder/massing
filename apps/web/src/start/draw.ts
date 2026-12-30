@@ -1,0 +1,124 @@
+/** Two measured drawings for the start page: the lot with its limits, and the planned floor.
+ *  Everything is in feet or metres straight from the numbers, so a drawing cannot disagree with them. */
+import type { StartFloor, StartOption } from "../api/entitlements";
+
+const NS = "http://www.w3.org/2000/svg";
+const INK = "#15303f", RED = "#a93119", TRACE = "#f6e7a6";
+const M_TO_FT = 1 / 0.3048;
+
+type Attrs = Record<string, string | number>;
+function add(parent: Element, tag: string, attrs: Attrs, text?: string): SVGElement {
+  const el = document.createElementNS(NS, tag);
+  for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, String(v));
+  if (text !== undefined) el.textContent = text;
+  parent.appendChild(el);
+  return el;
+}
+
+export interface Lot { width: number; depth: number; front: number; rear: number; side: number }
+
+/** The lot in feet, street at the bottom. `plate` (metres) adds the chosen building's footprint. */
+export function drawLot(lot: Lot, plate?: [number, number]): SVGElement {
+  const pad = Math.max(lot.width, lot.depth) * 0.16;
+  const W = lot.width + 2 * pad, H = lot.depth + 2 * pad, f = Math.max(W, H) / 30, thin = f / 14;
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", `Lot ${lot.width} by ${lot.depth} feet with its setbacks`);
+  add(svg, "rect", { x: pad, y: pad, width: lot.width, height: lot.depth, fill: "none", stroke: INK, "stroke-width": thin * 2.4 });
+  const bw = lot.width - 2 * lot.side, bd = lot.depth - lot.front - lot.rear;
+  if (bw > 0 && bd > 0) {
+    add(svg, "rect", { x: pad + lot.side, y: pad + lot.rear, width: bw, height: bd, fill: "none", stroke: RED,
+      "stroke-width": thin * 1.6, "stroke-dasharray": `${f / 2} ${f / 3}` });
+    if (plate) {
+      const [w, d] = [plate[0] * M_TO_FT, plate[1] * M_TO_FT];
+      add(svg, "rect", { x: pad + lot.width / 2 - w / 2, y: pad + lot.depth - lot.front - d, width: w, height: d,
+        fill: INK, "fill-opacity": 0.82 });
+    }
+  }
+  const label = { "font-size": f, "text-anchor": "middle" };
+  add(svg, "text", { ...label, x: W / 2, y: pad + lot.depth + f * 1.3 }, `${lot.width} ft along the street`);
+  add(svg, "text", { ...label, x: 0, y: 0, transform: `translate(${pad - f * 0.6} ${H / 2}) rotate(-90)` }, `${lot.depth} ft deep`);
+  return svg;
+}
+
+/** Where in a room a label sits clearest: the point farthest from any wall, sideways counting double because
+ *  the text is wider than it is tall. The middle of an apartment is usually where its partitions meet. */
+function openSpot([x0, y0, x1, y1]: [number, number, number, number], walls: { a: [number, number]; b: [number, number] }[]): [number, number] {
+  let best: [number, number] = [(x0 + x1) / 2, (y0 + y1) / 2], room = -1;
+  for (let i = 1; i < 10; i++) for (let j = 1; j < 10; j++) {
+    const p: [number, number] = [x0 + (x1 - x0) * i / 10, y0 + (y1 - y0) * j / 10];
+    let near = Math.min(p[0] - x0, x1 - p[0], 2 * (p[1] - y0), 2 * (y1 - p[1]));
+    for (const { a, b } of walls) {
+      const dx = b[0] - a[0], dy = b[1] - a[1], len = dx * dx + dy * dy || 1;
+      const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len));
+      near = Math.min(near, Math.hypot(p[0] - a[0] - t * dx, 2 * (p[1] - a[1] - t * dy)));
+    }
+    if (near > room + 1e-6) { room = near; best = p; }
+  }
+  return best;
+}
+
+/** Which floors use layout `i`, in words: "Floors 1 to 3", or "Floor 4". Layouts run in unbroken stretches. */
+export function floorsOf(o: StartOption, i: number): string {
+  const at = o.layout_of.flatMap((l, f) => l === i ? [f + 1] : []);
+  return at.length > 1 ? `Floors ${at[0]} to ${at[at.length - 1]}` : `Floor ${at[0] ?? ""}`;
+}
+
+/** One planned floor in metres. y runs to the back of the lot in the plan and down on screen, hence the flip:
+ *  the street is at the bottom, as it is in the lot drawing. */
+export function drawFloor(o: StartOption, fl: StartFloor | undefined = o.layouts[0]): SVGElement | null {
+  if (!fl) return null;
+  const [w, d] = o.plate, pad = 0.6;
+  // a deep, narrow building is easier to read lying down
+  const turn = d > w * 1.3;
+  const svg = document.createElementNS(NS, "svg");
+  const [W, H] = turn ? [d, w] : [w, d];
+  svg.setAttribute("viewBox", `${-W / 2 - pad} ${-H / 2 - pad} ${W + 2 * pad} ${H + 2 * pad}`);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", `${floorsOf(o, o.layouts.indexOf(fl))}: ${fl.units.length} ${fl.units.length === 1 ? "apartment" : "apartments"}, an elevator and two stairs`);
+  const at = ([x, y]: [number, number]): [number, number] => turn ? [y, x] : [x, -y];
+  const box = (r: number[], attrs: Attrs) => {
+    const [a, b] = [at([r[0]!, r[1]!]), at([r[2]!, r[3]!])];
+    return add(svg, "rect", { x: Math.min(a[0], b[0]), y: Math.min(a[1], b[1]), width: Math.abs(a[0] - b[0]),
+      height: Math.abs(a[1] - b[1]), ...attrs });
+  };
+  const line = (a: [number, number], b: [number, number], attrs: Attrs) => {
+    const [p, q] = [at(a), at(b)];
+    add(svg, "line", { x1: p[0], y1: p[1], x2: q[0], y2: q[1], ...attrs });
+  };
+  box([-w / 2, -d / 2, w / 2, d / 2], { fill: "#fffbe8", stroke: INK, "stroke-width": 0.24 });
+  box(fl.corridor, { fill: "#e4d284" });
+  box(fl.core, { fill: "#e4d284" });
+  for (const s of fl.stairs) {
+    box(s, { fill: "none", stroke: INK, "stroke-width": 0.06 });
+    const [x0, y0, x1, y1] = s as [number, number, number, number], along = x1 - x0 > y1 - y0;
+    const n = Math.floor((along ? x1 - x0 : y1 - y0) / 0.3);
+    for (let i = 1; i < n; i++) {
+      if (along) line([x0 + i * 0.3, y0], [x0 + i * 0.3, y1], { stroke: INK, "stroke-width": 0.035 });
+      else line([x0, y0 + i * 0.3], [x1, y0 + i * 0.3], { stroke: INK, "stroke-width": 0.035 });
+    }
+  }
+  const [l0, l1, l2, l3] = fl.lift as [number, number, number, number];
+  box(fl.lift, { fill: "none", stroke: INK, "stroke-width": 0.06 });
+  line([l0, l1], [l2, l3], { stroke: INK, "stroke-width": 0.05 });
+  line([l0, l3], [l2, l1], { stroke: INK, "stroke-width": 0.05 });
+  for (const wl of fl.walls) line(wl.a, wl.b, { stroke: INK, "stroke-width": wl.t, "stroke-linecap": "square" });
+  for (const wl of fl.walls) {
+    const len = Math.hypot(wl.b[0] - wl.a[0], wl.b[1] - wl.a[1]) || 1;
+    const [ux, uy] = [(wl.b[0] - wl.a[0]) / len, (wl.b[1] - wl.a[1]) / len];
+    for (const dr of wl.doors) line([dr.at[0] - ux * dr.w / 2, dr.at[1] - uy * dr.w / 2],
+      [dr.at[0] + ux * dr.w / 2, dr.at[1] + uy * dr.w / 2], { stroke: TRACE, "stroke-width": wl.t + 0.1 });
+  }
+  // a phone shows the whole floor in about 270 px, so its labels are larger in metres, up to what an apartment holds
+  const narrowest = Math.min(...fl.units.map(({ rect: r }) => turn ? r[3]! - r[1]! : r[2]! - r[0]!));
+  const size = window.innerWidth < 640 ? Math.max(0.5, Math.min(W / 24, narrowest / 5.6)) : Math.min(0.85, Math.max(0.5, W / 42));
+  for (const u of fl.units) {
+    const [x0, y0, x1, y1] = u.rect as [number, number, number, number];
+    const c = at(openSpot([x0, y0, x1, y1], fl.walls));
+    const base = { x: c[0], "text-anchor": "middle", "font-size": size, "paint-order": "stroke", stroke: "#fffbe8", "stroke-width": size / 3 };
+    add(svg, "text", { ...base, y: c[1] }, u.bedrooms ? `${u.bedrooms} bedroom` : "Studio");
+    add(svg, "text", { ...base, y: c[1] + size * 1.15 }, `${Math.round(u.area_m2 * 10.7639)} sq ft`);
+  }
+  return svg;
+}

@@ -21911,6 +21911,67 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/start/brief": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Brief
+         * @description What a plain sentence asks for, what was used, and what will not be drawn.
+         */
+        post: operations["start_brief_start_brief_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/start/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Options
+         * @description Up to three buildings for the lot, each with its floor plan, cost and return. An empty list with a
+         *     `reason` when no apartment building with two stairs and a lift fits.
+         */
+        post: operations["start_options_start_options_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/start/package": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Package
+         * @description One option as a zip: IFC model, drawings, pro forma workbook, trade scopes and open decisions.
+         */
+        post: operations["start_package_start_package_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/structure/recommend": {
         parameters: {
             query?: never;
@@ -23548,6 +23609,14 @@ export interface components {
                 [key: string]: unknown;
             }[];
         };
+        /** BriefIn */
+        BriefIn: {
+            /**
+             * Text
+             * @default
+             */
+            text: string;
+        };
         /** CommentIn */
         CommentIn: {
             /** Author */
@@ -24153,6 +24222,15 @@ export interface components {
             /** Depths */
             depths?: number[] | null;
         };
+        /** PackageIn */
+        PackageIn: {
+            /**
+             * Name
+             * @default First study
+             */
+            name: string;
+            request: components["schemas"]["MassingIn"];
+        };
         /** ProdActualsIn */
         ProdActualsIn: {
             /** Actuals */
@@ -24304,6 +24382,50 @@ export interface components {
              * @default 0.1
              */
             terminal_cap: number;
+        };
+        /**
+         * StartIn
+         * @description A lot and its limits in metres, what was asked for, and the money assumptions.
+         */
+        StartIn: {
+            /** Lot Width */
+            lot_width: number;
+            /** Lot Depth */
+            lot_depth: number;
+            /** Lot Area */
+            lot_area?: number | null;
+            /** Far */
+            far: number;
+            /** Coverage Max */
+            coverage_max: number;
+            /** Front Setback */
+            front_setback: number;
+            /** Rear Setback */
+            rear_setback: number;
+            /** Side Setback */
+            side_setback: number;
+            /** Height Limit */
+            height_limit?: number | null;
+            /** Units */
+            units?: number | null;
+            /** Floors */
+            floors?: number | null;
+            /** Avg Unit M2 */
+            avg_unit_m2?: number | null;
+            /**
+             * Jurisdiction
+             * @default
+             * @enum {string}
+             */
+            jurisdiction: "" | "nyc";
+            /** Land Cost */
+            land_cost: number;
+            /** Hard Cost Psf */
+            hard_cost_psf: number;
+            /** Rent Psf Month */
+            rent_psf_month: number;
+            /** Exit Cap */
+            exit_cap: number;
         };
         /**
          * StructureIn
@@ -62869,6 +62991,105 @@ export interface operations {
             };
         };
         requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_brief_start_brief_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BriefIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_options_start_options_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartIn"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_package_start_package_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PackageIn"];
+            };
+        };
         responses: {
             /** @description Successful Response */
             200: {

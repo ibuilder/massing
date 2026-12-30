@@ -43,6 +43,9 @@ GET    /reference/authoring-matrix            recipe coverage matrix
 POST   /projects/{id}/generate/massing        zoning → IFC massing + acquisition proforma
 POST   /generate/massing/preview              stateless: program + proforma, no model written
 GET    /opendata/nyc-lot?address=|bbl=        NYC tax lot → size, zoning, base FAR, massing inputs
+POST   /start/brief                           a plain sentence → units, floors, size, and what will not be drawn (public)
+POST   /start/options                         lot + limits + money → up to three buildings (public, stores nothing)
+POST   /start/package                         one option → zip: IFC, drawings, pro forma, trade scopes (public)
 GET    /families/catalog                      starter IFC family library
 GET    /content/catalog                       site content (logistics / furniture / landscaping)
 ```

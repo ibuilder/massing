@@ -38,6 +38,9 @@ API=http://localhost:8000 bash scripts/smoke-stack.sh samples/school_str.ifc
 | `AEC_RATE_LIMIT_RPM` | api | global per-IP request cap/min (0/unset = off); needs `AEC_REDIS_URL` to share across workers |
 | `AEC_REDIS_URL` | api | Redis for the shared rate-limit + login-lockout counters (fail-open to in-process) |
 | `AEC_THROTTLE_REVIEW_RPM` | api | per-caller cap on AI-review endpoints (default 30; 0 disables) |
+| `AEC_THROTTLE_START_RPM` | api | per-caller cap on the public start page's reading and options calls (default 60; 0 disables) |
+| `AEC_THROTTLE_START_PACKAGE_RPM` | api | per-caller cap on start page downloads, each several seconds of CPU (default 6; 0 disables) |
+| `AEC_THROTTLE_NYC_LOT_RPM` | api | per-caller cap on New York City lot lookups (default 30; 0 disables) |
 | `AEC_THROTTLE_CONVERT_RPM` | api | per-caller cap on convert endpoints (default 12; 0 disables) |
 | `AEC_PROPS_CACHE_PROJECTS` | api | in-process property-index LRU size (default 16 projects/worker) |
 | `SPECKLE_SERVER` / `SPECKLE_TOKEN` | api | optional Speckle bridge (must be `https://`; see SSRF note below) |

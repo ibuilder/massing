@@ -470,13 +470,14 @@ def _floor_core(fac: _ElementFactory, storey, elev, i, fw, fd, bay, lat_core, co
         core_walls.append(fac.add_planar("IfcWall", storey, elev, x1, y1, x2, y2, 1.0, wall_t, f2f,
                        psets={"Pset_WallCommon": {"IsExternal": False, "LoadBearing": True,
                                                   "ThicknessMm": round(wall_t * 1000)}}))
-    fit = min(1.0, cw / 7.0)                # shrink the shafts with a core narrower than the default
-    fac.add_box("IfcTransportElement", storey, elev, ccx - 1.4 * fit, ccy, 2.0 * fit, min(2.4, cd * 0.8), f2f,
+    parts = floor_layout.core_parts(ccx, ccy, cw, cd, plan["core"]["stair_dx"] if plan is not None else None)
+    lift, stair1 = parts["lift"], parts["stair1"]
+    fac.add_box("IfcTransportElement", storey, elev, lift["cx"], lift["cy"], lift["w"], lift["d"], f2f,
                 predefined="ELEVATOR", name="Elevator")
-    s1x = ccx + (plan["core"]["stair_dx"] if plan is not None else floor_layout.STAIR1_DX * fit)
-    fac.add_box("IfcStair", storey, elev, s1x, ccy, 2.6 * fit, cd * 0.8, f2f, name="Egress stair 1")
+    fac.add_box("IfcStair", storey, elev, stair1["cx"], stair1["cy"], stair1["w"], stair1["d"], f2f,
+                name="Egress stair 1")
     if plan is not None:                    # the stair and lift open onto the corridor
-        for x, nm in ((s1x, "Stair 1 door"), (ccx - 1.4 * fit, "Elevator door")):
+        for x, nm in ((stair1["cx"], "Stair 1 door"), (lift["cx"], "Elevator door")):
             fac.add_door(core_walls[0], elev, x, ccy - half_d, f"L{i + 1} {nm}", wall_t)
     fac.add_box("IfcDuctSegment", storey, elev, ccx - half_w + 0.4, ccy + half_d - 0.4,
                 0.5, 0.5, f2f, name="Supply riser")

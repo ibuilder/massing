@@ -1,4 +1,5 @@
-import { HttpCore } from "./httpCore";
+import type { MassingParams } from "./authoring";
+import { HttpCore, HttpError } from "./httpCore";
 import type {
   DepthPoint,
   EgressResult,
@@ -8,6 +9,39 @@ import type {
   OptScheme,
   ReviewCycles,
 } from "./types";
+
+/** What `/start/brief` took from a sentence. `other_use` is a building type the page does not plan. */
+export interface StartBrief {
+  units: number | null; floors: number | null; avg_unit_m2: number | null;
+  heard: string[]; not_drawn: string[]; other_use: string | null;
+}
+/** A lot and its limits in metres, what was asked for, and the money assumptions. */
+export interface StartRequest {
+  lot_width: number; lot_depth: number; lot_area?: number; far: number; coverage_max: number;
+  front_setback: number; rear_setback: number; side_setback: number; height_limit?: number;
+  units?: number; floors?: number; avg_unit_m2?: number; jurisdiction?: "" | "nyc";
+  land_cost: number; hard_cost_psf: number; rent_psf_month: number; exit_cap: number;
+}
+type Point = [number, number];
+/** One planned floor in metres, origin at the plate centre, y towards the back of the lot. */
+export interface StartFloor {
+  units: { rect: number[]; area_m2: number; bedrooms: number }[];
+  corridor: number[]; core: number[]; lift: number[]; stairs: number[][];
+  walls: { a: Point; b: Point; t: number; core: boolean; doors: { at: Point; w: number }[] }[];
+}
+/** One building. Floors can hold different numbers of apartments, so `layouts` lists each different floor
+ *  once and `layout_of[i]` says which one floor `i` uses. `request` regenerates exactly this building. */
+export interface StartOption {
+  id: string; title: string; units: number; floors: number; mix: Record<string, number>;
+  height_ft: number; gross_sf: number; avg_unit_sf: number; far_used: number; notes: string[];
+  plate: Point; floor_height_m: number; layouts: StartFloor[]; layout_of: number[];
+  cost: number | null; equity: number | null; rent_year: number; pencils: boolean; exit_cap: number;
+  yield_on_cost: number | null; irr: number | null; equity_multiple: number | null;
+  request: MassingParams;
+}
+
+/** The buildings offered, or none and why. */
+export interface StartOptions { options: StartOption[]; reason: string | null }
 
 /**
  * Entitlements — the `/projects/{pid}/entitlements/…` route group.
@@ -71,6 +105,23 @@ export function withEntitlements<TBase extends Ctor<HttpCore>>(Base: TBase) {
   permitCities() {
     return this.json<{ cities: { id: string; label: string; region: string; authority: string; geo: boolean }[] }>(
       "/opendata/permit-cities");
+  }
+  /** What a plain sentence about a building asks for, and which parts of it will not be drawn. */
+  startBrief(text: string) {
+    return this.json<StartBrief>("/start/brief", { method: "POST", body: JSON.stringify({ text }) });
+  }
+  /** Up to three buildings for a lot, each with its planned floors and first-cut returns. */
+  startOptions(body: StartRequest) {
+    return this.json<StartOptions>("/start/options",
+      { method: "POST", body: JSON.stringify(body) });
+  }
+  /** The start page's package: one option as a zip with its model, drawings, pro forma, trade scopes. */
+  async startPackage(name: string, request: MassingParams): Promise<Blob> {
+    const res = await fetch(this.url("/start/package"), { method: "POST", body: JSON.stringify({ name, request }),
+      headers: { "Content-Type": "application/json", ...this.authHeaders() } });
+    if (res.ok) return res.blob();
+    const said = await res.json().then((b: { detail?: unknown }) => b.detail).catch(() => undefined);
+    throw new HttpError(typeof said === "string" ? said : `The package could not be made (${res.status}).`, res.status);
   }
   /** nycLot — a New York City address or BBL to its tax lot, zoning and massing inputs. */
   nycLot(where: { address: string } | { bbl: string }, useType: "residential" | "commercial" = "residential") {
