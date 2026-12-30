@@ -3,6 +3,7 @@ import * as FRAGS from "@thatopen/fragments";
 // Local worker (offline). The package's getWorker() fetches from unpkg — we must NOT use
 // it, per the offline non-negotiable in CLAUDE.md. Vite serves this from node_modules.
 import workerUrl from "@thatopen/fragments/worker?url";
+import { useSingleThreadedIfcEngine } from "./ifcEngine";
 import { coalesced } from "./raf";
 import { fitShadowFrustum } from "./world";
 import type { Viewer } from "./world";
@@ -17,6 +18,7 @@ export class ModelLoader {
   private importer = new FRAGS.IfcImporter();
 
   constructor(viewer: Viewer) {
+    useSingleThreadedIfcEngine();   // the threaded build cannot start from a bundle; see ifcEngine.ts
     // local web-ifc WASM copied into public/wasm/ by scripts/copy-wasm.mjs
     this.importer.wasm = { absolute: true, path: import.meta.env.BASE_URL + "wasm/" };
 
