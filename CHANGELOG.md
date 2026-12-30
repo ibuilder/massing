@@ -64,7 +64,8 @@ trade, and a list of what is still undecided.
   lists the lots and picks none.
 - Limits and money that are still the page's starting values are listed beside the result.
 - Apartment buildings with two stairs and an elevator only, up to 25 floors. A lot too small for that gets a reason.
-- Apartments are open shells, and the model's columns are not fitted to the plan yet. Both are stated on the page.
+- Apartments are open shells, and the model's columns are not fitted to the plan yet: every building tested had some
+  in a corridor or an apartment. Both are stated on the page.
 
 **Changed:** the NYC lot lookup is limited to 30 calls a minute per caller (`AEC_THROTTLE_NYC_LOT_RPM`).
 
@@ -72,7 +73,7 @@ trade, and a list of what is still undecided.
 small ones the page loads at once. It now keeps whatever `index.html` names. The bundle budget counts them too.
 
 **Fixed: the public demo site had stopped deploying.** Its size budget had not followed the app's, so every deploy
-since at least 2026-09-23 failed on that step.
+that ran to the end since 2026-09-01 failed. The site shows the version from that day until this merges.
 
 ### DASH-TERMINAL — the GC dashboard's headline KPIs ran on two hardcoded state sets across 139 module workflows
 
