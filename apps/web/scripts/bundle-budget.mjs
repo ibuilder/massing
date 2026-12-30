@@ -78,7 +78,37 @@ const DIST = join(DIST_ROOT, "assets");
 // `modulepreload`, which load as eagerly as the entry, and this script never counted them. That was 2.9 KB of
 // small shared chunks until the start page became a second entry: the API client is now a chunk both pages
 // share, so 24 KB of shell would have left the count without leaving the page. The same 2.9 KB is added here.
-const BUDGET_KB = Number(process.env.BUNDLE_BUDGET_KB || 228);
+//
+// PAGES-GUARD: this number is the ONLY shell budget now. `pages.yml` used to carry a second absolute
+// one (349) for the public build, coupled to this one by a comment reading "when the default budget
+// moves, move this by the same amount" — and that is a rule held as prose, so it drifted: 220 -> 225
+// moved here and not there, and every deploy to the public site failed from 2026-09-01 until
+// 2026-12-29, four months, because the budget was BELOW the artefact it gated. The override is a
+// RELATIVE allowance now ("+121"), so a change to this number carries to the public build by
+// construction and the two cannot disagree. Re-derived 2026-12-30 and it reproduces the old number
+// exactly: 228 + 121 = 349, which is why this is a change of FORM and not of limit.
+const DEFAULT_BUDGET_KB = 228;
+
+// `BUNDLE_BUDGET_KB` takes either form:
+//   "349"   an absolute budget, for an artefact measured on its own terms
+//   "+121"  this file's budget plus an allowance, for an artefact that is the same shell plus known
+//           extra CONTENT — the public build inlines the demo corpus, which is the demo working as
+//           designed and not a regression, so it is priced as an allowance rather than a new ceiling.
+// An unparseable value is refused rather than silently falling back to the default, because a budget
+// that quietly becomes the wrong one is how this whole class of defect stays invisible.
+const raw = (process.env.BUNDLE_BUDGET_KB || "").trim();
+let BUDGET_KB = DEFAULT_BUDGET_KB;
+if (raw) {
+  const rel = /^\+\s*(\d+(?:\.\d+)?)$/.exec(raw);
+  const abs = /^(\d+(?:\.\d+)?)$/.exec(raw);
+  if (rel) BUDGET_KB = DEFAULT_BUDGET_KB + Number(rel[1]);
+  else if (abs) BUDGET_KB = Number(abs[1]);
+  else {
+    console.error(`bundle-budget: BUNDLE_BUDGET_KB=${JSON.stringify(raw)} is neither a number nor "+N".`);
+    process.exit(2);
+  }
+}
+const BUDGET_SHOWN = raw.startsWith("+") ? `${BUDGET_KB} KB = ${DEFAULT_BUDGET_KB} + ${raw.slice(1).trim()}` : `${BUDGET_KB} KB`;
 
 // The eager shell = exactly what index.html loads up front: the entry chunk + its CSS, plus the split
 // first-party `app-*` chunk the entry statically imports. Everything else is a lazy chunk that doesn't
@@ -139,7 +169,7 @@ const kb = (n) => (n / 1024).toFixed(1);
 console.log("App shell (Brotli):");
 for (const [f, n] of rows.sort((a, b) => b[1] - a[1])) console.log(`  ${kb(n).padStart(7)} KB  ${f}`);
 console.log(`  ${"-".repeat(28)}`);
-console.log(`  ${kb(total).padStart(7)} KB  total  (budget ${BUDGET_KB} KB)`);
+console.log(`  ${kb(total).padStart(7)} KB  total  (budget ${BUDGET_SHOWN})`);
 
 // Sanity: confirm the heavy libs really are separate lazy chunks, not folded into the shell.
 const lazy = files.filter((f) => LAZY.test(f) && /\.js$/.test(f));

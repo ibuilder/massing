@@ -27,6 +27,26 @@ on:
       - "!docs/roadmap-completed.md"
       - "!docs/internal/**"
       - ".github/workflows/pages.yml"
+
+  # PAGES-GUARD: build the PUBLIC configuration on pull requests too, and check its size there.
+  #
+  # The public site deployed nothing from 2026-09-01 to 2026-12-29 — four months — and every run that
+  # got as far as the budget step failed, because the budget was below the artefact it gated. Nothing
+  # was broken that a build could not have shown; it was only ever built AFTER a merge, so the first
+  # audience for the failure was main, and a red main from a site nobody was looking at is a red
+  # nobody reads. *A check that runs only after the merge reports a defect to the one person who can
+  # no longer prevent it.*
+  #
+  # These paths are what can change the measured shell, which is NOT the same set as the deploy
+  # trigger above: `docs/**` cannot move a byte of the bundle, and the root lockfile can (a dependency
+  # bump is shell bytes) while it appears in neither filter today.
+  pull_request:
+    paths:
+      - "apps/web/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/pages.yml"
+
   workflow_dispatch:
 
 permissions:
@@ -46,8 +66,13 @@ permissions:
 # rather than patching the live one: a cancelled deploy leaves the previous version served intact,
 # and the run that superseded it publishes newer content. The failure mode this guards against
 # (a half-written site) is not reachable with a full-artefact publish.
+#
+# PAGES-GUARD: a pull-request build must NOT share the deploy slot. With one `pages` group for every
+# event, `cancel-in-progress: true` — which is right for deploys, for the reason above — would make a
+# push to any open PR CANCEL a live deploy of main. The group splits by event so each keeps the
+# behaviour it needs: one superseding slot for deploys, one per branch for PR builds.
 concurrency:
-  group: pages
+  group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.ref) || 'pages' }}
   cancel-in-progress: true
 
 jobs:
@@ -117,8 +142,29 @@ jobs:
           # this number did not follow, so every deploy to the public site failed (last good one:
           # 2026-09-01). Measured that day over the same chunks: default 225.4 KB, this build 340.0, so the corpus
           # costs 114.6. Derived the same way as before: 228 (default) + 115 + 6 for the corpus reaching its
-          # ceiling. **When the default budget moves, move this by the same amount.**
-          BUNDLE_BUDGET_KB: "349"
+          # ceiling.
+          #
+          # 349 -> "+121" on 2026-12-30, and it is the SAME LIMIT: 228 + 121 = 349. What changed is that the
+          # number is no longer written down twice. The line above ended "when the default budget moves, move
+          # this by the same amount" — which is a rule held as prose, and it is the rule that failed. Four
+          # months of failed deploys were not a wrong budget, they were a budget that had to be updated by
+          # hand in a second file and was not. **A relative allowance cannot drift from the number it is
+          # relative to.**
+          #
+          # 121 is DERIVED, re-measured 2026-12-30 on this commit rather than carried over:
+          #
+          #     default build   226.7 KB   (budget 228)
+          #     public build    340.0 KB   -> the inlined demo corpus costs 113.3 KB
+          #     demoData.json   1,406,827 bytes of DEMO_MAX_BYTES = 1,500,000  (93.8% of its ceiling)
+          #     113.3 x (1,500,000 / 1,406,827) = 120.8 -> 121
+          #
+          # So the allowance covers the corpus GROWING INTO the headroom `services/api/test_file_sizes.py`
+          # already permits it, which is what keeps the two ratchets over one artefact satisfiable — a
+          # corpus change that passes its own size gate must not be guaranteed to fail this one.
+          # `apps/web/src/tooling/pagesBudget.test.ts` re-derives that from the committed corpus and the
+          # Python constant on every run, so the allowance is checked rather than remembered; it also
+          # refuses an absolute number here, because an absolute is the defect that shipped.
+          BUNDLE_BUDGET_KB: "+121"
 
       # assemble the Pages site: landing page at the root, viewer demo under /app/
       #
@@ -136,14 +182,19 @@ jobs:
           touch _site/.nojekyll
           echo massing.build > _site/CNAME
 
+      # PAGES-GUARD: a pull request builds, measures and assembles — it publishes nothing. Everything
+      # above this line is the check; everything below is the deploy, and only a push does it.
       - uses: actions/configure-pages@v5
+        if: github.event_name != 'pull_request'
 
       - uses: actions/upload-pages-artifact@v5
+        if: github.event_name != 'pull_request'
         with:
           path: _site
 
   deploy:
     needs: build
+    if: github.event_name != 'pull_request'    # PAGES-GUARD: PRs check the artefact, never publish it
     runs-on: ubuntu-latest
     environment:
       name: github-pages

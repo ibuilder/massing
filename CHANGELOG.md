@@ -6,6 +6,52 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### PAGES-GUARD — the public build is measured before the merge, and its budget cannot drift
+
+The public site deployed nothing between **2026-09-01 and 2026-12-29**. Every run that reached the
+budget step failed, and nothing about the site was broken — the budget was simply below the artefact
+it gated.
+
+**Two failures, and the second is why the first lasted four months.** The only thing that ever built
+the public configuration was a push to `main`, so the audience for the failure was `main` itself, and
+a red `main` from a site nobody watches is a red nobody reads. *A check that runs only after the merge
+reports a defect to the one person who can no longer prevent it.* `pages.yml` builds and measures the
+public configuration on **pull requests** now, and publishes nothing from one.
+
+**The wrong budget was one number written down twice.** `apps/web/scripts/bundle-budget.mjs` held the
+default and `pages.yml` an absolute override, coupled by a comment reading *"when the default budget
+moves, move this by the same amount"*. That is a rule held as prose, and it is the rule that failed:
+the default moved 220 → 225 and the override did not follow. The override is a **relative allowance**
+now — `BUNDLE_BUDGET_KB: "+121"`, the price of the inlined demo corpus — so a change to the default
+carries to the public build by construction and the two cannot disagree.
+
+**It is the same limit, not a new one.** Re-derived on this commit rather than carried over:
+
+| build | shell (Brotli) | budget |
+|---|---|---|
+| default (`ci.yml`) | 226.7 KB | 228 |
+| public (`pages.yml`, `VITE_PAGES=1`) | 340.0 KB | 349 = 228 + 121 |
+
+so the corpus costs **113.3 KB**, and 113.3 × (1,500,000 ÷ 1,406,827) = **120.8 → 121**. Scaling to
+`DEMO_MAX_BYTES` is what keeps the two ratchets over this one artefact satisfiable: a corpus change
+that passes its own size gate must not be guaranteed to fail this one.
+
+**A second defect, found by reading the trigger rather than from a failure.** One `concurrency` group
+for every event with `cancel-in-progress: true` — which is right for deploys, and deliberately so —
+would have let **a push to any open pull request cancel a live deploy of `main`**. The group splits by
+event: one superseding slot for deploys, one per branch for PR builds. The root lockfile is in the
+pull-request filter and in neither deploy filter, because a dependency bump is shell bytes and
+triggers no deploy of its own.
+
+Gated by `apps/web/src/tooling/pagesBudget.test.ts`, **13 mutations** — and one of them must stay
+**GREEN**: moving the default while the allowance stays put is exactly the drift that broke this, so
+the gate has to prove the relative form follows it without complaining. It asserts no **floor** on the
+allowance, deliberately and with the measurement to justify the omission: on the real public dist
+`"+121"` passes at 340.0 of 349 KB and `"+100"` fails with *"shell 340.0 KB exceeds 328 KB"*, so the
+gate owns the budget's shape and the check's reach, and the build owns the number. `bundle-budget.mjs`
+also **refuses** a `BUNDLE_BUDGET_KB` it cannot parse instead of falling back to the default — a budget
+that quietly becomes the wrong one, under a green step, is this whole class of defect in miniature.
+
 ### FACADE-SCOPE — the exterior wall and the stairs are somebody's work now
 
 The facade is a **stored project choice**: a `design_standard` row whose `spec_reference` names a
