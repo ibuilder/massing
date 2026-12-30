@@ -66,6 +66,9 @@ Claude Desktop (`claude_desktop_config.json`):
 }
 ```
 
+If the API sets `IFC_DIR` or `STORAGE_DIR`, give the MCP server the same values, and run it where it can read
+those folders. Otherwise it reports that projects have no source IFC.
+
 `AEC_MCP_USER` is the member the agent acts for: it sees that person's projects and has their role. With
 `AEC_RBAC=1` the server refuses to start without it. Set it to `api-key` only if the agent should have full
 access to every project. The server trusts this setting rather than checking a login, so anyone who can edit

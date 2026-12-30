@@ -101,7 +101,12 @@ else:
     from mcp import Client, StdioServerParameters
 
     ENV = {k: v for k, v in os.environ.items() if k != "AEC_MCP_USER"}
-    ENV["PYTHONPATH"] = os.pathsep.join([str(HERE / "src"), str(HERE.parent / "data" / "src")])
+    # Launched as docs/mcp.md says: PYTHONPATH is `src` alone, and the client picks the working directory.
+    ENV["PYTHONPATH"] = str(HERE / "src")
+    ENV["DATABASE_URL"] = f"sqlite:///{Path('test_mcp_proto.db').resolve().as_posix()}"
+    for _k in ("STORAGE_DIR", "IFC_DIR"):
+        ENV[_k] = str(Path(ENV[_k]).resolve())
+    elsewhere = tempfile.mkdtemp()
 
     p = subprocess.run([sys.executable, str(HERE / "mcp_server.py")], env=ENV, input="", text=True,
                        capture_output=True, timeout=120)
@@ -125,7 +130,7 @@ else:
     async def drive() -> dict:
         out: dict = {}
         params = StdioServerParameters(command=sys.executable, args=[str(HERE / "mcp_server.py")],
-                                       env={**ENV, "AEC_MCP_USER": "sam@acme.com"}, cwd=os.getcwd())
+                                       env={**ENV, "AEC_MCP_USER": "sam@acme.com"}, cwd=elsewhere)
         async with Client(params, read_timeout_seconds=120) as client:
             out["tools"] = {t.name: t.input_schema for t in (await client.list_tools()).tools}
 
@@ -175,7 +180,19 @@ else:
         check("every run is audited against the user, refusals included",
               len(rows) == 11 and {r.actor for r in rows} == {"sam@acme.com"},
               f"{len(rows)} {sorted({r.actor for r in rows})}")
+    # A filesystem PermissionError carries a path and must not be repeated; ours is a message to the agent.
+    async def direct(exc) -> str:
+        real, mcp_tools.dispatch = mcp_tools.dispatch, lambda *_a, **_k: (_ for _ in ()).throw(exc)
+        try:
+            async with Client(mcp_server.build_server(ident({"AEC_MCP_USER": "sam@acme.com"}))) as client:
+                return (await client.call_tool("list_projects", {})).content[0].text
+        finally:
+            mcp_tools.dispatch = real
+    said = anyio.run(direct, PermissionError(13, "Permission denied", "/srv/secret/history.json"))
+    check("a filesystem permission error does not reach the agent verbatim", "/srv" not in said, said)
+    check("while an access refusal does", anyio.run(direct, PermissionError("not a member")) == "not a member")
     shutil.rmtree(tmp, ignore_errors=True)
+    shutil.rmtree(elsewhere, ignore_errors=True)
 
 print()
 if FAILED:

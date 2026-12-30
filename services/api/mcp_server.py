@@ -15,7 +15,8 @@ Claude Desktop config (claude_desktop_config.json):
                 "DATABASE_URL": "postgresql://...",
                 "AEC_RBAC": "1", "AEC_MCP_USER": "you@firm.com"}}}}
 
-With AEC_RBAC=1 the server refuses to start until AEC_MCP_USER names the member it acts for.
+Give it the same IFC_DIR and STORAGE_DIR as the API if you set those: the model tools open only files under
+IFC_DIR. With AEC_RBAC=1 the server refuses to start until AEC_MCP_USER names the member it acts for.
 """
 from __future__ import annotations
 
@@ -110,6 +111,8 @@ def load_platform() -> None:
     The API does this in its lifespan, which this process never runs, so every record tool answered
     "unknown module". It only reads: creating or changing tables stays with the API and its migrations.
     """
+    from aec_api.apppaths import add_data_src_to_path
+    add_data_src_to_path()                       # the documented PYTHONPATH is `src` alone; modules needs aec_data
     from aec_api import modules, settings_store
     from aec_api.db import SessionLocal
     modules.load_registry()
@@ -158,16 +161,21 @@ def build_server(ident: dict[str, object]):
             for t in mcp_tools.catalog()])
 
     async def on_call_tool(_ctx, params):
+        def unexpected(e: Exception) -> str:        # may carry paths or SQL: the detail goes to the log only
+            sys.stderr.write(f"massing-mcp: {params.name} failed: {type(e).__name__}: {e}\n")
+            return f"{params.name} failed ({type(e).__name__}); see the server log"
+
         try:
             text = await anyio.to_thread.run_sync(_run, params.name, params.arguments or {}, limiter=limiter)
             failed = False
-        except (ValueError, PermissionError) as e:      # written for the caller: bad input, no access
+        except PermissionError as e:                    # ours has no errno; the filesystem's does, and a path
+            text, failed = (str(e) if e.errno is None else unexpected(e)), True
+        except ValueError as e:                         # worded for the caller
             text, failed = str(e), True
         except HTTPException as e:                      # an engine's own refusal, worded for the caller
             text, failed = str(e.detail), True
-        except Exception as e:  # noqa: BLE001 - anything else may carry paths or SQL, so name only its type
-            sys.stderr.write(f"massing-mcp: {params.name} failed: {type(e).__name__}: {e}\n")
-            text, failed = f"{params.name} failed ({type(e).__name__}); see the server log", True
+        except Exception as e:  # noqa: BLE001 - one failed run must not end the session
+            text, failed = unexpected(e), True
         return types.CallToolResult(content=[types.TextContent(text=text)], is_error=failed)
 
     return Server("massing", on_list_tools=on_list_tools, on_call_tool=on_call_tool)
