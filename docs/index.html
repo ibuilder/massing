@@ -86,6 +86,11 @@
   a.card.dl:hover{border-color:var(--cyan);transform:translateY(-2px)}
   .dl-go{display:block;margin-top:8px;color:var(--cyan);font-weight:600}
   .ic{width:28px;height:28px;border-radius:7px;background:var(--navy-500);display:inline-flex;align-items:center;justify-content:center;font-size:15px}
+  /* start page: two pictures of one building, side by side until the screen is narrow */
+  .shots{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:16px}
+  .shots figure{margin:0}
+  .shots img{display:block;width:100%;height:auto;border-radius:10px}
+  .shots figcaption{margin-top:7px;font-size:13px;color:var(--muted)}
   /* code block */
   pre{background:#050813;border:1px solid var(--line);border-radius:12px;padding:16px 18px;overflow:auto;font-size:13.5px;line-height:1.7;color:#cfe3ff}
   pre .c{color:var(--ink-3)}
@@ -188,6 +193,26 @@
         or <a href="#run">run the full stack</a> — same viewer, whole platform.</p></div>
     </div>
     <p style="margin:10px 0 0"><a class="btn primary" href="app/">Open the live demo →</a></p>
+  </div>
+</section>
+
+<section id="start">
+  <div class="wrap">
+    <h2>Start from an address and an idea</h2>
+    <p class="sub">Type “24 apartments” and a New York City address, or a lot size anywhere.
+      You get up to three apartment buildings that fit, each with its cost and return.</p>
+    <div class="shots">
+      <figure><img src="img/start-3d.png" alt="A five-storey apartment building shown in 3D, with three building options above it" loading="lazy" width="1000" height="929" />
+        <figcaption>Three options to compare</figcaption></figure>
+      <figure><img src="img/start-plan.png" alt="The typical floor plan of the same building, with each apartment, the stairs, elevator and corridor" loading="lazy" width="1000" height="929" />
+        <figcaption>A floor plan drawn from the same model</figcaption></figure>
+    </div>
+    <p style="margin:18px 0 0">Download any option as an IFC model, drawings, a pro forma workbook and a draft scope of work
+      for each trade, or save it as a project and carry on designing.</p>
+    <div class="note">It needs the full stack, so it isn’t in the browser demo. <a href="#run">Run it on your
+      own server</a> and open <code>/start.html</code>; nobody needs an account to use it. It draws apartment buildings
+      only, and the result is a first study: confirm the zoning, and have an architect or engineer develop and stamp
+      the drawings before filing.</div>
   </div>
 </section>
 

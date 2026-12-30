@@ -115,11 +115,14 @@ def _fits(plans: list[dict]) -> bool:
                                and p["core"]["d"] >= MIN_CORE_D for p in plans)
 
 
-def _plans(metrics: dict, lat_core: dict, layout: str = "corridor") -> list[dict]:
+def _plans(metrics: dict, rec: dict, body: Any) -> list[dict]:
     from aec_data.floor_layout import plan_floors  # type: ignore
-    return plan_floors({**metrics, "units": metrics.get("units_program") or metrics["units"]}, core=True,
-                       lat_core=lat_core, core_wall=lat_core["wall_mm"] / 1000,
-                       walkup=layout == "walkup", compact=layout == "compact")
+
+    from .routers.generate import _with_rooms
+    lat = rec["lateral_core"]
+    return _with_rooms(metrics, plan_floors({**metrics, "units": metrics.get("units_program") or metrics["units"]}, core=True, lat_core=lat,
+                                            core_wall=lat["wall_mm"] / 1000, walkup=body.unit_layout == "walkup",
+                                            compact=body.unit_layout == "compact"), rec, body)
 
 
 def _candidate(base: dict, avg_m2: float, rent_psf: float) -> dict[str, Any] | None:
@@ -138,12 +141,12 @@ def _candidate(base: dict, avg_m2: float, rent_psf: float) -> dict[str, Any] | N
             return None
     elif not metrics["units"]:
         return None
-    lat = _structure_and_units(metrics, body)["lateral_core"]
+    rec = _structure_and_units(metrics, body)
     if body.jurisdiction == "nyc":
         from .nyc_code_screen import most_homes
         if metrics["units"] > most_homes(metrics["lot_area_m2"], metrics["far"]):
             return None                                    # more apartments than zoning lets the lot hold
-    plans = _plans(metrics, lat, body.unit_layout)
+    plans = _plans(metrics, rec, body)
     if not _fits(plans):
         return None
     # rent follows the apartments as drawn, so a layout with small units does not earn big-unit rent
@@ -190,7 +193,8 @@ def _walkups(base: dict, want: dict, size: float, rent_psf: float) -> list[dict]
     found: dict[tuple, dict] = {}
     for shape in _shapes(base, min(top, want.get("floors") or top), want.get("floors"), 0.0):
         for avg in sorted({size, 45.0, 75.0, 110.0}):
-            c = _candidate({**shape, "unit_layout": "walkup", "frame": False}, avg, rent_psf)
+            # windows only at the two ends, so they are taller there: a room is as deep as the apartment
+            c = _candidate({**shape, "unit_layout": "walkup", "frame": False, "wwr": 0.5}, avg, rent_psf)
             if c:
                 m = c["metrics"]
                 found.setdefault((m["floors"], m["units"], round(m["footprint_m2"])), c)
@@ -218,7 +222,7 @@ def _compacts(base: dict, want: dict, size: float, rent_psf: float) -> list[dict
 def options(base: dict, want: dict, rent_psf: float) -> list[dict[str, Any]]:
     """Up to three buildings that differ in something a person can see. Fewer when the lot allows fewer."""
     base = {**base, "use_type": "residential", "units": True, "core": True, "envelope": True, "frame": True,
-            "unit_layout": "corridor"}
+            "rooms": True, "unit_layout": "corridor"}
     allowed = int(base["height_limit"] // base["floor_to_floor"])
     size = want.get("avg_unit_m2") or 70.0
     found: dict[tuple, dict] = {}
@@ -275,16 +279,12 @@ def _plain(v: Any) -> float | None:
     return None if v is None else float(v)
 
 
-def bedrooms(width_m: float, area_m2: float) -> int:
-    """Bedrooms an apartment this size could hold: enough floor for the plan sizes above, and a window's
-    width of outside wall for the living room and for each bedroom."""
-    by_area = sum(area_m2 >= least for least in (50.0, 72.0, 95.0))
-    return min(by_area, max(0, int(width_m / 2.75) - 1))
-
-
 def _notes(metrics: dict, kept_shallow: bool = False, layout: str = "corridor", stairs: int = 2) -> list[str]:
     """What the drawn building leaves open, and each code check it fails."""
-    out = ["Apartments are drawn as open shells. Bedroom counts are what each size could hold, not a room layout."]
+    out = ["Rooms are a first layout. Bedrooms are counted from the plan, each on a window. Plumbing, closets and "
+           "step-free kitchens and baths are not worked out."]
+    if n := metrics.get("mix", {}).get("Open"):
+        out.append(f"{n} {'apartment is' if n == 1 else 'apartments are'} too tight to lay out and drawn open.")
     if layout == "compact":
         out.append("One stair and an elevator serve the building. New York allows that up to six stories and 2,000 sq ft "
                    "a floor in fire-resistant construction. The building department has to confirm it." if stairs == 1 else
@@ -307,6 +307,7 @@ def _notes(metrics: dict, kept_shallow: bool = False, layout: str = "corridor", 
 
 
 def _public(key: str, title: str, c: dict, kept_shallow: bool) -> dict[str, Any]:
+    from aec_data import room_layout  # type: ignore
     from aec_data.floor_layout import outline  # type: ignore
     m, body = c["metrics"], c["body"]
     walkup, compact = body.unit_layout == "walkup", body.unit_layout == "compact"
@@ -315,17 +316,16 @@ def _public(key: str, title: str, c: dict, kept_shallow: bool) -> dict[str, Any]
     layout_of: list[int] = []
     for plan in c["plans"]:                      # floors can hold different numbers of apartments; send each once
         o = outline(m["plate_w"], m["plate_d"], plan)
-        for u in o["units"]:
-            u["bedrooms"] = bedrooms(u["rect"][2] - u["rect"][0], u["area_m2"])
+        for shown, u in zip(o["units"], plan["units"], strict=True):
+            shown.update(room_layout.outline(u))
         if o not in layouts:
             layouts.append(o)
         layout_of.append(layouts.index(o))
-    beds = [u["bedrooms"] for i in layout_of for u in layouts[i]["units"]]
     r, su = c["proforma"]["returns"], c["proforma"]["sources_uses"] or {}
     a = c["proforma"]["assumptions"]
     return {
         "id": key, "title": title, "units": m["units"], "floors": m["floors"],
-        "mix": {f"{b}BR" if b else "Studio": beds.count(b) for b in sorted(set(beds))},
+        "mix": room_layout.mix(c["plans"]),
         "height_ft": round(m["building_height_m"] / 0.3048), "gross_sf": m["buildable_gfa_sf"],
         "avg_unit_sf": round(c["unit_sf"]), "far_used": m["far_achieved"], "notes": _notes(m, kept_shallow, body.unit_layout, stairs), "walkup": walkup,
         "compact": compact, "stairs": stairs,
@@ -431,7 +431,7 @@ def package(body: Any, name: str) -> bytes:
     if not metrics["units"] and not walkup and not compact:
         raise ValueError("no apartments fit")
     rec = _structure_and_units(metrics, body)
-    plans = _plans(metrics, rec["lateral_core"], body.unit_layout)
+    plans = _plans(metrics, rec, body)
     if not _fits(plans):
         raise ValueError("no apartments fit")
     pf = _proforma_seed(body, metrics)
@@ -446,7 +446,8 @@ def package(body: Any, name: str) -> bytes:
     views = [(f"A-10{k}", f"plan@{i * metrics['floor_to_floor']:g}", 1) for k, i in enumerate(levels, 1)]
     writer = PdfWriter()
     for number, view, cols in [*views, ("A-201", "elevation:south,elevation:east", 2)]:
-        writer.append(io.BytesIO(drawings.sheet(model, drawings.parse_views(view), {
+        specs = [{**v, "fixtures": True} for v in drawings.parse_views(view)]
+        writer.append(io.BytesIO(drawings.sheet(model, specs, {
             "project": textwrap.shorten(name.upper(), 40, placeholder="..."), "sheet": number, "purpose": "FIRST STUDY", "revision": "",
             "date": "NOT FOR CONSTRUCTION", "drawn_by": "Massing"}, page="A3", cols=cols, fmt="pdf")))
     sheets = io.BytesIO()

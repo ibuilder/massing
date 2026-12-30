@@ -13,6 +13,7 @@ and a 25 ft lot stopped at a four-story walk-up. The stairs, elevator and a shor
 there is no daylight, and apartments take the street and the back: one to five a floor, up to twelve floors.
 It follows New York's own stair rules, so it is offered only there. One stair serves up to six stories and 2,000 sq ft
 a floor. Anything larger gets two interlocking stairs with doors at least 15 ft apart.
+Its apartments get rooms too, laid out around the elevator and stairs.
 
 **Added: the zoning limit on apartments.** Outside special density areas, New York allows one apartment for every
 680 sq ft of permitted floor area (ZR 23-52). The start page no longer offers a New York building with more,
@@ -20,6 +21,27 @@ or one that fails a code check while another on the same lot passes.
 
 **Added: a check against real buildings.** `services/api/test_nyc_approved.py` runs eleven lots where the city
 approved a new building. The generator now comes within 15% of the approved number of apartments on nine; it was four.
+
+### UNIT-ROOMS — apartments have rooms
+
+**Added: bedrooms, living rooms, kitchens, baths and storage.** Apartments on the start page were empty shells, and
+the bedroom count was a guess from their size. Each one is now laid out: bedrooms and the living room on the windows,
+baths and storage on the inside, every room reachable from the entry door. The bedroom mix counts what was drawn. The
+plan and 3D view show it, and the IFC model carries the partitions, doors, tubs, showers, toilets, basins and kitchen counters.
+Rooms are laid out around the building's columns, so none stands in a tub, a counter or a doorway; a bath a column
+leaves too small for a tub gets a shower. An apartment too tight to lay out stays open and is reported that way.
+
+**Added: `rooms` on the massing generator**, and a checkbox for it in the massing panel. It is off by default, so
+existing requests make the same building. Each apartment's space lists its rooms in `Massing_Apartment`; they are not
+written as more spaces, which would count the floor twice.
+
+**Changed: the New York screen measures rooms when there are rooms.** Daylight, room size and room width used to be
+taken over the whole apartment, which could hide a dark room. Walk-ups on the start page now get taller windows to pass.
+
+### The home page shows the start page
+
+**Added — a section on the project home page** (`docs/index.html`) for the start page: what a visitor types, what
+comes back, two pictures of a building it drew, and its limits. It says plainly that the browser demo does not include it.
 
 ### The MCP server works with a current SDK, and checks what an agent sends it
 

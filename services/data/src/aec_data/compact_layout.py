@@ -73,7 +73,7 @@ def _unit(bands: list[tuple[float, float, float, float]], fw: float, end: int) -
     glass = max(0.0, min(b, WINDOW_SHARE * fw / 2) - max(a, -WINDOW_SHARE * fw / 2))
     return {"cx": (left + right) / 2, "cy": (y0 + y1) / 2, "w": right - left, "d": y1 - y0, "poly": poly,
             "area": sum((y - x) * (d - c) for x, y, c, d in bands), "glass_w": glass, "from_window": y1 - y0,
-            "front": (a, b)}
+            "front": (a, b), "bands": bands, "end": end}
 
 
 def _box(x0: float, y0: float, x1: float, y1: float) -> dict[str, float]:
@@ -347,6 +347,8 @@ def _typical(fw: float, fd: float, floors: int, n: int, target: float, f2f: floa
     fallback = None
     for k in (5, 4, 3, 2, 1):
         make = _centre if k > 2 else _strip
+        if k == 1 and fallback:                            # one apartment a floor only where two do not fit
+            break
         if make is _strip and fw > SPAN:                   # too wide to carry the floors from wall to wall
             continue
         plan, low = make(fw, fd, k, False, stairs, f2f), make(fw, fd, k, True, stairs, f2f)

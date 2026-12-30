@@ -187,6 +187,10 @@ export function renderMassingTab(root: HTMLElement, ctx: MassingTabCtx): void {
   const corrChk = document.createElement("input"); corrChk.type = "checkbox";
   corrWrap.append(corrChk, document.createTextNode("Double-loaded corridor unit layout (test-fit)"));
   host.appendChild(corrWrap);
+  const roomWrap = corrWrap.cloneNode(false) as HTMLLabelElement;
+  const roomChk = document.createElement("input"); roomChk.type = "checkbox";
+  roomWrap.append(roomChk, document.createTextNode("Lay out rooms in each apartment (uses the corridor layout)"));
+  host.appendChild(roomWrap);
   const pkWrap = document.createElement("label");
   pkWrap.style.cssText = "display:flex;align-items:center;gap:6px;margin:4px 0;font-size:13px";
   const pkInput = document.createElement("input");
@@ -206,7 +210,8 @@ export function renderMassingTab(root: HTMLElement, ctx: MassingTabCtx): void {
     p.units = unitChk.checked;
     p.envelope = envChk.checked;
     p.core = coreChk.checked;
-    if (corrChk.checked) { p.units = true; p.unit_layout = "corridor"; }
+    p.rooms = roomChk.checked;
+    if (corrChk.checked || p.rooms) { p.units = true; p.unit_layout = "corridor"; }
     const pk = parseInt(pkInput.value, 10); if (pk > 0) p.parking = pk;
     if (domeChk.checked) { p.shape = "dome"; p.dome_radius = parseFloat(domeR.value) || 8; }
     // The ring wins over the rectangle. Both are sent: the server prefers `lot_polygon` when it has

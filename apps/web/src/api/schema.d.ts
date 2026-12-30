@@ -24048,6 +24048,11 @@ export interface components {
              */
             unit_layout: string;
             /**
+             * Rooms
+             * @default false
+             */
+            rooms: boolean;
+            /**
              * Parking
              * @default 0
              */

@@ -19,7 +19,7 @@ from openpyxl import load_workbook  # noqa: E402
 from pypdf import PdfReader  # noqa: E402
 
 from aec_api.main import app  # noqa: E402
-from aec_api.quickstart import MAX_BAR_M, SIZE_BY_BEDS, bedrooms, read_brief  # noqa: E402
+from aec_api.quickstart import MAX_BAR_M, SIZE_BY_BEDS, read_brief  # noqa: E402
 from aec_api.trade_scopes import building_facts  # noqa: E402
 
 # --- reading a sentence
@@ -35,9 +35,6 @@ for text, units, floors, size in [
 cafe = read_brief("24 apartments over a café with parking")
 assert cafe["not_drawn"] == ["a ground-floor shop or cafe", "parking"], cafe      # asked for, said back, never dropped
 assert read_brief("a hotel")["other_use"] == "hotel" and read_brief("20 apartments")["other_use"] is None
-
-assert [bedrooms(w, a) for w, a in ((7, 42), (7, 60), (9.9, 85), (12.2, 105))] == [0, 1, 2, 3]
-assert bedrooms(3.2, 105) == 0          # a deep unit one window wide is a studio, however much floor it has
 
 LOT = {"lot_width": 30.48, "lot_depth": 30.48, "far": 3.0, "coverage_max": 0.6, "front_setback": 0, "rear_setback": 9.14,
        "side_setback": 0, "land_cost": 2.5e6, "hard_cost_psf": 400, "rent_psf_month": 4.5, "exit_cap": 0.05}
@@ -72,6 +69,10 @@ with TestClient(app) as c:
             assert len(o["layout_of"]) == o["floors"], change
             drawn = [u for i in o["layout_of"] for u in o["layouts"][i]["units"]]
             assert len(drawn) == o["units"], (change, o["id"], len(drawn))
+            for u in drawn:                                 # a bedroom is counted because it was drawn
+                assert u["bedrooms"] == sum(r["name"] == "Bedroom" for r in u["rooms"]), (change, u)
+            for beds, k in enumerate(("Studio", "1BR", "2BR", "3BR")):
+                assert o["mix"].get(k, 0) == sum(bool(u["rooms"]) and u["bedrooms"] == beds for u in drawn), (change, o["mix"])
             assert abs(sum(u["area_m2"] for u in drawn) * 10.7639 / o["units"] - o["avg_unit_sf"]) < 3, change
             for plan in o["layouts"]:                       # nothing drawn over anything else, or off the floor
                 rects = [plan["core"], plan["corridor"], plan["stairs"][1], *[u["rect"] for u in plan["units"]]]
@@ -177,6 +178,28 @@ with TestClient(app) as c:
     assert building_facts(model)["units"] == o["units"]             # the model holds the apartments that were priced
     pages = PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages
     assert len(pages) == 2 and "A-101" in pages[0].extract_text() and "A-201" in pages[1].extract_text()
+    from aec_data import drawings
+    plain, shown = (len(drawings._view_for_spec(drawings.bake(model), {"kind": "plan", "fixtures": f})[0]) for f in (False, True))
+    laid = o["layouts"][0]["units"]
+    assert shown - plain == sum(len(u["fixtures"]) for u in laid) > 0, (plain, shown)      # this floor's, and only this floor's
+    # the model puts every fixture where the page drew it, and no column stands in one
+    def boxes(cls):
+        out = []
+        for e in model.by_type(cls):
+            at, prof = ifcopenshell.util.placement.get_local_placement(e.ObjectPlacement), e.Representation.Representations[0].Items[0].SweptArea
+            out.append((at[0][3], at[1][3], prof.XDim / 2, prof.YDim / 2))
+        return out
+    fixed = boxes("IfcSanitaryTerminal") + boxes("IfcFurniture")
+    seen = [f["rect"] for i in o["layout_of"] for u in o["layouts"][i]["units"] for f in u["fixtures"]]
+    placed = [(x - hx, y - hy, x + hx, y + hy) for x, y, hx, hy in fixed]
+    assert len(placed) == len(seen)
+    for rect in seen:
+        near = min(placed, key=lambda b: max(abs(p - q) for p, q in zip(rect, b, strict=True)))
+        assert max(abs(p - q) for p, q in zip(rect, near, strict=True)) < 0.002, (rect, near)
+        placed.remove(near)
+    posts = boxes("IfcColumn")
+    assert posts and not [(p, f) for p in posts for f in fixed
+                          if abs(p[0] - f[0]) < p[2] + f[2] - 1e-3 and abs(p[1] - f[1]) < p[3] + f[3] - 1e-3]
     book = load_workbook(io.BytesIO(z.read("pro-forma.xlsx")))
     total = sum(row[2] for row in book["Costs"].iter_rows(min_row=2, values_only=True))
     assert abs(total - o["cost"]) <= 2, (total, o["cost"])          # the sheet adds up to the page's figure

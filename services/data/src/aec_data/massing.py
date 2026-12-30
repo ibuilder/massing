@@ -15,7 +15,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from . import compact_layout, floor_layout, frame_layout, walkup_layout
+from . import compact_layout, floor_layout, frame_layout, room_layout, walkup_layout
 from .frame_layout import gridlines
 from .ifc_scaffold import new_project, rect_profile
 
@@ -351,13 +351,13 @@ class _ElementFactory:
             ifcopenshell.api.run("pset.edit_pset", self.model, pset=ps, properties=props)
         return el
 
-    def add_door(self, wall, elev, x, y, name, wall_t=floor_layout.PARTITION, turn=False):
-        """A hinged entry door filling a real opening in an X-running `wall` (`turn`: Y-running), so the wall is cut and
+    def add_door(self, wall, elev, x, y, name, wall_t=floor_layout.PARTITION, turn=False, w=floor_layout.DOOR_W):
+        """A hinged door filling a real opening in an X-running `wall` (`turn`: Y-running), so the wall is cut and
         the door is hosted (IfcRelVoidsElement + IfcRelFillsElement), not laid over it."""
         import ifcopenshell.api
         import ifcopenshell.util.element
         import numpy as np
-        w, h, t = floor_layout.DOOR_W, floor_layout.DOOR_H, wall_t
+        h, t = floor_layout.DOOR_H, wall_t
         m = np.eye(4)
         if turn:
             m[:2, :2] = [[0, -1], [1, 0]]
@@ -386,13 +386,43 @@ def _unit_grid(n: int, w: float, d: float) -> tuple[int, int]:
     return cols, rows
 
 
+#: fixture -> (IFC class, predefined type, height off the floor, own height)
+_FIXTURES = {"Tub": ("IfcSanitaryTerminal", "BATH", 0.0, 0.55), "Shower": ("IfcSanitaryTerminal", "SHOWER", 0.0, 0.1),
+             "Toilet": ("IfcSanitaryTerminal", "TOILETPAN", 0.0, 0.4),
+             "Washbasin": ("IfcSanitaryTerminal", "WASHHANDBASIN", 0.0, 0.85),
+             "Kitchen counter": ("IfcFurniture", None, 0.0, 0.9)}
+
+
+def _unit_rooms(fac: _ElementFactory, storey, elev, name, space, rooms):
+    """An apartment's partitions, inside doors and fixtures. The rooms themselves are counted on the apartment's
+    own space, not written as more spaces: every area total adds up spaces and would count the floor twice."""
+    import ifcopenshell.api
+    ps = ifcopenshell.api.run("pset.add_pset", fac.model, product=space, name="Massing_Apartment")
+    ifcopenshell.api.run("pset.edit_pset", fac.model, pset=ps, properties={
+        "Bedrooms": rooms["bedrooms"], "Baths": rooms["baths"],
+        "Rooms": "; ".join(f"{r['name']} {r['area']:.1f} m2" for r in rooms["rooms"])})
+    walls = [fac.add_planar("IfcWall", storey, elev, *w, 1.0, room_layout.T, fac.f2f,
+                            psets={"Pset_WallCommon": {"IsExternal": False, "LoadBearing": False}}) for w in rooms["walls"]]
+    for d in rooms["doors"]:
+        w = rooms["walls"][d["wall"]]
+        fac.add_door(walls[d["wall"]], elev, d["x"], d["y"], f"{name} room door", wall_t=room_layout.T,
+                     turn=w[0] == w[2], w=room_layout.ROOM_DOOR)
+    for f in rooms["fixtures"]:
+        cls, kind, off, high = _FIXTURES[f["name"]]
+        x0, y0, x1, y1 = f["rect"]
+        fac.add_box(cls, storey, elev + off, (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0, high, predefined=kind,
+                    name=f"{name} {f['name'].lower()}")
+
+
 def _floor_spaces(fac: _ElementFactory, storey, elev, i, fw, fd, n_units, plan):
     """The floor's IfcSpaces: a planned corridor floor (`plan`, see floor_layout), a unit grid, or one
     floor plate."""
     if plan is not None:
         for k, u in enumerate(plan["units"], 1):
-            fac.make_space(storey, elev, f"L{i + 1} Unit {k:02d}", f"Unit {k:02d}",
+            space = fac.make_space(storey, elev, f"L{i + 1} Unit {k:02d}", f"Unit {k:02d}",
                            u["cx"], u["cy"], u["w"], u["d"], "UNIT", poly=u.get("poly"), net=u.get("area"))
+            if u.get("rooms"):
+                _unit_rooms(fac, storey, elev, f"L{i + 1} Unit {k:02d}", space, u["rooms"])
         if plan.get("walkup") or plan.get("compact"):
             for key, nm in (("hall", "Hall"), ("entry", "Entrance"), ("service", "Services")):
                 if r := plan.get(key):
@@ -610,13 +640,14 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
                  frame: bool = False, bay: float = 7.5, units: bool = False,
                  envelope: bool = False, wwr: float = 0.4, core: bool = False,
                  unit_layout: str = "grid", members: dict | None = None,
-                 parking: int = 0, parcel_polygon: list | None = None) -> str:
+                 parking: int = 0, parcel_polygon: list | None = None, rooms: bool = False) -> str:
     """Write an IFC4 model: site → building → one storey + slab per level. Each floor gets either a
     single floor-plate space, or — with `units=True` — the floor subdivided into per-unit IfcSpaces
     (the proforma's unit count), so areas/COBie/rent are grounded in real apartments. With
     `frame=True`, also generate a concrete structural frame with ~`bay`-metre bays, fitted to the unit plans. With
     `envelope=True`, wrap each floor in perimeter facade walls + ribbon windows at the given
     window-to-wall ratio `wwr`. With `core=True`, add the service core (shafts, stairs, MEP).
+    `rooms=True` lays out each planned apartment (`room_layout`): partitions, doors, baths and a kitchen counter.
     `parking` stalls go on a Site Parking storey, packed into `parcel_polygon` when given.
 
     This function only orchestrates: each feature block lives in its own `_floor_*` helper over a
@@ -663,15 +694,19 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
                           beam_w=float(mem.get("beam_width_m", 0.4)),
                           beam_d=float(mem.get("beam_depth_m", 0.6)))
 
+    columns: list = []
     if frame:
         side = max(col_schedule, default=fac.col)
         if plans[0] is not None:
             layout = frame_layout.plan_frame(fw, fd, plans, bay=bay, side=side)
+            columns = frame_layout.column_boxes(layout, side)
         else:
             w, d, cx, cy = _open_core(fw, fd, lat_core)
             t = (core_wall or 0.2) / 2
             layout = frame_layout.grid_frame(fw, fd, bay, side, (cx - w / 2 - t, cy - d / 2 - t, cx + w / 2 + t,
                                                                 cy + d / 2 + t) if core else None)
+    if rooms and plans[0] is not None:
+        plans = [room_layout.add_rooms(p, columns) for p in plans]
     for i in range(floors):
         elev = i * f2f
         storey = ifcopenshell.api.run("root.create_entity", model, ifc_class="IfcBuildingStorey",

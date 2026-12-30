@@ -23,14 +23,22 @@ export interface StartRequest {
   land_cost: number; hard_cost_psf: number; rent_psf_month: number; exit_cap: number;
 }
 type Point = [number, number];
+/** A wall centre line in metres, `t` thick, with the doors in it. */
+export interface StartWall { a: Point; b: Point; t: number; core: boolean; doors: { at: Point; w: number }[] }
+/** One apartment and the rooms laid out in it. `rooms` is empty when it was too tight to lay out. */
+export interface StartUnit {
+  rect: number[]; poly?: Point[]; area_m2: number; bedrooms: number; baths: number;
+  rooms: { name: string; rect: number[]; area_m2: number }[];
+  partitions: StartWall[]; fixtures: { name: string; rect: number[] }[];
+}
 /** One planned floor in metres, origin at the plate centre, y towards the back of the lot. A walk-up has no
  *  `lift`. Walk-ups and compact buildings have an `entry` passage on the ground floor and apartments whose real
  *  outline is `poly`; a compact one can also have a `service` room and `columns`. */
 export interface StartFloor {
-  units: { rect: number[]; poly?: Point[]; area_m2: number; bedrooms: number }[];
+  units: StartUnit[];
   corridor: number[]; core: number[]; lift: number[] | null; entry?: number[] | null; service?: number[] | null; stairs: number[][];
   columns?: Point[];
-  walls: { a: Point; b: Point; t: number; core: boolean; doors: { at: Point; w: number }[] }[];
+  walls: StartWall[];
 }
 /** One building. Floors can hold different numbers of apartments, so `layouts` lists each different floor
  *  once and `layout_of[i]` says which one floor `i` uses. `request` regenerates exactly this building. */

@@ -97,10 +97,15 @@ NYC residential schemes also get a **code screen**: the plan measured against ci
 Code, 2022 Fire Code and 2025 Energy Code. Each line reads `ok`, `fail` or `verify`, and the result lists what was
 not checked. It is an early-design screen, not a code review.
 
+Tick **Lay out rooms in each apartment** to add partitions, doors, baths and kitchen counters to a corridor building.
+The code screen then measures daylight and room size room by room. It is a first layout: plumbing, closets and
+step-free kitchens and baths are not worked out.
+
 **For a first look with no project**, open `/start.html` on your Massing server. Describe an apartment building in a
 sentence, give the lot size or a New York address, and press **Show buildings**. You get up to three that fit. A lot
 about 18 to 33 ft wide can get a walk-up with one stair and no elevator. In New York, a lot about 20 to 55 ft wide can
-also get an elevator building with its stairs in the middle. The building department must confirm either one. Read the
+also get an elevator building with its stairs in the middle. The building department must confirm either one. Apartments
+are laid out with bedrooms, a living room, kitchen, baths and storage, and the bedroom mix counts what was drawn. Read the
 list under **Check before relying on this** first: it names every limit and price that is still a starting value.
 **Download the package** gives you the model, drawings, pro forma and draft trade scopes. **Save as a project** needs
 you to be signed in, and generates the same building so you can carry on in the app.

@@ -563,6 +563,8 @@ export interface MassingParams {
   side_setback?: number; height_limit?: number | null; floor_to_floor?: number;
   efficiency?: number; avg_unit_m2?: number;
   frame?: boolean; bay_m?: number; units?: boolean; envelope?: boolean; wwr?: number; core?: boolean;
+  /** Lay out rooms in each corridor, walk-up or compact apartment. */
+  rooms?: boolean;
   unit_layout?: "grid" | "corridor" | "walkup" | "compact"; parking?: number;
   shape?: "box" | "dome"; dome_radius?: number;
   /** "nyc" adds `metrics.code_screen`. */

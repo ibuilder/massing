@@ -39,8 +39,9 @@ export function mountModel(host: HTMLElement, o: StartOption): () => void {
     panes.push([0, i * h, d / 2, w, h - 0.3, 0.08, 0], [0, i * h, -d / 2, w, h - 0.3, 0.08, 0]);
     // the side walls of a walk-up or a compact building are solid and carry the floors
     (o.walkup || o.compact ? cores : panes).push([w / 2, i * h, 0, 0.08, h - 0.3, d, 0], [-w / 2, i * h, 0, 0.08, h - 0.3, d, 0]);
-    for (const [x, y] of o.layouts[o.layout_of[i] ?? 0]?.columns ?? []) cores.push([x, i * h, y, 0.4, h - 0.3, 0.4, 0]);
-    for (const wl of o.layouts[o.layout_of[i] ?? 0]?.walls ?? []) {
+    const fl = o.layouts[o.layout_of[i] ?? 0];
+    for (const [x, y] of fl?.columns ?? []) cores.push([x, i * h, y, 0.4, h - 0.3, 0.4, 0]);
+    for (const wl of fl ? [...fl.walls, ...fl.units.flatMap((u) => u.partitions)] : []) {
       const dx = wl.b[0] - wl.a[0], dy = wl.b[1] - wl.a[1];
       (wl.core ? cores : walls).push([(wl.a[0] + wl.b[0]) / 2, i * h, (wl.a[1] + wl.b[1]) / 2,
         Math.hypot(dx, dy), h - 0.3, wl.t, Math.atan2(dy, dx)]);
