@@ -75,6 +75,20 @@ with TestClient(app) as c:
     got = {k["id"]: k["status"] for k in ny.screen(base, [huge], wwr=0.3)["checks"]}
     assert got["unit_occupants"] == got["unit_travel"] == got["travel"] == "fail", got
 
+    # a walk-up is measured on its one stair, and each limit can be broken
+    row = {"lot_width": 6.1, "lot_depth": 16, "far": 9, "height_limit": 12.5, "floor_to_floor": 3.1, "unit_layout": "walkup", "avg_unit_m2": 40}
+    s1, w = run(**row)
+    assert s1["counts"]["fail"] == 0 and w["single_stair"]["status"] == "verify" and w["elevator"]["status"] == "ok", s1["checks"]
+    assert "exit_separation" not in w and "exits" not in w
+    assert run(**row, wwr=0.1)[1]["daylight"]["status"] == "fail"
+    from aec_data import walkup_layout as wl  # noqa: E402
+    plans = [wl.plan_floor(6.1, 16, 2, ground=True), wl.plan_floor(6.1, 16, 2)]
+    tall = {**base, "plate_w": 6.1, "plate_d": 16.0, "floors": 5}
+    got = {k["id"]: k["status"] for k in ny.screen(tall, plans, wwr=0.4, envelope=True)["checks"]}
+    assert got["single_stair"] == got["elevator"] == "fail", got
+    assert ny.screen({**tall, "floors": 3, "plate_w": 16.0}, plans, wwr=0.4)["checks"][1]["status"] == "fail"      # over 2,500 sq ft
+    assert c.post("/generate/massing/preview", json={**GOOD, **row, "height_limit": 16}).status_code == 422
+
     # opt-in: nobody outside NYC is measured against NYC's rules
     plain = c.post("/generate/massing/preview", json={**GOOD, "jurisdiction": ""}).json()["metrics"]
     assert "code_screen" not in plain

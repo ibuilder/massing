@@ -61,7 +61,7 @@ class MassingIn(BaseModel):
     envelope: bool = Field(default=False)                     # wrap floors in facade walls + windows
     wwr: float = Field(default=0.4, gt=0, le=0.95)            # window-to-wall ratio
     core: bool = Field(default=False)                         # service core: shafts + stair + MEP risers
-    unit_layout: str = Field(default="grid")                  # "grid" | "corridor" (double-loaded test-fit)
+    unit_layout: str = Field(default="grid")                  # "grid" | "corridor" (double-loaded) | "walkup" (one stair)
     parking: int = Field(default=0, ge=0, le=2000)            # surface parking stalls as real IfcSpaces (A2)
     jurisdiction: Literal["", "nyc"] = ""                     # "nyc" adds metrics.code_screen (cited checks)
     # --- acquisition proforma seed ---
@@ -300,10 +300,11 @@ def generate_massing(pid: str, body: MassingIn, db: Session = Depends(get_db),
 
         rec = _structure_and_units(metrics, body)
         _write_ifc(metrics, rec, body, str(staged), body.name)
-        metrics["framed"] = body.frame
+        walkup = body.units and body.unit_layout == "walkup"       # one stair, no lift, no columns
+        metrics["framed"] = body.frame and not walkup
         metrics["unitized"] = body.units
         metrics["enclosed"] = body.envelope
-        metrics["cored"] = body.core
+        metrics["cored"] = body.core and not walkup
         metrics["parking_stalls"] = body.parking
         metrics["structure"] = rec
         return _finalize_generated(db, p, pid, body, metrics, staged, actor)
@@ -519,6 +520,8 @@ def _structure_and_units(metrics: dict, body: MassingIn) -> dict:
         raise HTTPException(422, f"this envelope needs more than {MAX_STOREYS} storeys; raise the coverage or "
                                  "lower the FAR")
     from .. import structure as st
+    if body.unit_layout == "walkup" and body.units:
+        return _walkup(metrics, body)
     rec = st.recommend(metrics["building_height_m"], metrics["floors"], body.bay_m, body.use_type)
     # lateral core sized on the REAL footprint (recommend() used a nominal plate); the generator
     # extrudes it as thickened shear walls per floor
@@ -540,11 +543,36 @@ def _structure_and_units(metrics: dict, body: MassingIn) -> dict:
         if frame["max_span_m"] > body.bay_m:
             rec = {**st.recommend(metrics["building_height_m"], metrics["floors"], frame["max_span_m"], body.use_type),
                    "lateral_core": rec["lateral_core"]}
+    _screen(metrics, plans, rec, body)
+    return rec
+
+
+def _screen(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -> None:
     if body.jurisdiction == "nyc" and body.use_type != "commercial":
         from .. import nyc_code_screen
         metrics["code_screen"] = nyc_code_screen.screen(
             metrics, plans, wwr=body.wwr, envelope=body.envelope, front_setback_m=body.front_setback,
             slab_m=rec["members_mm"]["slab"] / 1000)
+
+
+def _walkup(metrics: dict, body: MassingIn) -> dict:
+    """The one-stair walk-up's structure and units. Its side walls carry floors that span the full width, so it
+    has no columns or central core whatever `frame` and `core` say."""
+    from aec_data import floor_layout, walkup_layout  # type: ignore
+
+    from .. import structure as st
+    width = float(metrics["plate_w"])
+    if why := walkup_layout.problem(width, float(metrics["plate_d"]), metrics["floors"]):
+        raise HTTPException(422, why)
+    metrics["units"] = max(1, metrics["units"])
+    floor_layout.reconcile_units(metrics, units=True, unit_layout="walkup")
+    rec = st.recommend(metrics["building_height_m"], metrics["floors"], width, body.use_type)
+    rec["lateral_core"] = st.lateral_core(metrics["building_height_m"], metrics["floors"], width,
+                                          float(metrics["plate_d"]), "bearing walls")
+    rec.update(system="Bearing walls", lateral_system="Side walls and stair walls", flags=[],
+               rationale="A narrow building: concrete floors span between the side walls, with no columns.",
+               load_path="Gravity: floors → side walls → foundation. Lateral: side walls and stair walls → foundation.")
+    _screen(metrics, floor_layout.plan_floors({**metrics, "units": metrics["units_program"]}, walkup=True), rec, body)
     return rec
 
 

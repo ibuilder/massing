@@ -132,12 +132,20 @@ def plan_floor(fw: float, fd: float, n: int, *, core: bool = False, lat_core: di
             "core": core_rect, "stair2": stair}
 
 
+def unit_area(u: dict) -> float:
+    """Net floor area of a planned apartment. A walk-up's can step around the stair, so its box overstates it."""
+    return float(u.get("area") or u["w"] * u["d"])
+
+
 def plan_floors(metrics: dict, *, core: bool = False, lat_core: dict | None = None,
-                core_wall: float = 0.0) -> list[dict[str, Any]]:
+                core_wall: float = 0.0, walkup: bool = False) -> list[dict[str, Any]]:
     """A plan per floor for the whole program. The program's units are shared so every one of them
     is asked for (32 over 5 floors is 7/7/6/6/6, not 6 on each)."""
     floors, program = int(metrics["floors"]), int(metrics.get("units") or 0)
     target = float(metrics.get("net_sellable_m2") or 0) / program if program else 0.0
+    if walkup:
+        from . import walkup_layout
+        return walkup_layout.plan_floors(metrics, _split(program, floors), target)
     fw, fd = float(metrics["plate_w"]), float(metrics["plate_d"])
     return [plan_floor(fw, fd, n, core=core, lat_core=lat_core, core_wall=core_wall, target_unit_m2=target)
             for n in _split(program, floors)]
@@ -146,7 +154,7 @@ def plan_floors(metrics: dict, *, core: bool = False, lat_core: dict | None = No
 def uses_corridor(unit_layout: str, core: bool) -> bool:
     """A cored unit floor is always corridor-planned: the plain grid has no way to reach a unit and
     nowhere to put the core except on top of one."""
-    return unit_layout == "corridor" or core
+    return unit_layout in ("corridor", "walkup") or core
 
 
 def reconcile_units(metrics: dict, *, units: bool, unit_layout: str = "grid", core: bool = False,
@@ -159,9 +167,10 @@ def reconcile_units(metrics: dict, *, units: bool, unit_layout: str = "grid", co
     drawn, area = program, 0.0
     if uses_corridor(unit_layout, core):
         lat = lat_core or {}
-        plans = plan_floors(metrics, core=core, lat_core=lat, core_wall=float(lat.get("wall_mm") or 0) / 1000)
+        plans = plan_floors(metrics, core=core, lat_core=lat, core_wall=float(lat.get("wall_mm") or 0) / 1000,
+                            walkup=unit_layout == "walkup")
         placed = [u for p in plans for u in p["units"]]
-        drawn, area = len(placed), sum(u["w"] * u["d"] for u in placed)
+        drawn, area = len(placed), sum(unit_area(u) for u in placed)
     metrics["units_program"], metrics["units"] = program, drawn
     if drawn and area:
         metrics["avg_unit_drawn_m2"] = round(area / drawn, 1)
@@ -185,6 +194,9 @@ def core_parts(cx: float, cy: float, w: float, d: float, stair_dx: float | None 
 
 def outline(fw: float, fd: float, plan: dict[str, Any]) -> dict[str, Any]:
     """A cored floor as plain rectangles and wall lines in metres: enough to draw it without an IFC."""
+    if plan.get("walkup"):
+        from . import walkup_layout
+        return walkup_layout.outline(fw, fd, plan)
     def rect(r: dict) -> list[float]:
         return [round(v, 3) for v in (r["cx"] - r["w"] / 2, r["cy"] - r["d"] / 2,
                                       r["cx"] + r["w"] / 2, r["cy"] + r["d"] / 2)]
