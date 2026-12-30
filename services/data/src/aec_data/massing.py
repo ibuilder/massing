@@ -485,9 +485,14 @@ def _floor_core(fac: _ElementFactory, storey, elev, i, fw, fd, bay, lat_core, co
     fac.add_box("IfcPipeSegment", storey, ceil - 0.2, 0.0, pipe_y, fw * 0.6, 0.25, 0.25,
                 name=f"Domestic-water main L{i + 1}")
     diff_sp = max(bay * 1.5, 6.0)          # diffuser spacing — coarse so counts stay sane
-    for tx in gridlines(fw, diff_sp):
-        for ty in gridlines(fd, diff_sp):
-            fac.add_box("IfcFlowTerminal", storey, elev + f2f - 0.3, tx, ty, 0.4, 0.4, 0.15,
+    # EDGE-INSET, the same defect in a different element and found by following the frame's callers:
+    # a 0.4 m terminal centred on the plate edge hangs half of itself outside the building. Measured
+    # at 12 of 15 on a 40 x 17, 22 of 36 on a 60 x 20. Space them over the inset extent, as the frame
+    # does, so the grid still reaches the edge without crossing it.
+    diff_w = 0.4
+    for tx in gridlines(fw - diff_w, diff_sp):
+        for ty in gridlines(fd - diff_w, diff_sp):
+            fac.add_box("IfcFlowTerminal", storey, elev + f2f - 0.3, tx, ty, diff_w, diff_w, 0.15,
                         predefined="AIRTERMINAL", name="Diffuser")
     # A2 — a SECOND means of egress, placed at the opposite corner from the rear core so the
     # two stairs are remote (≥⅓-diagonal separation, IBC 1007.1.1) — two code-positioned exits.

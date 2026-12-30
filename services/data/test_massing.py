@@ -119,7 +119,14 @@ if _have_ifc:
         try:
             massing.generate_ifc(m, fpath, name="Framed", frame=True, bay=7.5)
             fm = open_model(fpath)
-            gx = massing.gridlines(m["plate_w"], 7.5); gy = massing.gridlines(m["plate_d"], 7.5)
+            # EDGE-INSET: the even grid is laid over the plate MINUS one column width, so the column
+            # CENTRES stay inside it and no column hangs over the lot line. The expected count has to
+            # come from that same extent. Deriving it from the bare plate gave the right number here
+            # by luck and the wrong one for 264 of the plate widths swept while writing this, because
+            # `gridlines` rounds `extent / bay` and a sub-metre reduction can flip that round.
+            COL_M = 0.6          # massing's default members.column_m, which grid_frame takes as `side`
+            gx = massing.gridlines(m["plate_w"] - COL_M, 7.5)
+            gy = massing.gridlines(m["plate_d"] - COL_M, 7.5)
             exp_cols = len(gx) * len(gy) * m["floors"]
             exp_beams = (len(gy) * (len(gx) - 1) + len(gx) * (len(gy) - 1)) * m["floors"]
             cols, beams = fm.by_type("IfcColumn"), fm.by_type("IfcBeam")
@@ -129,6 +136,11 @@ if _have_ifc:
             ch = ifcopenshell.geom.create_shape(ifcopenshell.geom.settings(), cols[0])
             zs = ch.geometry.verts[2::3]
             assert max(zs) - min(zs) > 2.0, "column height not metre-scale"
+            # ...and COL_M above is read off the model, not trusted: a changed default would otherwise
+            # leave the grid derivation quietly disagreeing with the grid it is meant to predict.
+            vx, vy = ch.geometry.verts[0::3], ch.geometry.verts[1::3]
+            assert abs((max(vx) - min(vx)) - COL_M) < 1e-6 and abs((max(vy) - min(vy)) - COL_M) < 1e-6, \
+                ("members.column_m is no longer COL_M", max(vx) - min(vx), max(vy) - min(vy), COL_M)
             print(f"FRAME OK - {len(cols)} columns + {len(beams)} beams on a {len(gx)}x{len(gy)} grid")
         finally:
             os.remove(fpath)

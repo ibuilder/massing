@@ -4,6 +4,9 @@ Pure plan geometry in metres (origin at the plate centre, +y = rear), no IFC, li
 the full height, so one layout has to suit every floor's plan. On a planned apartment floor they stand on the
 facade and against the corridor walls, in line with the walls between apartments where the floors allow it. The
 service core and the second stair are never crossed: their walls carry the floor beside them.
+
+"On the facade" means the column's outer FACE is on the facade line, not its centre — a plate edge can be a lot
+line with no setback behind it, so half a column past it is half a column over somebody else's land.
 """
 from __future__ import annotations
 
@@ -68,9 +71,32 @@ def _lines(hw: float, bay: float, cost: Any, reach: float) -> list[float] | None
     """Column lines from one end of the plate to the other: the cheapest set by `cost(x)` (None = not
     allowed) plus how far each bay strays from `bay`. None when no set keeps every bay within `reach`."""
     n = round(2 * hw / STEP)
-    xs = sorted({-hw, hw, *(round(-hw + i * STEP, 3) for i in range(1, n)), *cost.walls})
-    price = {x: 0.0 if abs(x) >= hw else cost(x) for x in xs}
-    best: dict[float, tuple[float, float | None]] = {-hw: (0.0, None)}
+    xs = sorted({-hw, hw, *(round(-hw + i * STEP, 3) for i in range(1, n)),
+                 *(w for w in cost.walls if -hw <= w <= hw)})   # a wall outside the envelope is unreachable
+    # The two end lines carry the end wall and have no demising wall to align with, so they pay no
+    # wall-alignment PENALTY. They are not exempt from a REFUSAL. Pricing them `0.0` without calling
+    # `cost` at all conflated the two, and that was invisible while the ends sat on the plate edge —
+    # an end wall carries no apartment door. EDGE-INSET moves them half a column inboard, where a door
+    # can foul them exactly like any interior line: measured at 15 x 30, a 0.9 m column at the inset
+    # end landed 0.757 m from a door needing 0.95 m. *An exemption is sound only for as long as the
+    # premise it was granted under holds, and nothing restates the premise.*
+    priced = {x: cost(x) for x in xs}
+    price = {x: None if priced[x] is None else (0.0 if abs(x) >= hw else priced[x]) for x in xs}
+    # ...and the START line is the same exemption written a different way: seeding it free never reads
+    # `price` at all, so the refusal above reached the end line and not this one. *Two ends, two
+    # mechanisms, one premise* — the fix to the obvious spelling left the other silently intact.
+    #
+    # An end line is MANDATORY — something has to carry the end of every beam — but its exact position
+    # is not. It stands at the outermost spot a door allows, which is the envelope edge whenever that
+    # is clear and a little inboard when it is not. Measured: with a 0.5 m column the edge is always
+    # clear, and with 0.9 m it fouls the first apartment door on 61 of 180 buildings, because a wider
+    # column insets further. Shifting beats dropping the column: a tie there would claim the corridor
+    # wall carries the line at the one point the wall has an opening in it.
+    legal = [x for x in xs if price[x] is not None]
+    if not legal:
+        return None
+    start, finish = legal[0], legal[-1]
+    best: dict[float, tuple[float, float | None]] = {start: (0.0, None)}
     least = min(3.0, 0.7 * bay, 2 * hw)
     first = 0
     for i, x in enumerate(xs[1:], 1):
@@ -83,9 +109,9 @@ def _lines(hw: float, bay: float, cost: Any, reach: float) -> list[float] | None
                  for w in xs[first:i] if w in best and x - w >= least - 1e-9]
         if prior:
             best[x] = min(prior)
-    if hw not in best:
+    if finish not in best:
         return None
-    out: list[float] = [hw]
+    out: list[float] = [finish]
     while (back := best[out[-1]][1]) is not None:
         out.append(back)
     return [round(x, 3) for x in reversed(out)]
@@ -124,7 +150,8 @@ def _span(beams: list[tuple[float, float, float, float]]) -> float:
 def grid_frame(fw: float, fd: float, bay: float, side: float, core: Rect | None = None) -> dict[str, Any]:
     """An even grid for floors with no plan of their own, left out where the service core stands."""
     blocks = [core] if core else []
-    columns = [(x, y) for x in gridlines(fw, bay) for y in gridlines(fd, bay)]
+    # EDGE-INSET: the column ENVELOPE, inset half a column from the plate on every edge — see `plan_frame`
+    columns = [(x, y) for x in gridlines(fw - side, bay) for y in gridlines(fd - side, bay)]
     kept = [c for c in columns if not any(_hits(c[0], c[1], side / 2, b) for b in blocks)]
     beams = _beams(kept, blocks, [c for c in columns if c not in kept])
     return {"columns": kept, "beams": beams, "max_span_m": _span(beams)}
@@ -135,7 +162,12 @@ def plan_frame(fw: float, fd: float, plans: list[dict[str, Any]], *, bay: float,
     `side` is the largest column in the stack, so what clears a door at the base clears it above."""
     p0 = plans[0]
     plans = list({len(p["units"]): p for p in plans}.values())      # floors with the same count have the same plan
-    hw, hd, cw = fw / 2, fd / 2, p0["corridor_w"]
+    # EDGE-INSET: `hw`/`hd` are the COLUMN ENVELOPE — where a column's CENTRE may stand — not the plate
+    # edge. A column centred on the facade line reaches half its width past it, which on a lot with no
+    # side setback is over the lot line. Inset by half a column so the outer FACE lands on the facade,
+    # exactly as `row` below already does against the corridor wall. Interior lines re-optimise inside
+    # the smaller envelope; only the perimeter moves.
+    hw, hd, cw = fw / 2 - side / 2, fd / 2 - side / 2, p0["corridor_w"]
     row = cw / 2 + side / 2                               # corridor face flush with the corridor wall
     blocks: list[Rect] = []
     if p0["core"]:
@@ -147,7 +179,7 @@ def plan_frame(fw: float, fd: float, plans: list[dict[str, Any]], *, bay: float,
         return next((ln for k in (STRETCH, 1.6) if (ln := _lines(hw, bay, fit, bay * k))), None)
     # one set of lines across the building; where the doors leave no room for that, one for each side of the corridor
     both = lines(1, -1)
-    at = {s: both or lines(s) or gridlines(fw, bay) for s in (-1, 1)}
+    at = {s: both or lines(s) or gridlines(fw - side, bay) for s in (-1, 1)}
 
     columns: list[tuple[float, float]] = []
     ties: list[tuple[float, float]] = []

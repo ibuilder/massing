@@ -6,6 +6,53 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### EDGE-INSET — edge columns no longer stand over the lot line
+
+`frame_layout.plan_frame` ran its column lines from one plate edge to the other and its outer row to
+the plate front and back, so a column was CENTRED on the facade line and reached half its width past
+it. A plate edge is the buildable envelope after setbacks, so on a lot with no side setback it is the
+lot line: **74 of 111 columns** on four ordinary plates stood over it, every one by exactly `side/2`.
+`hw`/`hd` are now the column ENVELOPE — where a centre may stand — inset half a column so the outer
+face lands on the facade, which is exactly what `row` already did against the corridor wall.
+
+Three things the roadmap item did not name, all measured:
+
+* **The second stair never moved.** The item predicted it would; nothing lands in `stair2` before or
+  after, because its left face already sits inside the wall centreline. What actually couples is the
+  **first apartment door** — *a blocker recorded as a property of one element turned out to be a
+  property of another, and the entry sent the reader at the wrong one.*
+* **`grid_frame` carried the identical defect** — 12 of 15 columns on a 30 × 18.
+* **So did the ceiling air terminals**, found by following the frame's callers rather than by reading
+  the item: a 0.4 m diffuser centred on the plate edge hangs half of itself outside the building,
+  22 of 36 on a 60 × 20. Fixed in `services/data/src/aec_data/massing.py`.
+
+**The inset was not safe on its own, which is the real lesson.** `_lines` priced its two end lines
+`0.0` *without calling `cost` at all*, so the door check never ran there. That was sound while the
+ends sat on the plate edge, where an end wall carries no apartment door, and false the moment they
+moved inboard: with a 0.9 m column the inset end fouled the first door on **61 of 180** buildings
+(and never at 0.5 m, which insets half as far). *An exemption is sound only for as long as the
+premise it was granted under holds, and nothing restates the premise.* Fixing the obvious spelling
+left the other half intact — the START line is the same exemption written as an unconditional `best`
+seed that reads no price at all — so *two ends, two mechanisms, one premise.*
+
+An end line is mandatory, but its POSITION is not: it stands at the outermost spot a door allows,
+which is the envelope edge on 133 of 180 buildings and up to 1.8 m inboard on the other 47. Shifting
+beats dropping the column, because a tie at a doorway would claim the corridor wall carries the line
+exactly where the wall has its opening.
+
+Gated in `services/data/test_floor_layout.py`, nine mutations red. The gate asserts the 133/47
+**split**, not only the bound: "every column is inside the plate" is satisfiable by pulling every end
+line inboard, which a bound-only check waves through. It also checks the written IFC end to end,
+against the **slab** rather than `plate_w`/`plate_d` — the model may be written at real-world
+coordinates, and comparing to the metrics would re-check the plan numbers instead of the model.
+
+One thing deliberately not changed: the per-side fallback grid still puts columns in doorways (44 on
+the input measured, 64 before this change). It fires precisely when no door-clear set of lines
+exists, so there is no door-clear answer for it to find. The envelope is a different kind of
+constraint, and the distinction is the point — *a column in a doorway is a design compromise, a
+column over the lot line is somebody else's land.* The fallback may accept the first and never the
+second, and it is now asserted not to take the second.
+
 ### LOT-LIVE — the city lot lookup met the real service for the first time
 
 `nyc_lots.py` reads NYC PLUTO through the Socrata client, and had only ever been exercised against
