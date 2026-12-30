@@ -4,6 +4,7 @@ import * as FRAGS from "@thatopen/fragments";
 // it, per the offline non-negotiable in CLAUDE.md. Vite serves this from node_modules.
 import workerUrl from "@thatopen/fragments/worker?url";
 import { coalesced } from "./raf";
+import { singleThreadIfc } from "./singleThreadIfc";
 import { fitShadowFrustum } from "./world";
 import type { Viewer } from "./world";
 
@@ -15,6 +16,7 @@ import type { Viewer } from "./world";
 export class ModelLoader {
   readonly fragments: OBC.FragmentsManager;
   private importer = new FRAGS.IfcImporter();
+  private primeIfc = singleThreadIfc(import.meta.env.BASE_URL + "wasm/");
 
   constructor(viewer: Viewer) {
     // local web-ifc WASM copied into public/wasm/ by scripts/copy-wasm.mjs
@@ -51,6 +53,7 @@ export class ModelLoader {
 
   /** Convert a small IFC in-browser, then load the resulting fragments. */
   async loadIfc(bytes: Uint8Array, modelId: string) {
+    await this.primeIfc();
     const fragBytes = await this.importer.process({ bytes });
     return this.loadFragments(fragBytes, modelId);
   }

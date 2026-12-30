@@ -6,6 +6,14 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### DEMO-OPEN-IFC — "Open IFC…" never finished on the live demo
+
+- **Fixed:** opening an IFC at massing.build/app stayed on "loading" forever. That page is
+  cross-origin isolated, so web-ifc chose its multi-threaded build, which could not start its workers
+  once bundled. The in-browser importer now always uses the single-threaded build.
+- **Fixed:** collapsing the side panel in the Design Room hid the 3D view. The viewport moved into the
+  collapsed panel's zero-width grid column.
+
 ### ROUTE-SHADOW — four routes were registered on a URL another route already owned
 
 Starlette matches the **first** route whose path and method fit, so a second registration on the same
