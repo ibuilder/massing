@@ -61,3 +61,7 @@ DracoPy==2.0.0       # Apache-2.0
 
 # coverage: the test gate's opt-in COVERAGE=1 mode (run_tests.py) — shards + combined + xml
 coverage>=7.16.0
+
+# The MCP SDK, so test_mcp_protocol.py drives the real server over stdio in CI. The same pin users
+# install from requirements-mcp.txt; the test fails if the two differ.
+mcp==2.4.1
