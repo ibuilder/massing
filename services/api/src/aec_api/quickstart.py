@@ -39,16 +39,27 @@ _NUM = rf"(\d{{1,4}}|(?:{_WORDS})(?:[ -](?:{'|'.join(list(_ONES)[1:10])}))?|an?)
 _HOME = r"(?:apartments?|units?|homes|flats?|condos?|condominiums?|dwellings?|residences)"
 _BEDS = r"(?:studios?|(?:(?:\d|one|two|three|four)[ -]?(?:bed(?:room)?s?|brs?)))"
 
+#: Asked-for things at STREET LEVEL that the generator now draws, as its own floor with its own rent,
+#: cost and code checks. Matched before `_NOT_DRAWN`, longest-meaning first: a cafe is an assembly
+#: occupancy and a shop is mercantile, and the two need different numbers of doors to the street.
+_GROUND_USE = [
+    (r"caf[eé]s?|coffee shops?|restaurants?|bars?|bakery|bakeries", "cafe"),
+    (r"shops?|stores?|retail|grocery|groceries|storefronts?|bodegas?", "retail"),
+    (r"offices?|cowork\w*", "office"),
+]
+
 #: Asked-for things the generator does not draw. Said back to the person, never dropped quietly.
 _NOT_DRAWN = [
-    (r"caf[eé]s?|coffee shops?|shops?|stores?|retail|restaurants?|bars?|bakery|grocery|storefronts?",
-     "a ground-floor shop or cafe"),
-    (r"offices?|cowork\w*", "office space"), (r"parking|garages?|carport", "parking"),
+    (r"parking|garages?|carport", "parking"),
     (r"basements?|cellars?", "a basement"), (r"roof ?(?:deck|top|garden|terrace)s?", "a roof deck"),
     (r"balcon(?:y|ies)|terraces?|patios?", "balconies or terraces"), (r"gyms?|lounges?|amenit\w+", "shared amenities"),
     (r"courtyards?|gardens?", "a courtyard or garden"),
     (r"affordable|low[- ]income|section 8|supportive", "affordable or supportive housing rules"),
 ]
+#: How each ground use is said back to the person, in the same voice as the rest of `heard`.
+GROUND_HEARD = {"retail": "a shop at street level", "cafe": "a cafe at street level",
+                "office": "offices at street level"}
+
 _OTHER_USE = re.compile(r"\b(hotels?|warehouses?|schools?|hospitals?|clinics?|churches|church|factory|labs?|"
                         r"single[- ]family|house|townhouses?|duplex|office building|data cent(?:er|re)s?)\b", re.I)
 
@@ -101,8 +112,12 @@ def read_brief(text: str) -> dict[str, Any]:
     if size:
         heard.append(f"about {round(size * M2_TO_SF / 10) * 10:,} sq ft each")
     other = _OTHER_USE.search(t)
+    ground = next((use for pat, use in _GROUND_USE if re.search(rf"\b(?:{pat})\b", t, re.I)), "")
+    if ground:
+        heard.append(GROUND_HEARD[ground])
     return {"units": units or None, "floors": floors, "avg_unit_m2": round(size, 1) if size else None,
             "heard": heard, "not_drawn": [what for pat, what in _NOT_DRAWN if re.search(rf"\b(?:{pat})\b", t, re.I)],
+            "ground_use": ground,
             "other_use": other.group(1).lower() if other and not units else None}
 
 
@@ -111,14 +126,18 @@ def _fits(plans: list[dict]) -> bool:
     """Every floor has an apartment, and a core that holds a stair people can use."""
     if plans and plans[0].get("walkup"):
         return all(p["units"] for p in plans)
-    return bool(plans) and all(p["units"] and p["stair2"] and p["core"]["w"] >= MIN_CORE_W
-                               and p["core"]["d"] >= MIN_CORE_D for p in plans)
+    # A shop at street level HAS no apartments, so the floor it sits on is held to the core and stair
+    # it owes the floors above instead of to a unit count it was never going to have.
+    resi = plans[1:] if plans and plans[0].get("ground_use") else plans
+    return bool(resi) and all(p["units"] for p in resi) and all(
+        p["stair2"] and p["core"]["w"] >= MIN_CORE_W and p["core"]["d"] >= MIN_CORE_D for p in plans)
 
 
-def _plans(metrics: dict, lat_core: dict, walkup: bool = False) -> list[dict]:
+def _plans(metrics: dict, lat_core: dict, walkup: bool = False, ground_use: str = "") -> list[dict]:
     from aec_data.floor_layout import plan_floors  # type: ignore
     return plan_floors({**metrics, "units": metrics.get("units_program") or metrics["units"]}, core=True,
-                       lat_core=lat_core, core_wall=lat_core["wall_mm"] / 1000, walkup=walkup)
+                       lat_core=lat_core, core_wall=lat_core["wall_mm"] / 1000, walkup=walkup,
+                       ground_use=ground_use)
 
 
 def _candidate(base: dict, avg_m2: float, rent_psf: float) -> dict[str, Any] | None:
@@ -135,7 +154,7 @@ def _candidate(base: dict, avg_m2: float, rent_psf: float) -> dict[str, Any] | N
     elif not metrics["units"]:
         return None
     lat = _structure_and_units(metrics, body)["lateral_core"]
-    plans = _plans(metrics, lat, walkup)
+    plans = _plans(metrics, lat, walkup, body.ground_use)
     if not _fits(plans):
         return None
     # rent follows the apartments as drawn, so a layout with small units does not earn big-unit rent
@@ -192,7 +211,7 @@ def _walkups(base: dict, want: dict, size: float, rent_psf: float) -> list[dict]
 def options(base: dict, want: dict, rent_psf: float) -> list[dict[str, Any]]:
     """Up to three buildings that differ in something a person can see. Fewer when the lot allows fewer."""
     base = {**base, "use_type": "residential", "units": True, "core": True, "envelope": True, "frame": True,
-            "unit_layout": "corridor"}
+            "unit_layout": "corridor", "ground_use": want.get("ground_use") or ""}
     allowed = int(base["height_limit"] // base["floor_to_floor"])
     size = want.get("avg_unit_m2") or 70.0
     found: dict[tuple, dict] = {}
@@ -203,7 +222,10 @@ def options(base: dict, want: dict, rent_psf: float) -> list[dict[str, Any]]:
                 m = c["metrics"]
                 found.setdefault((m["floors"], m["units"], round(m["footprint_m2"])), c)
     # a narrow lot may only take one stair and no lift, and where both fit they are worth comparing
-    pool = [*found.values(), *_walkups(base, want, size, rent_psf)]
+    # A walk-up has one stair, no lift and — on the lots it is for — no frontage left for a shop, so
+    # a building with a shop asked for is not offered one. Offering it anyway would put a scheme with
+    # no shop beside two that have one, with nothing on the page saying which of them answered.
+    pool = [*found.values(), *([] if base["ground_use"] else _walkups(base, want, size, rent_psf))]
     if not pool:
         return []
 
@@ -295,6 +317,12 @@ def _public(key: str, title: str, c: dict, kept_shallow: bool) -> dict[str, Any]
         "avg_unit_sf": round(c["unit_sf"]), "far_used": m["far_achieved"], "notes": _notes(m, kept_shallow, walkup), "walkup": walkup,
         "plate": [m["plate_w"], m["plate_d"]], "floor_height_m": m["floor_to_floor"],
         "layouts": layouts, "layout_of": layout_of,
+        # The shop is reported BESIDE the apartment rent, not folded into it. `rent_year` has meant
+        # apartment rent on every card ever rendered, and quietly widening it would change what an
+        # existing number means rather than add the new one.
+        **({"ground_use": m["ground_use"], "commercial_sf": round(m["commercial_m2"] * M2_TO_SF),
+            "commercial_rent_year": a["operations"]["other_income_annual"],
+            "ground_floor_height_m": m.get("ground_floor_to_floor")} if m.get("ground_use") else {}),
         "cost": _plain(su.get("total_uses")), "equity": _plain(su.get("equity")), "rent_year": a["operations"]["potential_rent_annual"],
         # worth more than it costs only when the income beats the cap rate a buyer would pay
         "pencils": bool((r.get("yield_on_cost") or 0) > body.exit_cap), "exit_cap": body.exit_cap,

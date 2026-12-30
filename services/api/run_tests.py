@@ -50,7 +50,7 @@ TESTS = ["test_provenance_report", "test_provenance_estimate_leg", "test_answers
          "test_bundle", "test_bundle_preview", "test_asset_rights", "test_desktop", "test_localmode", "test_project_budget", "test_rvt_bridge",
          # R23-JURISDICTION-PACKS — authority-attributed data requirements:
          "test_jurisdiction_packs", "test_jurisdiction_route", "test_jurisdiction_authz",
-         "test_bcf", "test_engines", "test_edge_cases", "test_opendata", "test_nyc_lots", "test_start", "test_generate_units", "test_nyc_code_screen", "test_financials", "test_money", "test_leasemgmt", "test_changeorders",
+         "test_bcf", "test_engines", "test_edge_cases", "test_opendata", "test_nyc_lots", "test_start", "test_ground_use", "test_generate_units", "test_nyc_code_screen", "test_financials", "test_money", "test_leasemgmt", "test_changeorders",
          "test_migrate", "test_alembic_migrations", "test_appraisal", "test_marketing", "test_workflow_gate", "test_due_feed", "test_directory",
          # R22-CLASSIFY-AI — classification coverage + code proposals:
          "test_classify_assist", "test_classify_route",
@@ -114,7 +114,7 @@ TESTS = ["test_provenance_report", "test_provenance_estimate_leg", "test_answers
 #: executed them until 2026-08-02 (ci.yml runs only this file, and the manifest below only
 #: mapped services/api). They need no DB/storage; they run with cwd=services/data.
 DATA_DIR = HERE.parent / "data"
-DATA_TESTS = ["test_analysis", "test_families", "test_floor_layout", "test_massing", "test_walkup_layout"]
+DATA_TESTS = ["test_analysis", "test_families", "test_floor_layout", "test_ground_layout", "test_massing", "test_walkup_layout"]
 
 
 def manifest_problems(tests: list[str] | None = None,

@@ -6,6 +6,35 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### GROUND-USE — a shop, cafe or offices at street level
+
+**Added: street level is a floor of its own.** Ask for "30 apartments over a shop" and the page draws one: a taller
+4.3 m retail storey at grade with a glazed shopfront, its own street door beside a separate residential one, a lobby
+that reaches the pavement without passing through the shop, a stockroom in the back corner, and the apartments
+starting at level 2. A cafe and ground-floor offices work the same way. Before this the page read the request and
+said it would not draw it.
+
+**The shop is a second income stream, not a different building.** Its area, its rent and the height of its storey are
+shown as their own rows on the option card, beside the apartment rent rather than folded into it, and it is costed at
+a retail or office build rate instead of the apartment one. A 24 × 28 m lot gives 3,278 sq ft of retail at about
+$124,500 a year — and costs floors and apartments, which the card now shows honestly: the same sentence without a
+shop gives 9 floors and 54 apartments, with one it gives 8 and 42.
+
+**Five New York code checks the apartment floors do not get**: the fire separation between the shop and the
+apartments above (BC 508.4), the occupant load and whether it needs a second door to the street (BC 1006.2.1), the
+ceiling height under the structure (BC 1208.2), whether the lobby reaches the street independently (BC 1016.2), and
+whether the zoning allows the use at all (ZR 32-10) — flagged to verify, because the lot file does not say whether
+there is a C1 or C2 overlay. A cafe counts four times the people of a shop on the same floor, because assembly is
+counted net and mercantile gross.
+
+**Fixed: a building taller than its height limit.** The floor count divided the height limit by one uniform
+floor-to-floor. With a 4.3 m shop under 3.2 m apartments that is wrong: at a 25.6 m limit it reported 8 floors at a
+true 26.7 m. Across 51 limits tested the old rule described an over-height building on 16 of them.
+
+**A shop is refused where it does not fit, by name and with a reason.** An 18 or 20 ft frontage leaves under 3.1 m
+beside the stair and is turned down; 25 ft and up is fine. Parking at street level is still not drawn and still says
+so — structured parking needs a curb cut, a drive aisle and a ramp.
+
 ### SMALL-LOT — narrow lots get a building
 
 **Added: one-stair walk-ups.** The start page needed about 33 ft of width for two stairs and an elevator, so a

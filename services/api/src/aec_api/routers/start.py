@@ -42,6 +42,7 @@ class StartIn(BaseModel):
     floors: int | None = Field(default=None, ge=1, le=MAX_FLOORS)
     avg_unit_m2: float | None = Field(default=None, ge=25, le=200)
     jurisdiction: Literal["", "nyc"] = ""      # a New York City lot is also screened against its code
+    ground_use: Literal["", "retail", "cafe", "office"] = ""   # a shop, cafe or offices at street level
     land_cost: float = Field(ge=0, le=1e9)
     hard_cost_psf: float = Field(gt=0, le=5000)
     rent_psf_month: float = Field(gt=0, le=100)
@@ -69,8 +70,8 @@ def start_options(body: StartIn):
                           exclude_none=True)
     # without a limit the floor count follows the floor-area ratio, which on a sliver lot runs away
     lot.update(floor_to_floor=3.1, height_limit=min(body.height_limit or 1e9, MAX_FLOORS * 3.1 + 0.01))
-    found = quickstart.options(lot, {"units": body.units, "floors": body.floors, "avg_unit_m2": body.avg_unit_m2},
-                               body.rent_psf_month)
+    found = quickstart.options(lot, {"units": body.units, "floors": body.floors, "avg_unit_m2": body.avg_unit_m2,
+                                     "ground_use": body.ground_use}, body.rent_psf_month)
     return {"options": found, "reason": None if found else
             "No apartment building fits inside these limits, not even a walk-up with one stair, which needs about 18 ft "
             "of width and 40 ft of depth after setbacks. Check the lot size and setbacks. Houses are not covered yet."}

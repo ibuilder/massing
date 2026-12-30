@@ -14,12 +14,15 @@ import type {
 export interface StartBrief {
   units: number | null; floors: number | null; avg_unit_m2: number | null;
   heard: string[]; not_drawn: string[]; other_use: string | null;
+  /** A use the page now DRAWS at street level, rather than refusing. Empty when none was asked for. */
+  ground_use: "" | "retail" | "cafe" | "office";
 }
 /** A lot and its limits in metres, what was asked for, and the money assumptions. */
 export interface StartRequest {
   lot_width: number; lot_depth: number; lot_area?: number; far: number; coverage_max: number;
   front_setback: number; rear_setback: number; side_setback: number; height_limit?: number;
   units?: number; floors?: number; avg_unit_m2?: number; jurisdiction?: "" | "nyc";
+  ground_use?: "" | "retail" | "cafe" | "office";
   land_cost: number; hard_cost_psf: number; rent_psf_month: number; exit_cap: number;
 }
 type Point = [number, number];
@@ -39,6 +42,11 @@ export interface StartOption {
   cost: number | null; equity: number | null; rent_year: number; pencils: boolean; exit_cap: number;
   yield_on_cost: number | null; irr: number | null; equity_multiple: number | null;
   request: MassingParams; walkup: boolean;
+  /** Present only with a shop, cafe or office at street level. `rent_year` stays APARTMENT rent on
+   *  every option, with or without one, so the commercial rent is a second figure rather than a
+   *  silent widening of the first. */
+  ground_use?: "retail" | "cafe" | "office"; commercial_sf?: number;
+  commercial_rent_year?: number; ground_floor_height_m?: number;
 }
 
 /** The buildings offered, or none and why. */

@@ -33,7 +33,11 @@ for text, units, floors, size in [
     got = read_brief(text)
     assert (got["units"], got["floors"], got["avg_unit_m2"]) == (units, floors, size), (text, got)
 cafe = read_brief("24 apartments over a café with parking")
-assert cafe["not_drawn"] == ["a ground-floor shop or cafe", "parking"], cafe      # asked for, said back, never dropped
+# GROUND-USE: the cafe is DRAWN now — its own floor, rent, cost and code checks — so it moves out of
+# the refusal list and into `heard`. Parking at street level still is not drawn, and still says so:
+# the point of that list was never that it was long.
+assert cafe["ground_use"] == "cafe" and cafe["not_drawn"] == ["parking"], cafe
+assert "a cafe at street level" in cafe["heard"], cafe["heard"]
 assert read_brief("a hotel")["other_use"] == "hotel" and read_brief("20 apartments")["other_use"] is None
 
 assert [bedrooms(w, a) for w, a in ((7, 42), (7, 60), (9.9, 85), (12.2, 105))] == [0, 1, 2, 3]

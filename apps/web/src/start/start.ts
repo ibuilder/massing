@@ -153,9 +153,19 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
     drawView();
     const facts = el("dl", "st-facts");
     const mix = Object.entries(o.mix).map(([k, n]) => `${n} ${k === "Studio" ? (n === 1 ? "studio" : "studios") : `${({ 1: "one", 2: "two", 3: "three" } as Record<string, string>)[k.replace("BR", "")] ?? k}-bedroom`}`);
+    // A shop at street level gets its own two rows. Without them the page would show a building whose
+    // cost includes a shop and whose rent does not mention it, which is the shape of every dark
+    // capability this repo has had to find twice.
+    const GROUND = { retail: "Shop", cafe: "Cafe", office: "Offices" } as const;
+    const ground: [string, string][] = o.ground_use
+      ? [[`${GROUND[o.ground_use]} at street level`,
+          `${(o.commercial_sf ?? 0).toLocaleString()} sq ft, floor ${o.ground_floor_height_m ?? 0} m high`],
+         [`Rent a year from the ${GROUND[o.ground_use].toLowerCase()}`, cash(o.commercial_rent_year ?? 0)]]
+      : [];
     for (const [k, v] of [["Apartments", String(o.units)], ["Floors", `${o.floors} (${o.height_ft} ft)`],
       ["Average apartment", `${o.avg_unit_sf.toLocaleString()} sq ft`], ["Whole building", `${o.gross_sf.toLocaleString()} sq ft`],
-      ["Total cost", cash(o.cost)], ["Rent a year", cash(o.rent_year)], ["Yield on cost", pct(o.yield_on_cost)],
+      ...ground,
+      ["Total cost", cash(o.cost)], ["Rent a year from the apartments", cash(o.rent_year)], ["Yield on cost", pct(o.yield_on_cost)],
       ["Cap rate when sold", pct(o.exit_cap)]] as const) {
       const cell = el("div"); cell.append(el("dt", "", k), el("dd", "", v)); facts.append(cell);
     }
@@ -274,6 +284,9 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
         ...(same && nyc.area ? { lot_area: nyc.area } : {}), ...(nyc ? { jurisdiction: "nyc" as const } : {}), ...(inputs.height.value.trim() ? { height_limit: num("height") * FT } : {}),
         ...(brief.units ? { units: Math.min(1000, brief.units) } : {}), ...(brief.floors ? { floors: Math.min(25, brief.floors) } : {}),
         ...(brief.avg_unit_m2 ? { avg_unit_m2: brief.avg_unit_m2 } : {}),
+        // The shop has to be carried from the sentence to the planner. Without this the server read the
+        // brief, said it had heard a shop, and then planned a building without one.
+        ...(brief.ground_use ? { ground_use: brief.ground_use } : {}),
       };
       const r = await api.startOptions(body);
       if (run !== runs) return;

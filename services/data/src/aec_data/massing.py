@@ -15,7 +15,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from . import floor_layout, frame_layout, walkup_layout
+from . import floor_layout, frame_layout, ground_layout, walkup_layout
 from .frame_layout import gridlines
 from .ifc_scaffold import new_project, rect_profile
 
@@ -138,6 +138,7 @@ def compute_massing(p: dict) -> dict[str, Any]:
     coverage = float(p.get("coverage_max", 0.6))
     f2f = float(p.get("floor_to_floor", 3.5))
     height_limit = p.get("height_limit")
+    ground_use = str(p.get("ground_use") or "")
     buildable_poly = None
 
     if poly and len(poly) >= 3:                  # real parcel: area from shoelace, dims from bbox
@@ -175,19 +176,35 @@ def compute_massing(p: dict) -> dict[str, Any]:
 
     max_gfa = lot_area * far
     floors_by_far = max(1, math.ceil(max_gfa / footprint)) if footprint else 1
-    floors_by_height = int(height_limit // f2f) if height_limit else floors_by_far
+    # A shop at street level needs a taller storey than a bedroom, so it spends more of the height
+    # limit than one residential floor would: the limit buys the ground floor FIRST and the rest is
+    # divided by the residential height. Dividing the whole limit by one uniform figure overstates
+    # the floor count on exactly the buildings this option is for.
+    ground_f2f = ground_layout.GROUND_F2F if ground_use else 0.0
+    if height_limit and ground_use:
+        floors_by_height = (1 + int((float(height_limit) - ground_f2f) // f2f)
+                            if float(height_limit) >= ground_f2f else 0)
+    elif height_limit:
+        floors_by_height = int(height_limit // f2f)
+    else:
+        floors_by_height = floors_by_far
     floors = max(1, min(floors_by_far, floors_by_height))
     gfa = min(floors * footprint, max_gfa)
     binding = ("height" if floors_by_height < floors_by_far else
                ("coverage" if footprint >= lot_area * coverage - 1e-6 and floors >= floors_by_far else "FAR"))
     eff = float(p.get("efficiency", 0.82))
     avg_unit = float(p.get("avg_unit_m2", 0) or 0)
-    units = int(gfa * eff / avg_unit) if avg_unit else 0
+    # the apartments are the floors ABOVE the shop: asking the planner for a program sized over the
+    # whole building would name a unit count no floor of it was ever going to hold
+    resi_gfa = max(0.0, gfa - footprint) if ground_use and floors > 1 else gfa
+    units = int(resi_gfa * eff / avg_unit) if avg_unit else 0
 
     return {
         "lot_area_m2": round(lot_area, 1), "far": far, "far_achieved": round(gfa / lot_area, 2),
         "footprint_m2": round(footprint, 1), "plate_w": round(fw, 2), "plate_d": round(fd, 2),
-        "floors": floors, "floor_to_floor": f2f, "building_height_m": round(floors * f2f, 1),
+        "floors": floors, "floor_to_floor": f2f,
+        "building_height_m": round(ground_f2f + (floors - 1) * f2f if ground_use and floors else floors * f2f, 1),
+        **({"ground_use": ground_use, "ground_floor_to_floor": ground_f2f} if ground_use else {}),
         "buildable_gfa_m2": round(gfa, 1), "buildable_gfa_sf": round(gfa * M2_TO_SF),
         "net_sellable_m2": round(gfa * eff, 1), "units": units, "binding_constraint": binding,
         **({"buildable_polygon": buildable_poly} if buildable_poly is not None else {}),
@@ -393,7 +410,20 @@ def _floor_spaces(fac: _ElementFactory, storey, elev, i, fw, fd, n_units, plan):
         for k, u in enumerate(plan["units"], 1):
             fac.make_space(storey, elev, f"L{i + 1} Unit {k:02d}", f"Unit {k:02d}",
                            u["cx"], u["cy"], u["w"], u["d"], "UNIT", poly=u.get("poly"), net=u.get("area"))
-        if plan.get("walkup"):
+        if plan.get("ground_use"):
+            # street level: the shop, the lobby the apartments above are reached through, and the
+            # stockroom behind the shop where the plate leaves room for one. No corridor — nothing
+            # on this floor is reached from one.
+            fac.make_space(storey, elev, f"L{i + 1} {plan['use_name']}", plan["use_name"],
+                           plan["shop"]["cx"], plan["shop"]["cy"], plan["shop"]["w"], plan["shop"]["d"],
+                           "RETAIL" if plan["ground_use"] in ("retail", "cafe") else "OFFICE")
+            fac.make_space(storey, elev, f"L{i + 1} Residential lobby", "Residential lobby",
+                           plan["lobby"]["cx"], plan["lobby"]["cy"], plan["lobby"]["w"], plan["lobby"]["d"],
+                           "CIRCULATION", net=plan["lobby"]["net_m2"])
+            if plan["boh"]:
+                fac.make_space(storey, elev, f"L{i + 1} Stockroom", "Stockroom", plan["boh"]["cx"],
+                               plan["boh"]["cy"], plan["boh"]["w"], plan["boh"]["d"], "STORAGE")
+        elif plan.get("walkup"):
             for key, nm in (("hall", "Hall"), ("entry", "Entrance")):
                 if r := plan[key]:
                     fac.make_space(storey, elev, f"L{i + 1} {nm}", nm, r["cx"], r["cy"], r["w"], r["d"], "CIRCULATION")
@@ -455,6 +485,23 @@ def _floor_envelope(fac: _ElementFactory, storey, elev, fw, fd, wwr, plan=None):
         if walkup and y1 < 0 and (entry := plan["entry"]):
             fac.add_door(wall, elev, entry["cx"], y1, "Street door")
             x1 = plan["units"][0]["poly"][-1][0]          # the street apartment's left edge
+        if plan and plan.get("ground_use") and y1 < 0 and y1 == y2:
+            # the street elevation of a shop is not a ribbon window: it is a shopfront, glass from
+            # near the floor to the ceiling line across the shop's frontage, with its own door beside
+            # the one the apartments are reached through. Both doors face the street, which is what
+            # makes the ground_egress_separate check above true rather than hopeful.
+            fac.add_door(wall, elev, plan["lobby"]["cx"], y1, "Residential street door")
+            fac.add_door(wall, elev, plan["shop"]["cx"], y1, f"{plan['use_name']} street door")
+            shop = plan["shop"]
+            sf_h = min(ground_layout.STOREFRONT_HEAD, fac.f2f - 0.4) - ground_layout.STOREFRONT_SILL
+            front = fac.add_planar("IfcWindow", storey, elev + ground_layout.STOREFRONT_SILL,
+                                   shop["cx"] - shop["w"] / 2, y1, shop["cx"] + shop["w"] / 2, y2,
+                                   0.95, 0.05, sf_h)
+            try:
+                front.OverallWidth, front.OverallHeight = shop["w"] * 0.95, sf_h
+            except Exception:            # noqa: BLE001 — attributes are optional
+                pass
+            continue
         win = fac.add_planar("IfcWindow", storey, elev + sill, x1, y1, x2, y2, 0.9, 0.05,
                              win_h)
         length = math.hypot(x2 - x1, y2 - y1) or 1.0
@@ -582,7 +629,8 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
                  frame: bool = False, bay: float = 7.5, units: bool = False,
                  envelope: bool = False, wwr: float = 0.4, core: bool = False,
                  unit_layout: str = "grid", members: dict | None = None,
-                 parking: int = 0, parcel_polygon: list | None = None) -> str:
+                 parking: int = 0, parcel_polygon: list | None = None,
+                 ground_use: str = "") -> str:
     """Write an IFC4 model: site → building → one storey + slab per level. Each floor gets either a
     single floor-plate space, or — with `units=True` — the floor subdivided into per-unit IfcSpaces
     (the proforma's unit count), so areas/COBie/rent are grounded in real apartments. With
@@ -615,7 +663,10 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
         want = {**metrics, "units": metrics.get("units_program") or metrics["units"]}
         if floor_layout.uses_corridor(unit_layout, core):
             plans = floor_layout.plan_floors(want, core=core, lat_core=lat_core, core_wall=core_wall,
-                                             walkup=unit_layout == "walkup")
+                                             walkup=unit_layout == "walkup", ground_use=ground_use)
+            if ground_use and not plans:
+                raise ValueError(ground_layout.problem(fw, fd, ground_use)
+                                 or f"a {ground_use} at street level needs at least two floors")
         else:
             grid = floor_layout.grid_counts(want)
 
@@ -639,8 +690,15 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
             t = (core_wall or 0.2) / 2
             layout = frame_layout.grid_frame(fw, fd, bay, side, (cx - w / 2 - t, cy - d / 2 - t, cx + w / 2 + t,
                                                                 cy + d / 2 + t) if core else None)
+    # A shop needs a 3 m ceiling and the services above it, so its storey is taller than a bedroom's
+    # and everything above it sits that much higher. `_ElementFactory.f2f` is read at call time by
+    # every element, so the walls, glass, columns and shafts of THIS storey take the ground height
+    # and the floors above take the residential one.
+    ground_f2f = (plans[0]["f2f"] if plans[0] is not None and plans[0].get("ground_use") else f2f)
+    elevations = [0.0 if i == 0 else ground_f2f + (i - 1) * f2f for i in range(floors)]
     for i in range(floors):
-        elev = i * f2f
+        elev = elevations[i]
+        fac.f2f = ground_f2f if i == 0 else f2f
         storey = ifcopenshell.api.run("root.create_entity", model, ifc_class="IfcBuildingStorey",
                                       name=f"Level {i + 1}")
         storey.Elevation = elev
