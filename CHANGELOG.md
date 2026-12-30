@@ -19,10 +19,19 @@ ship the page, leaves the link out.
 **Fixed: a broken public site was only found after a merge.** Pull requests now build the demo and check its size, and
 its budget is worked out from the app's in `bundle-budget.mjs`, so raising one raises both.
 
-**Security: pyarrow 26.0.1** clears a critical flaw in its Brotli decoder (CVE-2026-111497), published after the last merge.
-
 **Fixed: edge columns reached past the facade.** They now stand inside the facade wall, on floors with and without an
 apartment plan, and the second stair and the end apartment's door make room. Existing projects change when regenerated.
+
+### The public demo stops reporting two failures that are not failures, and pyarrow is patched
+
+**Security: pyarrow 25.0.0 to 26.0.1** (CVE-2026-111497, critical: an out-of-bounds write in its bundled Brotli
+decoder). The container scan on `main` was failing on it.
+
+**Fixed: opening an IFC in the public demo ended in "couldn't add to project: upload -> 405".** The demo has no
+server. It now shows the model and says the file stayed on your computer.
+
+**Fixed: the demo said "pins did not load" on every visit.** That request had no demo data, and the empty list it got
+back was the wrong shape.
 
 ### Opening an IFC in the browser, and the viewer with its side panel closed
 
