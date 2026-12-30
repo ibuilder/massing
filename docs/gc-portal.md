@@ -91,7 +91,9 @@ and stamped to the activity timeline. **Approved/executed CORs flow into the con
 every trade the model's building needs and the project does not have. `GET …/bidding/scope-coverage` compares the
 packages with the building and with each other: missing trades, sections nobody carries, work bought twice, and
 exclusions that point at a trade not on the job. Coverage works without a model, reports `model_checked: false`,
-and then skips the missing-trade check. The engine is `services/api/src/aec_api/trade_scopes.py`; the panel is
+and then skips the missing-trade check. `POST …/bidding/scope-choices` sets `wall_system` (`masonry`, `panel`,
+`curtain_wall`) or `stairs_by` (`metals`, `concrete`) and rewrites only the affected packages; it returns 409, with
+nothing changed, if one is closed or has a bid. The engine is `services/api/src/aec_api/trade_scopes.py`; the panel is
 described in [Records and registers](user-guide/modules.md#trade-scopes-who-carries-what).
 
 ## Financials

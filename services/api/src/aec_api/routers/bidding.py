@@ -2,7 +2,10 @@
 their bid_package and compute low/high/avg/spread + flag the low bidder."""
 from __future__ import annotations
 
-from fastapi import APIRouter, Body, Depends
+from typing import Literal
+
+from fastapi import APIRouter, Body, Depends, HTTPException
+from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from .. import bid_leveling
@@ -64,6 +67,32 @@ def write_trade_scopes(pid: str, db: Session = Depends(get_db), user: str = Depe
         db.commit()
     return {"created": made["created"], "already_present": made["already_present"],
             "decisions": made["decisions"], "coverage": trade_scopes.coverage(db, pid, facts)}
+
+
+class ScopeChoices(BaseModel):
+    wall_system: Literal["masonry", "panel", "curtain_wall"] | None = None
+    stairs_by: Literal["metals", "concrete"] | None = None
+
+
+@router.post("/projects/{pid}/bidding/scope-choices")
+def set_scope_choices(pid: str, body: ScopeChoices, db: Session = Depends(get_db),
+                      user: str = Depends(require_role("editor"))):
+    """FACADE-SCOPE — choose the exterior wall system, or who builds the stairs, and rewrite the packages that
+    turn on it. Writes the package that carries the work if there is none; other edits are kept. An omitted
+    choice is left as it is. 409 without a source IFC, or when an affected package is closed or has a bid."""
+    from .. import pid_lock, trade_scopes
+    from ..deps import open_source_ifc
+
+    facts = trade_scopes.building_facts(open_source_ifc(db, pid))
+    with pid_lock.mutating(pid):
+        try:
+            did = trade_scopes.choose(db, pid, facts, user, **body.model_dump())
+        except trade_scopes.ScopesOut as e:
+            raise HTTPException(409, f"Already closed or bid on: {e}. Nothing was changed. Send bidders an "
+                                     "addendum, or reopen the package and remove its bids first.") from e
+        db.commit()
+    return {"changed": did["changed"], "created": did["created"],
+            "coverage": trade_scopes.coverage(db, pid, facts)}
 
 
 @router.post("/projects/{pid}/bidding/packages/{rid}/invite")

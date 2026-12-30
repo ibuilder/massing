@@ -80,7 +80,12 @@ The panel then reads the packages against the building and each other, and lists
 - shared work a trade dropped, such as its own firestopping;
 - an exclusion that hands work to a trade that is not on the job.
 
-Choices the model cannot settle, such as a fire pump or the facade system, come back under **Decide before
+Two choices are yours to make at the top of the panel: the **Exterior wall** (masonry, wall panels or curtain wall)
+and who builds the **Stairs**. Picking one updates only the packages it affects and keeps your other edits. Masonry
+gets its own package; wall panels go in the roofing and waterproofing package, and curtain wall in the glazing one.
+If an affected package is closed or already has a bid, nothing changes and the panel names it.
+
+Other choices the model cannot settle, such as a fire pump or the foundations, come back under **Decide before
 sending** and are never defaulted into a contract. **Without a model the panel cannot see a missing trade, and it
 says so.** A subcontract awarded from a bid prints that package's scope as its Exhibit A.
 

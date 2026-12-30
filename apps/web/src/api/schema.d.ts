@@ -4858,6 +4858,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{pid}/bidding/scope-choices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Set Scope Choices
+         * @description FACADE-SCOPE — choose the exterior wall system, or who builds the stairs, and rewrite the packages that
+         *     turn on it. Writes the package that carries the work if there is none; other edits are kept. An omitted
+         *     choice is left as it is. 409 without a source IFC, or when an affected package is closed or has a bid.
+         */
+        post: operations["set_scope_choices_projects__pid__bidding_scope_choices_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{pid}/bidding/scope-coverage": {
         parameters: {
             query?: never;
@@ -24332,6 +24354,13 @@ export interface components {
              */
             push: boolean;
         };
+        /** ScopeChoices */
+        ScopeChoices: {
+            /** Wall System */
+            wall_system?: ("masonry" | "panel" | "curtain_wall") | null;
+            /** Stairs By */
+            stairs_by?: ("metals" | "concrete") | null;
+        };
         /** SensitivityIn */
         SensitivityIn: {
             assumptions: components["schemas"]["Assumptions"];
@@ -33102,6 +33131,46 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Body_invite_bidders_projects__pid__bidding_packages__rid__invite_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_scope_choices_projects__pid__bidding_scope_choices_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-user"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                pid: string;
+            };
+            cookie?: {
+                aec_token?: string | null;
+            };
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ScopeChoices"];
             };
         };
         responses: {
