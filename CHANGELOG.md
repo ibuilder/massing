@@ -6,6 +6,11 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### Optional companion kits in the README and on the landing page
+
+`README.md` and `docs/index.html` now list optional iBuilder companion kits for Excel, Word and Claude, along with the
+free Trade-Gap Matrix and the Master Builder skill. Massing itself is unchanged.
+
 ### Four dependency updates
 
 boto3 1.43.97, anthropic 1.6.0 and lxml 6.2.1 in the API, and tauri-plugin-shell 2.4.0 in the desktop

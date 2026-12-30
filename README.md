@@ -58,7 +58,7 @@
 
 ![Generate a building from a zoning envelope, then underwrite the deal](docs/img/generate-build.gif)
 
-**[▶ Live demo](https://massing.build/app/)** · **[⬇ Download (Win/macOS/Linux)](https://github.com/ibuilder/massing/releases/latest)** · **[📚 Guides](https://massing.build/guide.html)** · **[📄 Project page](https://massing.build/)**
+**[▶ Live demo](https://massing.build/app/)** · **[⬇ Download (Win/macOS/Linux)](https://github.com/ibuilder/massing/releases/latest)** · **[📚 Guides](https://massing.build/guide.html)** · **[📄 Project page](https://massing.build/)** · [Companion kits](#companion-templates-and-kits)
 
 ### Quickstart — self-host the full stack
 
@@ -389,6 +389,23 @@ Every feature here was run against the sample model. The latest end-to-end proof
 299 slabs missing `LoadBearing` → the authoring round-trip edited them → republish → IDS
 re-validated **PASS (299/299)** with the slab's pin GUID unchanged. Regressions: web `tsc`,
 API smoke test, and Python compile all green.
+
+## Companion templates and kits
+
+Massing is free and MIT-licensed, and it stays complete on its own. If you want similar workflows in Excel and Word, or help with paperwork in Claude, iBuilder sells optional companion kits. They are separate products with their own license terms.
+
+**Start free:**
+- [The Trade-Gap Matrix](https://ibuilder.gumroad.com/l/nvxnd?utm_source=github&utm_medium=readme&utm_campaign=massing) is a three-page PDF listing 46 items that fall between subcontracts and naming the package that should own each one.
+- [Master Builder](https://github.com/ibuilder/master-builder) is a Claude skill for reasoning through a project from raw land to design, construction, handover and operations.
+
+| If you're working on | Kit | What's in it |
+|---|---|---|
+| Underwriting a development | [Developer Pro Forma Workbook](https://ibuilder.gumroad.com/l/mhxbq?utm_source=github&utm_medium=readme&utm_campaign=massing) | Monthly ground-up model with loan draws, returns, sensitivities and a JV waterfall |
+| Estimating and preconstruction | [Preconstruction & Estimating Kit](https://ibuilder.gumroad.com/l/wcqha?utm_source=github&utm_medium=readme&utm_campaign=massing) | Estimate by CSI division with escalation and contingency, general conditions, bid packages, VE log, GMP exhibit |
+| Monthly billing | [Pay App & SOV Pack](https://ibuilder.gumroad.com/l/tefpho?utm_source=github&utm_medium=readme&utm_campaign=massing) | Schedule of values, pay applications, retainage, stored materials and lien waivers |
+| Changes and notices | [Change Order Kit](https://ibuilder.gumroad.com/l/mlwck?utm_source=github&utm_medium=readme&utm_campaign=massing) | Change events with notice deadlines, PCO pricing, T&M tickets and seven letters and forms |
+| Closeout | [Closeout Manual Kit](https://ibuilder.gumroad.com/l/axgom?utm_source=github&utm_medium=readme&utm_campaign=massing) | Closeout tracker, warranty register, turnover manual and seven letters |
+| Everyday PM paperwork in Claude | [Claude Skills for Builders](https://ibuilder.gumroad.com/l/mggrzi?utm_source=github&utm_medium=readme&utm_campaign=massing) | Five task skills: RFIs, bid leveling, pay app review, submittal registers and change orders |
 
 ## Licensing
 
