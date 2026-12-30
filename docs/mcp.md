@@ -42,8 +42,8 @@ The MCP SDK is an **optional** dependency (the platform is offline-first and doe
 enable the server:
 
 ```bash
-pip install "mcp[cli]"
 cd services/api
+pip install -r requirements-mcp.txt
 PYTHONPATH=src DATABASE_URL=postgresql://… python mcp_server.py     # stdio server
 ```
 
@@ -57,12 +57,22 @@ Claude Desktop (`claude_desktop_config.json`):
       "args": ["/path/to/services/api/mcp_server.py"],
       "env": {
         "PYTHONPATH": "/path/to/services/api/src",
-        "DATABASE_URL": "postgresql://user:pass@host/db"
+        "DATABASE_URL": "postgresql://user:pass@host/db",
+        "AEC_RBAC": "1",
+        "AEC_MCP_USER": "you@firm.com"
       }
     }
   }
 }
 ```
+
+`AEC_MCP_USER` is the member the agent acts for: it sees that person's projects and has their role. With
+`AEC_RBAC=1` the server refuses to start without it. Set it to `api-key` only if the agent should have full
+access to every project. The server trusts this setting rather than checking a login, so anyone who can edit
+the config can change it.
+
+Arguments are checked against each tool's published schema. Unknown fields, wrong types and out-of-range
+values are refused, and every run is audited whether or not it succeeds.
 
 The tool logic lives in `aec_api.mcp_tools` and reuses the same engines the HTTP API does, so an
 agent's reads and writes go through the exact same validation and workflow gates as the UI — nothing
