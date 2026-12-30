@@ -212,7 +212,7 @@ Highlights, all **built and verified** in this repo unless noted:
   zoning envelope (lot, FAR, coverage, setbacks, height
   limit, floor-to-floor) and the platform computes the buildable program (footprint, floors, GFA,
   units, **binding constraint**) and **generates a real IFC4 model** in one call — optionally with a
-  **concrete structural frame** (columns + beams on a bay grid), **planned apartment floors** (corridor,
+  **concrete structural frame** (columns + beams fitted to the floor plan), **planned apartment floors** (corridor,
   core and both stairs placed first, then units with real walls and doors, so the units priced are the units drawn), a
   **facade envelope** (walls + ribbon windows at a WWR, feeding the energy model), and a **service
   core** (elevator + stair + MEP risers) — then publishes it and solves a **starter acquisition

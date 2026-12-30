@@ -527,13 +527,21 @@ def _structure_and_units(metrics: dict, body: MassingIn) -> dict:
                                           rec["lateral_system"])
     reconcile_units(metrics, units=body.units, unit_layout=body.unit_layout, core=body.core,
                     lat_core=rec["lateral_core"])
+    plans = None
+    if body.units and metrics["units"] and uses_corridor(body.unit_layout, body.core):
+        lat = rec["lateral_core"]
+        plans = plan_floors({**metrics, "units": metrics["units_program"]}, core=body.core, lat_core=lat,
+                            core_wall=lat["wall_mm"] / 1000)
+    if plans and body.frame:
+        # columns follow the plan, so a bay can run longer than asked for: size for the span it really is
+        from aec_data.frame_layout import plan_frame  # type: ignore
+        frame = plan_frame(float(metrics["plate_w"]), float(metrics["plate_d"]), plans, bay=body.bay_m,
+                           side=max(s["side_mm"] for s in rec["column_schedule"]) / 1000)
+        if frame["max_span_m"] > body.bay_m:
+            rec = {**st.recommend(metrics["building_height_m"], metrics["floors"], frame["max_span_m"], body.use_type),
+                   "lateral_core": rec["lateral_core"]}
     if body.jurisdiction == "nyc" and body.use_type != "commercial":
         from .. import nyc_code_screen
-        plans = None
-        if body.units and metrics["units"] and uses_corridor(body.unit_layout, body.core):
-            lat = rec["lateral_core"]
-            plans = plan_floors({**metrics, "units": metrics["units_program"]}, core=body.core, lat_core=lat,
-                                core_wall=lat["wall_mm"] / 1000)
         metrics["code_screen"] = nyc_code_screen.screen(
             metrics, plans, wwr=body.wwr, envelope=body.envelope, front_setback_m=body.front_setback,
             slab_m=rec["members_mm"]["slab"] / 1000)

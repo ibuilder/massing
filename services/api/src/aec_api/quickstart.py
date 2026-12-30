@@ -231,9 +231,7 @@ def bedrooms(width_m: float, area_m2: float) -> int:
 
 def _notes(metrics: dict, kept_shallow: bool = False) -> list[str]:
     """What the drawn building leaves open, and each code check it fails."""
-    out = ["Apartments are drawn as open shells. Bedroom counts are what each size could hold, not a room layout.",
-           "Columns in the model follow a regular grid that is not fitted to the plan yet, so some stand in a corridor, "
-           "an apartment or occasionally a stair."]
+    out = ["Apartments are drawn as open shells. Bedroom counts are what each size could hold, not a room layout."]
     if kept_shallow:
         out.append("Kept to 65 ft deep so rooms get daylight. A courtyard or a second wing could use more of the lot.")
     screen = metrics.get("code_screen")

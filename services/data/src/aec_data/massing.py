@@ -15,7 +15,8 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from . import floor_layout
+from . import floor_layout, frame_layout
+from .frame_layout import gridlines
 from .ifc_scaffold import new_project, rect_profile
 
 M2_TO_SF = 10.7639
@@ -242,14 +243,6 @@ def pack_parking(poly: list, bldg_w: float, bldg_d: float, n: int,
     return stalls
 
 
-def gridlines(extent: float, bay: float) -> list[float]:
-    """Evenly-spaced grid line positions across `extent` (centred on 0) with spacing ≈ `bay` —
-    columns land on both edges and the interior. Returns n+1 coordinates for n bays."""
-    n = max(1, round(extent / max(0.5, bay)))
-    step = extent / n
-    return [round(-extent / 2 + i * step, 3) for i in range(n + 1)]
-
-
 class _ElementFactory:
     """The element builders the massing generators share — each method writes ONE IFC product
     (placement + extruded-profile body + spatial containment) into a storey. Bound to a single
@@ -412,18 +405,21 @@ def _floor_spaces(fac: _ElementFactory, storey, elev, i, fw, fd, n_units, plan):
                        0.0, 0.0, fw, fd, "PLATE")
 
 
-def _floor_frame(fac: _ElementFactory, storey, elev, gx, gy, col_side):
-    """Concrete frame for one floor: columns on the grid + beams both ways. `col_side` is this
-    storey's tapered column section (metres) from the R3 schedule, or None for the default."""
-    for x in gx:
-        for y in gy:
-            fac.add_column(storey, elev, x, y, side=col_side)
-    for y in gy:                       # beams along X
-        for j in range(len(gx) - 1):
-            fac.add_beam(storey, elev, gx[j], y, gx[j + 1], y)
-    for x in gx:                       # beams along Y
-        for j in range(len(gy) - 1):
-            fac.add_beam(storey, elev, x, gy[j], x, gy[j + 1])
+def _floor_frame(fac: _ElementFactory, storey, elev, layout, col_side):
+    """Concrete frame for one floor from `frame_layout`. `col_side` is this storey's tapered column
+    section (metres) from the R3 schedule, or None for the default."""
+    for x, y in layout["columns"]:
+        fac.add_column(storey, elev, x, y, side=col_side)
+    for x1, y1, x2, y2 in layout["beams"]:
+        fac.add_beam(storey, elev, x1, y1, x2, y2)
+
+
+def _open_core(fw, fd, lat_core):
+    """(w, d, cx, cy) of the core on a floor with no unit plan: to the rear, off the facade. Sized by the
+    lateral core (structure.lateral_core) when provided, else the default."""
+    cw = min(7.0, fw * 0.4) if not lat_core.get("plan_w_m") else min(float(lat_core["plan_w_m"]), fw * 0.6)
+    cd = min(5.0, fd * 0.5) if not lat_core.get("plan_d_m") else min(float(lat_core["plan_d_m"]), fd * 0.6)
+    return cw, cd, 0.0, fd / 2 - cd / 2 - 1.0
 
 
 def _floor_envelope(fac: _ElementFactory, storey, elev, fw, fd, wwr):
@@ -453,10 +449,7 @@ def _floor_core(fac: _ElementFactory, storey, elev, i, fw, fd, bay, lat_core, co
     planned unit floor (`plan`) the core and second stair take the slots the plan left for them, and
     the ceiling mains run in the corridor instead of through apartments."""
     f2f = fac.f2f
-    # lateral core sizes the core when provided (structure.lateral_core), else the default
-    cw = min(7.0, fw * 0.4) if not lat_core.get("plan_w_m") else min(float(lat_core["plan_w_m"]), fw * 0.6)
-    cd = min(5.0, fd * 0.5) if not lat_core.get("plan_d_m") else min(float(lat_core["plan_d_m"]), fd * 0.6)
-    ccx, ccy = 0.0, fd / 2 - cd / 2 - 1.0    # core to the rear, off the facade
+    cw, cd, ccx, ccy = _open_core(fw, fd, lat_core)
     if plan is not None:
         c = plan["core"]
         cw, cd, ccx, ccy = c["w"], c["d"], c["cx"], c["cy"]
@@ -498,7 +491,7 @@ def _floor_core(fac: _ElementFactory, storey, elev, i, fw, fd, bay, lat_core, co
                         predefined="AIRTERMINAL", name="Diffuser")
     # A2 — a SECOND means of egress, placed at the opposite corner from the rear core so the
     # two stairs are remote (≥⅓-diagonal separation, IBC 1007.1.1) — two code-positioned exits.
-    esx, esy = -fw / 2 + 1.6, -(fd / 2 - cd / 2 - 1.0)
+    esx, esy = -fw / 2 + 1.3 + max(0.3, fac.col / 2), -(fd / 2 - cd / 2 - 1.0)   # clear of the end columns
     esd = min(4.0, fd * 0.45)
     if plan is not None:
         esx, esy, esd = plan["stair2"]["cx"], plan["stair2"]["cy"], plan["stair2"]["d"]
@@ -548,7 +541,7 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
     """Write an IFC4 model: site → building → one storey + slab per level. Each floor gets either a
     single floor-plate space, or — with `units=True` — the floor subdivided into per-unit IfcSpaces
     (the proforma's unit count), so areas/COBie/rent are grounded in real apartments. With
-    `frame=True`, also generate a concrete structural frame on a ~`bay`-metre column grid. With
+    `frame=True`, also generate a concrete structural frame with ~`bay`-metre bays, fitted to the unit plans. With
     `envelope=True`, wrap each floor in perimeter facade walls + ribbon windows at the given
     window-to-wall ratio `wwr`. With `core=True`, add the service core (shafts, stairs, MEP).
     `parking` stalls go on a Site Parking storey, packed into `parcel_polygon` when given.
@@ -585,8 +578,15 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
                           beam_w=float(mem.get("beam_width_m", 0.4)),
                           beam_d=float(mem.get("beam_depth_m", 0.6)))
 
-    gx = gridlines(fw, bay)
-    gy = gridlines(fd, bay)
+    if frame:
+        side = max(col_schedule, default=fac.col)
+        if plans[0] is not None:
+            layout = frame_layout.plan_frame(fw, fd, plans, bay=bay, side=side)
+        else:
+            w, d, cx, cy = _open_core(fw, fd, lat_core)
+            t = (core_wall or 0.2) / 2
+            layout = frame_layout.grid_frame(fw, fd, bay, side, (cx - w / 2 - t, cy - d / 2 - t, cx + w / 2 + t,
+                                                                cy + d / 2 + t) if core else None)
     for i in range(floors):
         elev = i * f2f
         storey = ifcopenshell.api.run("root.create_entity", model, ifc_class="IfcBuildingStorey",
@@ -600,7 +600,7 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
             # taper: pick this storey's column side from the schedule (base floor = index 0), clamp
             # to the last entry for any floors beyond the schedule length
             col_side = col_schedule[min(i, len(col_schedule) - 1)] if col_schedule else None
-            _floor_frame(fac, storey, elev, gx, gy, col_side)
+            _floor_frame(fac, storey, elev, layout, col_side)
         if envelope:
             _floor_envelope(fac, storey, elev, fw, fd, wwr)
         if core:
