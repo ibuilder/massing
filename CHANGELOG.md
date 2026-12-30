@@ -6,6 +6,38 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### LOT-LIVE — the city lot lookup met the real service for the first time
+
+`nyc_lots.py` reads NYC PLUTO through the Socrata client, and had only ever been exercised against
+recorded fixtures because the networks it was built on blocked `data.cityofnewyork.us`. Looked up
+against the live service: `120 Broadway, Manhattan` → one lot (bbl 1000477501, C5-5, special district
+LM, 49,614 sf, 167.92 × 310.08 ft, FAR 10/15/15, built 30.07, INDIVIDUAL LANDMARK); `100 Broadway` →
+two candidates, Brooklyn and Manhattan, nothing chosen; bbl `4087790057` → one lot, Queens, R2A.
+
+**Zero field-name differences.** PLUTO 26v3 serves all 27 columns the module reads, and the
+`BROADWAY` fixture in `services/api/test_nyc_lots.py` matches the live row field for field — the
+recorded answers were right, so there was nothing to fix. *What was missing was any way to ask the
+question again*, which is the same state the item existed to end. `NYC_LOT_LIVE=1` now runs a live
+probe: it checks every column the module reads, **derived from its source by AST** so a field added
+tomorrow is probed without anyone remembering to list it, and re-runs the three lookups. It stays out
+of the suite, which must not depend on a city server being up; what no offline suite can catch is an
+upstream rename, and that limit is written beside the probe rather than left implied. Three mutations
+red, including a column the module reads that PLUTO does not serve.
+
+**The first draft of the ambiguous case was not ambiguous** — PLUTO has no `100 MAIN STREET`, so the
+case the item named was measured against a row that does not exist, and a nonexistent address returns
+the same empty candidate list as a typo.
+
+### START-LINK — the start page had no way in from the app
+
+`/start.html` takes an idea, a lot size or a New York address and returns up to three buildings and a
+package — the one entry point needing neither a project nor an account. It was named in `README.md`,
+the user guide and the CHANGELOG, and nowhere in `apps/web/src`, so the only way to reach it was to
+type the URL. The welcome dialog now offers it, beside Guides rather than as a fourth tile, because
+the three tiles run a callback and stay in the app while this navigates away. Hidden when
+`VITE_PAGES` is set: `vite.config.ts` omits the `start` input in that build, so the page is not built
+and a link there would 404 for every first-run visitor of the public demo.
+
 ### Opening an IFC in the browser, and the viewer with its side panel closed
 
 **Fixed: opening an IFC never finished.** On a cross-origin-isolated page, which is what both the Docker image and the

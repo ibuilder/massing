@@ -7,6 +7,10 @@
  */
 import { escapeHtml as esc } from "./feedback";
 
+/** The GitHub Pages build does not BUILD `start.html` (see `vite.config.ts`), so the link to it is
+ *  hidden there rather than offered as a 404. Spelled as `ui/empty.ts` spells it. */
+const IS_DEMO = !!import.meta.env.VITE_PAGES;
+
 const KEY = "aec-onboarded";
 const TOUR_AFTER_SIGNIN = "aec-tour-after-signin";
 
@@ -125,7 +129,27 @@ export function showWelcome(ctx: OnboardCtx): void {
   const tour = document.createElement("button");
   tour.className = "file-btn"; tour.textContent = "Take a 60-second tour";
   tour.onclick = () => { ov.remove(); startTour(); };
-  foot.append(guides, skip, tour);
+  foot.append(guides);
+  // START-LINK — the start page shipped with no way into it from the app. Only README, the user
+  // guide and the CHANGELOG named it, so the one entry point that needs neither a project nor an
+  // account was reachable solely by typing the URL.
+  //
+  // It sits BESIDE the guides link rather than in the tile grid above, because the three tiles are
+  // in-app actions that run a callback and leave you in the app, and this navigates away to another
+  // page. A tile that behaved unlike its three neighbours would be the louder mistake.
+  //
+  // Hidden in the GitHub Pages build, and that is not a style choice: `vite.config.ts` omits the
+  // `start` input entirely when `VITE_PAGES` is set, so the page is NOT BUILT there and the link
+  // would 404. `ui/empty.ts` reads the same flag the same way.
+  if (!IS_DEMO) {
+    const start = document.createElement("a");
+    start.href = `${import.meta.env.BASE_URL}start.html`;
+    start.className = "tool-btn"; start.textContent = "✨ Start from an idea";
+    start.style.cssText = "text-decoration:none";
+    start.title = "Describe a building or give a lot size or New York address — no project or account needed";
+    foot.append(start);
+  }
+  foot.append(skip, tour);
   card.append(foot);
 
   ov.append(card);

@@ -32,6 +32,7 @@ def fake_fetch(domain, dataset, where, q, order, limit):
     return answer.pop(0)
 
 
+_real_fetch = opendata._fetch                  # LOT-LIVE's probe puts this back
 opendata._fetch = fake_fetch
 
 for text, want in {
@@ -107,4 +108,89 @@ with TestClient(app) as c:
     opendata._fetch = down
     r = c.get("/opendata/nyc-lot", params={"address": "120 Broadway"})
     assert r.status_code == 502 and "secret" not in r.text, r.text
+
+# ---------------------------------------------------------------------------------------------
+# LOT-LIVE — the live probe. OPT-IN, and it must stay that way.
+#
+# Everything above mocks the feed, which is right: the suite must not depend on a city server
+# being up, and `run_tests.py` passes no environment, so none of this runs there. But an offline
+# suite cannot notice the one thing that actually breaks this module — PLUTO renaming a column.
+# Until 2026-12-30 nothing here had ever met the real service, and the fixtures above were
+# *believed* to be real 26v3 rows rather than known to be.
+#
+# They were right. Measured that day against data.cityofnewyork.us/64uk-42ks (PLUTO 26v3), every
+# column this module reads existed and `120 BROADWAY` came back bbl 1000477501, C5-5, special
+# district LM, 49,614 sf, 167.92 x 310.08 ft, FAR 10/15/15, built 30.07, INDIVIDUAL LANDMARK —
+# the BROADWAY fixture above, field for field. **Zero differences**, so there was nothing to fix
+# in `nyc_lots.py`; what was missing was any way to ask the question again.
+#
+# So: `NYC_LOT_LIVE=1 python test_nyc_lots.py` asks it. The column set is DERIVED from
+# `nyc_lots.py` by AST rather than listed here, because a hand list is a list somebody stopped
+# widening — a field added to `_normalize` tomorrow is probed without anyone remembering to add
+# it. What the probe cannot do is run itself; that is the honest limit of an offline suite, and
+# naming it is better than a green tick that means "nobody has looked since December".
+# ---------------------------------------------------------------------------------------------
+def _columns_read() -> set[str]:
+    """Every PLUTO column `nyc_lots` reads, from its source. `row.get("x")`, `_num(row, "x")`,
+    and the `row[k] for k in (...)` tuples."""
+    import ast
+    import pathlib
+    tree = ast.parse(pathlib.Path(nyc_lots.__file__).read_text(encoding="utf-8"))
+    cols: set[str] = set()
+    for n in ast.walk(tree):
+        # row.get("x") / row.get("x") or ...
+        if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr == "get"
+                and isinstance(n.func.value, ast.Name) and n.func.value.id == "row"
+                and n.args and isinstance(n.args[0], ast.Constant)
+                and isinstance(n.args[0].value, str)):
+            cols.add(n.args[0].value)
+        # _num(row, "x")
+        if (isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == "_num"
+                and len(n.args) == 2 and isinstance(n.args[1], ast.Constant)
+                and isinstance(n.args[1].value, str)):
+            cols.add(n.args[1].value)
+        # [row[k] for k in ("zonedist1", ...) if row.get(k)]
+        if isinstance(n, ast.comprehension) and isinstance(n.iter, (ast.Tuple, ast.List)):
+            for e in n.iter.elts:
+                if isinstance(e, ast.Constant) and isinstance(e.value, str):
+                    cols.add(e.value)
+    return cols
+
+
+if os.environ.get("NYC_LOT_LIVE") == "1":                 # never in the suite; see the note above
+    import json
+    import urllib.request
+    opendata._fetch = _real_fetch                          # put the real client back
+
+    want = _columns_read()
+    assert len(want) >= 18, f"the AST walk found only {len(want)} columns — it stopped reaching them"
+    assert {"lotarea", "residfar", "zonedist1", "bbl"} <= want, sorted(want)
+
+    url = (f"https://{nyc_lots.DOMAIN}/resource/{nyc_lots.DATASET}.json"
+           f"?$limit=1&$where=bbl=1000477501")
+    with urllib.request.urlopen(url, timeout=30) as fh:    # noqa: S310 — fixed https host above
+        live_row = json.load(fh)[0]
+    # Socrata omits a column that is null on the sampled row, so absence is only evidence when the
+    # value would have been present: ask for each column explicitly and let the server reject it.
+    missing = []
+    for col in sorted(want):
+        probe = (f"https://{nyc_lots.DOMAIN}/resource/{nyc_lots.DATASET}.json"
+                 f"?$limit=1&$select={col}")
+        try:
+            with urllib.request.urlopen(probe, timeout=30) as fh:
+                json.load(fh)
+        except Exception as e:                             # noqa: BLE001 — the message is the finding
+            missing.append(f"{col} ({e})")
+    assert not missing, ("PLUTO no longer serves column(s) this module reads — fix nyc_lots.py: "
+                         + "; ".join(missing))
+
+    ordinary = nyc_lots.lookup(address="120 Broadway, Manhattan")
+    assert ordinary["lot"] and ordinary["lot"]["bbl"] == "1000477501", ordinary
+    ambiguous = nyc_lots.lookup(address="100 Broadway")    # Brooklyn and Manhattan both have one
+    assert ambiguous["lot"] is None and len(ambiguous["candidates"]) >= 2, ambiguous
+    by_bbl = nyc_lots.lookup(bbl="4087790057")
+    assert by_bbl["lot"] and by_bbl["lot"]["borough"] == "Queens", by_bbl
+    print(f"NYC LOTS LIVE OK - {len(want)} columns served, PLUTO "
+          f"{live_row.get('version')}; ordinary/ambiguous/bbl all behaved")
+
 print("NYC LOTS OK - address parsing, unit conversion, FAR by use, ambiguity, near misses, input safety, feed down")
