@@ -6,6 +6,21 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### WIDE-COLUMN — no column stands in a doorway
+
+**Fixed: in a very tall building of small apartments, a column could land in a doorway.** Columns run the full height
+of the building, so one line has to suit every floor; where two floors hold different numbers of apartments their
+demising walls sit on different spacings, and past about 0.95 m of column the keep-clear zones around the two floors'
+doors interlock and leave nowhere to put a line. The frame planner used to give up at that point and fall back to an
+even grid that had never looked at a door. Over 760 test buildings, 7 of them put a column in a doorway; none does
+now.
+
+**How.** A line may now be chosen on the understanding that a door can slide along its own wall, and the door is then
+actually moved — up to about 1.3 m, always staying inside its own apartment and clear of both party walls. Moving a
+door is a last resort: any building whose doors already clear a line keeps that line and every door exactly where it
+was, which is 753 of the 760. The start page plans the frame too now, so the plan on the option card shows the door the
+downloaded model builds.
+
 ### GROUND-USE — a shop, cafe or offices at street level
 
 **Added: street level is a floor of its own.** Ask for "30 apartments over a shop" and the page draws one: a taller

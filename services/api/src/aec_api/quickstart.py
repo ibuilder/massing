@@ -153,10 +153,17 @@ def _candidate(base: dict, avg_m2: float, rent_psf: float) -> dict[str, Any] | N
             return None
     elif not metrics["units"]:
         return None
-    lat = _structure_and_units(metrics, body)["lateral_core"]
-    plans = _plans(metrics, lat, walkup, body.ground_use)
+    rec = _structure_and_units(metrics, body)
+    plans = _plans(metrics, rec["lateral_core"], walkup, body.ground_use)
     if not _fits(plans):
         return None
+    if body.frame and not walkup and plans and plans[0]:
+        # The frame moves a door where a column would otherwise stand in it, so the plan this page
+        # draws has to be planned with the frame too. Without this the option card shows a door the
+        # downloaded model does not have.
+        from aec_data.frame_layout import plan_frame  # type: ignore
+        plan_frame(metrics["plate_w"], metrics["plate_d"], plans, bay=body.bay_m,
+                   side=max(s["side_mm"] for s in rec["column_schedule"]) / 1000)
     # rent follows the apartments as drawn, so a layout with small units does not earn big-unit rent
     unit_sf = metrics["avg_unit_drawn_m2"] * M2_TO_SF
     body = body.model_copy(update={"rent_per_unit_month": round(rent_psf * unit_sf)})
