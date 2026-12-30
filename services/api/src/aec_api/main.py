@@ -345,10 +345,11 @@ def _warn_unowned_sources() -> None:
     except Exception as e:  # noqa: BLE001
         logging.getLogger("aec").warning("source_ifc audit did not run: %s", e)
         return
-    if ids:
+    for i in range(0, len(ids), 50):            # every id is named, in lines of a readable length
         logging.getLogger("aec").critical(
             "SECURITY: %d project(s) have a source_ifc outside their own model directory. Review them, "
-            "then re-upload the model or clear source_ifc: %s", len(ids), ", ".join(ids[:50]))
+            "then re-upload the model or clear source_ifc (%d-%d): %s",
+            len(ids), i + 1, min(i + 50, len(ids)), ", ".join(ids[i:i + 50]))
 
 
 @asynccontextmanager
