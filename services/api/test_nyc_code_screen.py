@@ -89,6 +89,28 @@ with TestClient(app) as c:
     assert ny.screen({**tall, "floors": 3, "plate_w": 16.0}, plans, wwr=0.4)["checks"][1]["status"] == "fail"      # over 2,500 sq ft
     assert c.post("/generate/massing/preview", json={**GOOD, **row, "height_limit": 16}).status_code == 422
 
+    # a compact elevator building is measured on its one stair, or on its interlocking pair
+    slim = {"lot_width": 7.6, "lot_depth": 19.8, "far": 9, "coverage_max": 1, "floor_to_floor": 3.1, "unit_layout": "compact", "avg_unit_m2": 55, "wwr": 0.5}
+    s1, w = run(**slim, height_limit=18.7)
+    assert s1["counts"]["fail"] == 0 and w["single_stair"]["status"] == "verify" and "exit_separation" not in w, s1["checks"]
+    s2, w = run(**slim, height_limit=27.95)
+    assert s2["counts"]["fail"] == 0 and w["exit_separation"]["status"] == "ok" and w["exit_separation"]["limit"] == 15
+    assert w["stair_shaft"]["status"] == "verify" and "single_stair" not in w
+    from aec_data import compact_layout as cl  # noqa: E402
+    one, pair = [cl._strip(7.6, 19.8, 2, False, k, 3.1) for k in (1, 2)]
+    lot = {**base, "plate_w": 7.6, "plate_d": 19.8, "lot_area_m2": 232.3, "far": 2.0}
+    for floors, wide in ((7, 7.6), (5, 12.0)):             # a seventh floor, or more than 2,000 sq ft, needs the second stair
+        got = {k["id"]: k["status"] for k in ny.screen({**lot, "floors": floors, "plate_w": wide}, [one] * floors, wwr=0.4)["checks"]}
+        assert got["single_stair"] == "fail", (floors, wide, got)
+    near = {**pair, "doors": [{**d, "y": d["y"] * 0.5} if d.get("name", "").startswith("Stair") else d for d in pair["doors"]]}
+    got = {k["id"]: k["status"] for k in ny.screen({**lot, "floors": 9}, [near] * 9, wwr=0.4)["checks"]}
+    assert got["exit_separation"] == "fail", got
+    # ZR 23-52: 2,500 sq ft at 2.0 is 7.35 homes, so seven; three-quarters of one more counts
+    assert ny.most_homes(2500 * ny.SF, 2.0) == 7 and ny.most_homes(2635 * ny.SF, 2.0) == 8 and ny.most_homes(7500 * ny.SF, 2.4) == 26
+    got = {k["id"]: k for k in ny.screen({**lot, "floors": 6}, [one] * 6, wwr=0.4)["checks"]}
+    assert (got["homes"]["value"], got["homes"]["limit"], got["homes"]["status"]) == (12, 7, "verify"), got["homes"]
+    assert c.post("/generate/massing/preview", json={**GOOD, **slim, "height_limit": 18.7, "jurisdiction": ""}).status_code == 422
+
     # opt-in: nobody outside NYC is measured against NYC's rules
     plain = c.post("/generate/massing/preview", json={**GOOD, "jurisdiction": ""}).json()["metrics"]
     assert "code_screen" not in plain

@@ -138,7 +138,7 @@ def unit_area(u: dict) -> float:
 
 
 def plan_floors(metrics: dict, *, core: bool = False, lat_core: dict | None = None,
-                core_wall: float = 0.0, walkup: bool = False) -> list[dict[str, Any]]:
+                core_wall: float = 0.0, walkup: bool = False, compact: bool = False) -> list[dict[str, Any]]:
     """A plan per floor for the whole program. The program's units are shared so every one of them
     is asked for (32 over 5 floors is 7/7/6/6/6, not 6 on each)."""
     floors, program = int(metrics["floors"]), int(metrics.get("units") or 0)
@@ -146,6 +146,9 @@ def plan_floors(metrics: dict, *, core: bool = False, lat_core: dict | None = No
     if walkup:
         from . import walkup_layout
         return walkup_layout.plan_floors(metrics, _split(program, floors), target)
+    if compact:
+        from . import compact_layout
+        return compact_layout.plan_floors(metrics, program, target)
     fw, fd = float(metrics["plate_w"]), float(metrics["plate_d"])
     return [plan_floor(fw, fd, n, core=core, lat_core=lat_core, core_wall=core_wall, target_unit_m2=target)
             for n in _split(program, floors)]
@@ -154,7 +157,7 @@ def plan_floors(metrics: dict, *, core: bool = False, lat_core: dict | None = No
 def uses_corridor(unit_layout: str, core: bool) -> bool:
     """A cored unit floor is always corridor-planned: the plain grid has no way to reach a unit and
     nowhere to put the core except on top of one."""
-    return unit_layout in ("corridor", "walkup") or core
+    return unit_layout in ("corridor", "walkup", "compact") or core
 
 
 def reconcile_units(metrics: dict, *, units: bool, unit_layout: str = "grid", core: bool = False,
@@ -168,7 +171,7 @@ def reconcile_units(metrics: dict, *, units: bool, unit_layout: str = "grid", co
     if uses_corridor(unit_layout, core):
         lat = lat_core or {}
         plans = plan_floors(metrics, core=core, lat_core=lat, core_wall=float(lat.get("wall_mm") or 0) / 1000,
-                            walkup=unit_layout == "walkup")
+                            walkup=unit_layout == "walkup", compact=unit_layout == "compact")
         placed = [u for p in plans for u in p["units"]]
         drawn, area = len(placed), sum(unit_area(u) for u in placed)
     metrics["units_program"], metrics["units"] = program, drawn
@@ -197,6 +200,9 @@ def outline(fw: float, fd: float, plan: dict[str, Any]) -> dict[str, Any]:
     if plan.get("walkup"):
         from . import walkup_layout
         return walkup_layout.outline(fw, fd, plan)
+    if plan.get("compact"):
+        from . import compact_layout
+        return compact_layout.outline(fw, fd, plan)
     def rect(r: dict) -> list[float]:
         return [round(v, 3) for v in (r["cx"] - r["w"] / 2, r["cy"] - r["d"] / 2,
                                       r["cx"] + r["w"] / 2, r["cy"] + r["d"] / 2)]

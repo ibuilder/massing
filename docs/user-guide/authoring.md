@@ -99,7 +99,8 @@ not checked. It is an early-design screen, not a code review.
 
 **For a first look with no project**, open `/start.html` on your Massing server. Describe an apartment building in a
 sentence, give the lot size or a New York address, and press **Show buildings**. You get up to three that fit. A lot
-about 18 to 33 ft wide can get a walk-up with one stair and no elevator, which the building department must confirm. Read the
+about 18 to 33 ft wide can get a walk-up with one stair and no elevator. In New York, a lot about 20 to 55 ft wide can
+also get an elevator building with its stairs in the middle. The building department must confirm either one. Read the
 list under **Check before relying on this** first: it names every limit and price that is still a starting value.
 **Download the package** gives you the model, drawings, pro forma and draft trade scopes. **Save as a project** needs
 you to be signed in, and generates the same building so you can carry on in the app.

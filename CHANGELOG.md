@@ -6,6 +6,21 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### NARROW-LOT — elevator buildings on New York lots 20 to 55 ft wide
+
+**Added: a compact elevator layout.** On a 50 ft lot the corridor and its two far-apart stairs took most of the floor,
+and a 25 ft lot stopped at a four-story walk-up. The stairs, elevator and a short hall now stand mid-floor, where
+there is no daylight, and apartments take the street and the back: one to five a floor, up to twelve floors.
+It follows New York's own stair rules, so it is offered only there. One stair serves up to six stories and 2,000 sq ft
+a floor. Anything larger gets two interlocking stairs with doors at least 15 ft apart.
+
+**Added: the zoning limit on apartments.** Outside special density areas, New York allows one apartment for every
+680 sq ft of permitted floor area (ZR 23-52). The start page no longer offers a New York building with more,
+or one that fails a code check while another on the same lot passes.
+
+**Added: a check against real buildings.** `services/api/test_nyc_approved.py` runs eleven lots where the city
+approved a new building. The generator now comes within 15% of the approved number of apartments on nine; it was four.
+
 ### The MCP server works with a current SDK, and checks what an agent sends it
 
 **Fixed: no agent could use the MCP server.** With SDK 2.x it stopped at startup and reported the SDK as "not

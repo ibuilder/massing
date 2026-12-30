@@ -63,7 +63,7 @@ def start_brief(body: BriefIn):
 @router.post("/start/options", dependencies=[Depends(rate_limited("start", 60))])
 def start_options(body: StartIn):
     """Up to three buildings for the lot, each with its floor plan, cost and return. An empty list with a
-    `reason` when none fits. A lot too narrow for two stairs and a lift is offered a one-stair walk-up."""
+    `reason` when none fits. A narrow lot is offered a one-stair walk-up and, in New York, a compact elevator building."""
     lot = body.model_dump(include={"lot_width", "lot_depth", "lot_area", "far", "coverage_max", "front_setback",
                                    "rear_setback", "side_setback", "jurisdiction", "land_cost", "hard_cost_psf", "exit_cap"},
                           exclude_none=True)
@@ -85,8 +85,10 @@ def start_package(body: PackageIn):
             or (r.lot_area or 0) > 22_500 or r.far > 15 or not 0 < (r.height_limit or 1e9) <= 80 \
             or r.floor_to_floor < 2.5 or r.bay_m < 5 or not 25 <= r.avg_unit_m2 <= 200:
         raise HTTPException(422, "Ask for a package with one of the options this page offered.")
-    r = r.model_copy(update={"units": True, "core": True, "envelope": True, "frame": r.unit_layout != "walkup",
-                             "unit_layout": "walkup" if r.unit_layout == "walkup" else "corridor", "parking": 0})
+    r = r.model_copy(update={"units": True, "core": True, "envelope": True, "frame": r.unit_layout not in ("walkup", "compact"),
+                             "unit_layout": r.unit_layout if r.unit_layout in ("walkup", "compact") else "corridor", "parking": 0})
+    if r.unit_layout == "compact" and r.jurisdiction != "nyc":
+        raise HTTPException(422, "Ask for a package with one of the options this page offered.")
     name = " ".join(re.sub(r"[^\w .,&'-]", " ", body.name).split()).strip("-' ") or "First study"
     if not _BUILDING.acquire(timeout=20):
         raise HTTPException(503, "Several packages are being made right now. Try again in a minute.",

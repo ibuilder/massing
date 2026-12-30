@@ -44,12 +44,19 @@ export function drawLot(lot: Lot, plate?: [number, number]): SVGElement {
 
 /** Where in a room a label sits clearest: the point farthest from any wall, sideways counting double because
  *  the text is wider than it is tall, and nearest the middle among equals. All in screen directions. */
-function openSpot([x0, y0, x1, y1]: [number, number, number, number], walls: { a: [number, number]; b: [number, number] }[]): [number, number] {
+function openSpot([x0, y0, x1, y1]: [number, number, number, number], walls: { a: [number, number]; b: [number, number] }[],
+  shape?: [number, number][]): [number, number] {
   const mid: [number, number] = [(x0 + x1) / 2, (y0 + y1) / 2];
   let best = mid, room = -1;
+  // a room that steps around the stair has corners of its box that belong to something else
+  const inside = ([x, y]: [number, number]) => !shape || shape.reduce((odd, [ax, ay], i) => {
+    const [bx, by] = shape[(i + 1) % shape.length]!;
+    return (ay > y) !== (by > y) && x < ax + (y - ay) * (bx - ax) / (by - ay) ? !odd : odd;
+  }, false);
   const off = (p: [number, number]) => Math.hypot(p[0] - mid[0], p[1] - mid[1]);
   for (let i = 1; i < 10; i++) for (let j = 1; j < 10; j++) {
     const p: [number, number] = [x0 + (x1 - x0) * i / 10, y0 + (y1 - y0) * j / 10];
+    if (!inside(p)) continue;
     let near = Math.min(p[0] - x0, x1 - p[0], 2 * (p[1] - y0), 2 * (y1 - p[1]));
     for (const { a, b } of walls) {
       const dx = b[0] - a[0], dy = b[1] - a[1], len = dx * dx + dy * dy || 1;
@@ -80,7 +87,7 @@ export function drawFloor(o: StartOption, fl: StartFloor | undefined = o.layouts
   const [W, H] = turn ? [d, w] : [w, d];
   svg.setAttribute("viewBox", `${-W / 2 - pad} ${-H / 2 - pad} ${W + 2 * pad} ${H + 2 * pad}`);
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", `${floorsOf(o, o.layouts.indexOf(fl))}: ${fl.units.length} ${fl.units.length === 1 ? "apartment" : "apartments"}, ${o.walkup ? "one stair and no elevator" : "an elevator and two stairs"}`);
+  svg.setAttribute("aria-label", `${floorsOf(o, o.layouts.indexOf(fl))}: ${fl.units.length} ${fl.units.length === 1 ? "apartment" : "apartments"}, ${o.walkup ? "one stair and no elevator" : fl.stairs.length > 1 ? "an elevator and two stairs" : "an elevator and one stair"}`);
   const at = ([x, y]: [number, number]): [number, number] => turn ? [y, x] : [x, -y];
   const box = (r: number[], attrs: Attrs) => {
     const [a, b] = [at([r[0]!, r[1]!]), at([r[2]!, r[3]!])];
@@ -95,6 +102,7 @@ export function drawFloor(o: StartOption, fl: StartFloor | undefined = o.layouts
   box(fl.corridor, { fill: "#e4d284" });
   box(fl.core, { fill: "#e4d284" });
   if (fl.entry) box(fl.entry, { fill: "#e4d284" });
+  if (fl.service) box(fl.service, { fill: "#efe3ae" });
   for (const s of fl.stairs) {
     box(s, { fill: "none", stroke: INK, "stroke-width": 0.06 });
     const [x0, y0, x1, y1] = s as [number, number, number, number], along = x1 - x0 > y1 - y0;
@@ -117,16 +125,15 @@ export function drawFloor(o: StartOption, fl: StartFloor | undefined = o.layouts
     for (const dr of wl.doors) line([dr.at[0] - ux * dr.w / 2, dr.at[1] - uy * dr.w / 2],
       [dr.at[0] + ux * dr.w / 2, dr.at[1] + uy * dr.w / 2], { stroke: TRACE, "stroke-width": wl.t + 0.1 });
   }
+  for (const [x, y] of fl.columns ?? []) box([x - 0.2, y - 0.2, x + 0.2, y + 0.2], { fill: INK });
   // a phone shows the whole floor in about 270 px, so its labels are larger in metres, up to what an apartment holds
   const narrowest = Math.min(...fl.units.map(({ rect: r }) => turn ? r[3]! - r[1]! : r[2]! - r[0]!));
   const size = window.innerWidth < 640 ? Math.max(0.5, Math.min(W / 24, narrowest / 5.6)) : Math.min(0.85, Math.max(0.5, W / 42));
   for (const u of fl.units) {
     const [x0, y0, x1, y1] = u.rect as [number, number, number, number];
-    // an apartment that steps around the stair is labelled in its part away from the stair
-    const from = u.poly ? Math.max(x0, ...fl.stairs.map((s) => s[2]!)) : x0;
-    const [p, q] = [at([from, y0]), at([x1, y1])];
+    const [p, q] = [at([x0, y0]), at([x1, y1])];
     const c = openSpot([Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])],
-      fl.walls.map((wl) => ({ a: at(wl.a), b: at(wl.b) })));
+      fl.walls.map((wl) => ({ a: at(wl.a), b: at(wl.b) })), u.poly?.map(at));
     const base = { x: c[0], "text-anchor": "middle", "font-size": size, "paint-order": "stroke", stroke: "#fffbe8", "stroke-width": size / 3 };
     add(svg, "text", { ...base, y: c[1] }, u.bedrooms ? `${u.bedrooms} bedroom` : "Studio");
     add(svg, "text", { ...base, y: c[1] + size * 1.15 }, `${Math.round(u.area_m2 * 10.7639)} sq ft`);

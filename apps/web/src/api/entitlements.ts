@@ -24,10 +24,12 @@ export interface StartRequest {
 }
 type Point = [number, number];
 /** One planned floor in metres, origin at the plate centre, y towards the back of the lot. A walk-up has no
- *  `lift`, an `entry` passage on its ground floor, and apartments whose real outline is `poly`. */
+ *  `lift`. Walk-ups and compact buildings have an `entry` passage on the ground floor and apartments whose real
+ *  outline is `poly`; a compact one can also have a `service` room and `columns`. */
 export interface StartFloor {
   units: { rect: number[]; poly?: Point[]; area_m2: number; bedrooms: number }[];
-  corridor: number[]; core: number[]; lift: number[] | null; entry?: number[] | null; stairs: number[][];
+  corridor: number[]; core: number[]; lift: number[] | null; entry?: number[] | null; service?: number[] | null; stairs: number[][];
+  columns?: Point[];
   walls: { a: Point; b: Point; t: number; core: boolean; doors: { at: Point; w: number }[] }[];
 }
 /** One building. Floors can hold different numbers of apartments, so `layouts` lists each different floor
@@ -38,7 +40,7 @@ export interface StartOption {
   plate: Point; floor_height_m: number; layouts: StartFloor[]; layout_of: number[];
   cost: number | null; equity: number | null; rent_year: number; pencils: boolean; exit_cap: number;
   yield_on_cost: number | null; irr: number | null; equity_multiple: number | null;
-  request: MassingParams; walkup: boolean;
+  request: MassingParams; walkup: boolean; compact?: boolean; stairs?: number;
 }
 
 /** The buildings offered, or none and why. */

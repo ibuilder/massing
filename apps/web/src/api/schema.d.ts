@@ -21965,7 +21965,7 @@ export interface paths {
         /**
          * Start Options
          * @description Up to three buildings for the lot, each with its floor plan, cost and return. An empty list with a
-         *     `reason` when none fits. A lot too narrow for two stairs and a lift is offered a one-stair walk-up.
+         *     `reason` when none fits. A narrow lot is offered a one-stair walk-up and, in New York, a compact elevator building.
          */
         post: operations["start_options_start_options_post"];
         delete?: never;

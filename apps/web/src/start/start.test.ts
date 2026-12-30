@@ -164,6 +164,15 @@ describe("start page", () => {
     expect(svg.getAttribute("aria-label")).toContain("one stair and no elevator");
     expect(svg.querySelectorAll("rect")).toHaveLength(5);
     expect(Number(svg.querySelector("text")!.getAttribute("x"))).toBeGreaterThan(-11);
+    // a compact building: one stair or two, its services room and columns, and a label inside the apartment's real outline
+    const mid = { ...flat, lift: [-1, -3, 1, -1], stairs: [[-3, 2, 3, 3], [-3, 3.2, 3, 4.2]], entry: null, service: [-14, -9, -10, -3],
+      columns: [[0, 8.6]] as [number, number][], walls: [],
+      units: [{ rect: [-14, 1, 0, 9], poly: [[-3, 1], [-3, 5], [0, 5], [0, 9], [-14, 9], [-14, 1]] as [number, number][], area_m2: 90, bedrooms: 1 }] };
+    const two = drawFloor(option({ compact: true, layouts: [mid] }))!;
+    expect(two.getAttribute("aria-label")).toContain("an elevator and two stairs");
+    expect(drawFloor(option({ compact: true, layouts: [{ ...mid, stairs: [mid.stairs[0]!] }] }))!.getAttribute("aria-label")).toContain("an elevator and one stair");
+    expect(two.querySelectorAll("rect")).toHaveLength(8);
+    expect(Number(two.querySelector("text")!.getAttribute("x"))).toBeLessThan(-3);
     // a deep plan lies down with the street at the left, and an empty room is labelled in its middle
     const deep = option({ plate: [8, 20], layouts: [{ ...flat, walls: [], units: [{ rect: [-4, -10, 4, 0], area_m2: 80, bedrooms: 1 }] }] });
     expect([lyingDown(deep), lyingDown(option())]).toEqual([true, false]);

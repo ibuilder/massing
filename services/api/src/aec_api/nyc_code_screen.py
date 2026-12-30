@@ -84,6 +84,16 @@ def zoning_envelope(district: str | None, lot_width_ft: float | None = None) -> 
     return out
 
 
+#: ZR 23-52: the most apartments a lot may hold is its allowed residential floor area over this many square feet.
+#: It does not apply in special density areas (much of Manhattan and Downtown Brooklyn) or to senior housing.
+UNIT_FACTOR_SF = 680
+
+
+def most_homes(lot_area_m2: float, far: float) -> int:
+    """Dwelling units ZR 23-52 allows. A fraction of three-quarters or more counts as one."""
+    return int(lot_area_m2 / SF * far / UNIT_FACTOR_SF + 0.25 + 1e-6)
+
+
 def _check(cid: str, name: str, status: str, value: Any, limit: Any, unit: str, section: str, source: str,
            note: str = "") -> dict[str, Any]:
     return {"id": cid, "name": name, "status": status, "value": value, "limit": limit, "unit": unit,
@@ -185,6 +195,43 @@ def _one_stair(plans: list[dict], fw: float, fd: float, floors: int) -> list[dic
     return out
 
 
+def _compact(plans: list[dict], fw: float, fd: float, floors: int) -> list[dict]:
+    """Chapter 10 for an elevator building with its stair, or interlocking pair of stairs, in the middle."""
+    area_sf, stairs = fw * fd / SF, len(plans[0]["stairs"])
+    occupants = math.ceil(area_sf / 200)
+    if stairs == 1:
+        allowed = floors <= 6 and area_sf <= 2000.5
+        out = [_check("single_stair", "One stair for the whole building", "verify" if allowed else "fail", round(area_sf), 2000,
+                      "sf/floor", "BC 1006.3.2 item 7, 1016.3.1", BC10,
+                      "Allowed at six stories or fewer, in Type I or II construction, with a public hall between the "
+                      "apartments and the stair. Confirm both.")]
+    else:
+        apart = min(math.dist(*((d["x"], d["y"]) for d in p["doors"] if d.get("name", "").startswith("Stair"))) for p in plans)
+        out = [_limit("exit_separation", "Distance between the two stair doors", apart / FT, 15, "ft", "BC 1007.1.1 exception 3", BC10,
+                      "For interlocking stairs in an apartment building.", at_least=True),
+               _check("stair_shaft", "Fire rating around and between the interlocking stairs", "verify", None, 2, "hours",
+                      "BC 1007.1.1 exception 3", BC10, "Masonry or an approved equal, on the outside walls and between the two stairs.")]
+    out.append(_limit("corridor_width", "Hall width", plans[0]["corridor_w"] / 0.0254, 36 if occupants <= 50 else 44, "in",
+                      "BC 1020.2", BC10, at_least=True))
+    walk = inside = 0.0
+    for p in plans:
+        ways = [d for d in p["doors"] if d.get("name", "").startswith("Stair")]
+        for i, u in enumerate(p["units"], 1):
+            d = next(d for d in p["doors"] if d["unit"] == i)
+            across = max(abs(x - d["x"]) + abs(y - d["y"]) for x, y in u["poly"])
+            inside = max(inside, across)
+            walk = max(walk, across + min(abs(d["x"] - s["x"]) + abs(d["y"] - s["y"]) for s in ways))
+    out += [_limit("travel", "Longest walk to a stair", walk / FT, 200, "ft", "BC 1017.2", BC10),
+            _limit("unit_travel", "Longest walk inside a unit", inside / FT, 125, "ft", "BC 1006.2.1", BC10,
+                   "Common path allowed from an apartment with one door."),
+            _limit("unit_occupants", "Occupants in the largest unit",
+                   math.ceil(max(u["area"] for p in plans for u in p["units"]) / SF / 200), 20, "people",
+                   "BC 1006.2.1", BC10, "Above this an apartment needs a second way out."),
+            _check("stair_width", "Clear width each stair must provide", "verify", 36, 36, "in", "BC 1011.2, 1005.3.1", BC10,
+                   f"{occupants} occupants a floor. Stair flights are not modelled, so confirm the drawn stair.")]
+    return out
+
+
 def screen(metrics: dict, plans: list[dict] | None, *, wwr: float, front_setback_m: float = 0.0,
            slab_m: float = 0.3, envelope: bool = False) -> dict[str, Any]:
     """Screen a generated building. `plans` are floor_layout plans, or None when units are not laid out."""
@@ -196,6 +243,8 @@ def screen(metrics: dict, plans: list[dict] | None, *, wwr: float, front_setback
     if plans:
         if all(p.get("walkup") and p["units"] for p in plans):
             checks += _one_stair(plans, fw, fd, floors)
+        elif all(p.get("compact") and p["units"] for p in plans):
+            checks += _compact(plans, fw, fd, floors)
         elif all(p["core"] and p["stair2"] for p in plans):
             # every floor, keeping the worst: the floor with fewest units can have the longest walk
             worst: dict[str, dict] = {}
@@ -219,6 +268,11 @@ def screen(metrics: dict, plans: list[dict] | None, *, wwr: float, front_setback
                        "BC 1208.3.2", BC12, "Each apartment needs one room of this size.", at_least=True),
                 _limit("unit_width", "Narrowest unit", min(u["w"] for u in units) / FT, 8, "ft", "BC 1208.1", BC12,
                        at_least=True)]
+            if metrics.get("lot_area_m2") and metrics.get("far"):
+                checks.append(_limit("homes", "Apartments on the lot", len(units), most_homes(metrics["lot_area_m2"], metrics["far"]),
+                                     "homes", "ZR 23-52", ZR + "23-52",
+                                     "Allowed floor area over 680 sq ft each. Not a limit in special density areas, which "
+                                     "include most of Manhattan, or for senior housing.", otherwise="verify"))
             if envelope:                                 # the ribbon window is 90% of the wall length
                 from aec_data.floor_layout import window_band  # type: ignore
                 sill, h = window_band(f2f, wwr)
@@ -232,7 +286,7 @@ def screen(metrics: dict, plans: list[dict] | None, *, wwr: float, front_setback
                            at_least=True)]
     if envelope:
         share = wwr * 0.9 * 100
-        if plans and plans[0].get("walkup"):             # blank side walls
+        if plans and (plans[0].get("walkup") or plans[0].get("compact")):      # blank side walls
             share *= fw / (fw + fd)
         low_rise = floors <= 3               # R-2 of three storeys or fewer follows the residential provisions
         status = "verify" if low_rise else "ok" if share <= 30 else "verify" if share <= 40 else "fail"
@@ -258,7 +312,7 @@ def screen(metrics: dict, plans: list[dict] | None, *, wwr: float, front_setback
                              FC5, "Applies to flat roofs up to 100 ft high; keep it free of equipment and solar."))
     tally = {s: sum(c["status"] == s for c in checks) for s in ("ok", "fail", "verify")}
     assumes = ASSUMES
-    if plans and plans[0].get("walkup"):
+    if plans and (plans[0].get("walkup") or plans[0].get("compact")):
         assumes = [ASSUMES[0], "The side walls have no windows, and the ground floor has its own way in from the street."]
     return {"jurisdiction": "nyc", "checks": checks, "counts": tally, "assumes": assumes, "not_covered": unchecked,
             "note": "An early-design screen, not a code review or approval. A registered design professional "
