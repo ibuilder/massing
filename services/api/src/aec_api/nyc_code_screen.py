@@ -23,6 +23,7 @@ FT, SF = 0.3048, 0.09290304
 _DOB = "https://www.nyc.gov/assets/buildings/"
 BC10 = _DOB + "codes-pdf/cons_codes_2022/2022BC_Chapter10_EgressWBwm.pdf"
 BC12 = _DOB + "codes-pdf/cons_codes_2022/2022BC_Chapter12_InteriorEnvironmentWBwm.pdf"
+BC30 = _DOB + "codes-pdf/cons_codes_2022/2022BC_Chapter30_ElevatorsWBwm.pdf"
 FC5 = "https://www.nyc.gov/assets/fdny/downloads/pdf/about/chapter-5-2022.pdf"
 ECC = _DOB + "pdf/envelope25.pdf"
 ZR = "https://zr.planning.nyc.gov/article-ii/chapter-3/"
@@ -97,6 +98,9 @@ def _limit(cid, name, value, limit, unit, section, source, note="", at_least=Fal
 def _window_run(u: dict, fw: float, fd: float) -> float:
     """Metres of the drawn ribbon windows this unit actually has. Each facade carries one ribbon, centred,
     over 90% of its length, so a corner unit loses some of the long side and gains part of the short one."""
+    if u.get("glass_w"):                                 # a walk-up has windows only at its two ends
+        return float(u["glass_w"])
+
     def overlap(centre: float, size: float, facade: float) -> float:
         return max(0.0, min(centre + size / 2, 0.45 * facade) - max(centre - size / 2, -0.45 * facade))
     run = overlap(u["cx"], u["w"], fw)
@@ -150,6 +154,37 @@ def _egress(plan: dict, fw: float, fd: float, floors: int, height_ft: float) -> 
     return out
 
 
+def _one_stair(plans: list[dict], fw: float, fd: float, floors: int) -> list[dict]:
+    """Chapter 10 for a walk-up with a single stair, plus the elevator rule that caps its height."""
+    area_sf, most = fw * fd / SF, max(len(p["units"]) for p in plans)
+    allowed = floors <= 4 and area_sf <= 2500.5 and most <= 3
+    out = [_check("single_stair", "One stair for the whole building", "verify" if allowed else "fail", round(area_sf), 2500,
+                  "sf/floor", "BC 1006.3.2 item 6", BC10,
+                  "Allowed at four stories or fewer and three apartments a floor, in Type I or II construction, when every "
+                  "apartment has a window on the street or a lawful yard. Confirm all of these."),
+           _limit("elevator", "Stories without an elevator", floors, 4, "stories", "BC 3002.4", BC30,
+                  "Five stories or more need one."),
+           _limit("corridor_width", "Hall and entrance width", plans[0]["corridor_w"] / 0.0254, 36, "in", "BC 1020.2", BC10,
+                  at_least=True)]
+    # right-angle path from the farthest corner, across the apartment to its door and on to the stair door
+    walk = 0.0
+    for p in plans:
+        stair = next(d for d in p["doors"] if not d["unit"])
+        for i, u in enumerate(p["units"], 1):
+            d = next(d for d in p["doors"] if d["unit"] == i)
+            inside = max(abs(x - d["x"]) + abs(y - d["y"]) for x, y in u["poly"])
+            walk = max(walk, inside + abs(d["x"] - stair["x"]) + abs(d["y"] - stair["y"]))
+    out.append(_limit("travel", "Longest walk to the stair", walk / FT, 50, "ft", "BC Table 1006.3.2", BC10,
+                      "The table's one-exit limit for the second and third stories; confirm whether it applies to this building.",
+                      otherwise="verify"))
+    out.append(_limit("unit_occupants", "Occupants in the largest unit",
+                      math.ceil(max(u["area"] for p in plans for u in p["units"]) / SF / 200), 20, "people",
+                      "BC 1006.2.1", BC10, "Above this an apartment needs a second way out."))
+    out.append(_check("stair_width", "Clear width the stair must provide", "verify", 36, 36, "in", "BC 1011.2, 1005.3.1", BC10,
+                      f"{math.ceil(area_sf / 200)} occupants a floor. Stair flights are not modelled, so confirm the drawn stair."))
+    return out
+
+
 def screen(metrics: dict, plans: list[dict] | None, *, wwr: float, front_setback_m: float = 0.0,
            slab_m: float = 0.3, envelope: bool = False) -> dict[str, Any]:
     """Screen a generated building. `plans` are floor_layout plans, or None when units are not laid out."""
@@ -159,7 +194,9 @@ def screen(metrics: dict, plans: list[dict] | None, *, wwr: float, front_setback
     checks = [_limit("ceiling", "Floor to underside of slab", (f2f - slab_m) / FT, 8, "ft", "BC 1208.2", BC12,
                      "Ceiling finishes and ducts come out of this.", at_least=True)]
     if plans:
-        if all(p["core"] and p["stair2"] for p in plans):
+        if all(p.get("walkup") and p["units"] for p in plans):
+            checks += _one_stair(plans, fw, fd, floors)
+        elif all(p["core"] and p["stair2"] for p in plans):
             # every floor, keeping the worst: the floor with fewest units can have the longest walk
             worst: dict[str, dict] = {}
             for p in plans:
@@ -171,13 +208,14 @@ def screen(metrics: dict, plans: list[dict] | None, *, wwr: float, front_setback
         else:
             checks.append(_check("exits", "Two stairs per floor", "fail", 0, 2, "stairs", "BC 1006.3.1", BC10,
                                  "Turn on the service core to add stairs."))
+        from aec_data.floor_layout import unit_area  # type: ignore
         units = [u for p in plans for u in p["units"]]
         if units:
             checks += [
-                _limit("room_depth", "Farthest point from a window", max(u["d"] for u in units) / FT, 30, "ft",
+                _limit("room_depth", "Farthest point from a window", max(u.get("from_window", u["d"]) for u in units) / FT, 30, "ft",
                        "BC 1205.2.4, 1203.5.1.2.4", BC12, "Deeper is possible only in larger Type I or II units.",
                        otherwise="verify"),
-                _limit("unit_area", "Smallest unit", min(u["w"] * u["d"] for u in units) / SF, 150, "sf",
+                _limit("unit_area", "Smallest unit", min(unit_area(u) for u in units) / SF, 150, "sf",
                        "BC 1208.3.2", BC12, "Each apartment needs one room of this size.", at_least=True),
                 _limit("unit_width", "Narrowest unit", min(u["w"] for u in units) / FT, 8, "ft", "BC 1208.1", BC12,
                        at_least=True)]
@@ -185,7 +223,7 @@ def screen(metrics: dict, plans: list[dict] | None, *, wwr: float, front_setback
                 from aec_data.floor_layout import window_band  # type: ignore
                 sill, h = window_band(f2f, wwr)
                 counted = max(0.0, sill + h - max(sill, 0.762))      # only glass above 30 in counts
-                lit = [_window_run(u, fw, fd) * counted / (u["w"] * u["d"]) for u in units]
+                lit = [_window_run(u, fw, fd) * counted / unit_area(u) for u in units]
                 glass = min(lit) * 100
                 checks += [
                     _limit("daylight", "Glass as a share of unit floor area", glass, 10, "%", "BC 1205.2.1", BC12,
@@ -194,6 +232,8 @@ def screen(metrics: dict, plans: list[dict] | None, *, wwr: float, front_setback
                            at_least=True)]
     if envelope:
         share = wwr * 0.9 * 100
+        if plans and plans[0].get("walkup"):             # blank side walls
+            share *= fw / (fw + fd)
         low_rise = floors <= 3               # R-2 of three storeys or fewer follows the residential provisions
         status = "verify" if low_rise else "ok" if share <= 30 else "verify" if share <= 40 else "fail"
         checks.append(_check("window_share", "Windows as a share of outside wall", status, round(share, 1), 30, "%",
@@ -217,7 +257,10 @@ def screen(metrics: dict, plans: list[dict] | None, *, wwr: float, front_setback
         checks.append(_check("roof_access", "Clear 6 ft path across the roof", "verify", None, 6, "ft", "FC 504.4",
                              FC5, "Applies to flat roofs up to 100 ft high; keep it free of equipment and solar."))
     tally = {s: sum(c["status"] == s for c in checks) for s in ("ok", "fail", "verify")}
-    return {"jurisdiction": "nyc", "checks": checks, "counts": tally, "assumes": ASSUMES, "not_covered": unchecked,
+    assumes = ASSUMES
+    if plans and plans[0].get("walkup"):
+        assumes = [ASSUMES[0], "The side walls have no windows, and the ground floor has its own way in from the street."]
+    return {"jurisdiction": "nyc", "checks": checks, "counts": tally, "assumes": assumes, "not_covered": unchecked,
             "note": "An early-design screen, not a code review or approval. A registered design professional "
                     "must confirm it."}
 

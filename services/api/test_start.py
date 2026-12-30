@@ -20,6 +20,7 @@ from pypdf import PdfReader  # noqa: E402
 
 from aec_api.main import app  # noqa: E402
 from aec_api.quickstart import MAX_BAR_M, SIZE_BY_BEDS, bedrooms, read_brief  # noqa: E402
+from aec_api.trade_scopes import building_facts  # noqa: E402
 
 # --- reading a sentence
 for text, units, floors, size in [
@@ -48,7 +49,7 @@ with TestClient(app) as c:
     # --- every option fits the lot, the ratio and the height it was offered for
     for change in ({}, {"units": 24, "avg_unit_m2": 85}, {"height_limit": 12.0}, {"floors": 3}, {"far": 0.5}, {"lot_area": 700},
                    {"far": 15, "coverage_max": 1, "lot_width": 150, "lot_depth": 150},
-                   {"lot_width": 60, "lot_depth": 90}, {"lot_width": 60, "lot_depth": 40, "side_setback": 3}):
+                   {"lot_width": 60, "lot_depth": 90}, {"lot_width": 14}, {"lot_width": 60, "lot_depth": 40, "side_setback": 3}):
         ask = {**LOT, **change}
         found = c.post("/start/options", json=ask)
         assert found.status_code == 200, found.text
@@ -95,10 +96,41 @@ with TestClient(app) as c:
     assert c.post("/start/options", json={**LOT, "jurisdiction": "london"}).status_code == 422
 
     # --- a lot that takes nothing says why, and a silly one is refused
-    tiny = c.post("/start/options", json={**LOT, "lot_width": 7, "lot_depth": 20}).json()
-    assert tiny["options"] == [] and "two stairs" in tiny["reason"], tiny
+    tiny = c.post("/start/options", json={**LOT, "lot_width": 4.5, "lot_depth": 20}).json()
+    assert tiny["options"] == [] and "one stair" in tiny["reason"], tiny
     for bad in ({"lot_width": 1000}, {"far": 0}, {"exit_cap": 0}, {"rent_psf_month": -1}, {"floors": 90}):
         assert c.post("/start/options", json={**LOT, **bad}).status_code == 422, bad
+
+    # --- a narrow lot gets a one-stair walk-up: every size from 18 to 30 ft, and no taller than one stair allows
+    ROW = {**LOT, "coverage_max": 0.8, "far": 4.0, "height_limit": 22.9}
+    walk = None
+    for feet in (18, 20, 22, 25, 30):
+        for place, top in (("nyc", 4), ("", 3)):
+            opts = c.post("/start/options", json={**ROW, "lot_width": feet * 0.3048, "jurisdiction": place}).json()["options"]
+            assert opts and max(o["floors"] for o in opts) <= top, (feet, place, opts)
+            for o in opts:
+                w, d = o["plate"]
+                assert o["walkup"] and w * d <= 232.3 and w <= feet * 0.3048 + 0.01, (feet, o["plate"])
+                assert any("one stair" in n for n in o["notes"]) and not any(n.startswith("Fails") for n in o["notes"]), o["notes"]
+                assert sum(len(o["layouts"][i]["units"]) for i in o["layout_of"]) == o["units"]
+                assert all(p["lift"] is None and len(p["stairs"]) == 1 for p in o["layouts"])
+                assert [bool(o["layouts"][i]["entry"]) for i in o["layout_of"]] == [True] + [False] * (o["floors"] - 1)
+                walk = o if o["units"] > o["floors"] else walk
+    both = c.post("/start/options", json={**ROW, "lot_width": 10.06, "jurisdiction": "nyc"}).json()["options"]
+    assert {o["walkup"] for o in both} == {True, False}, "where both kinds fit, both compete"
+    assert not any(o["walkup"] for o in c.post("/start/options", json=LOT).json()["options"])
+    r = c.post("/start/package", json={"request": walk["request"]})
+    assert r.status_code == 200, r.text[:300]
+    z = zipfile.ZipFile(io.BytesIO(r.content))
+    row = ifcopenshell.file.from_string(z.read("model.ifc").decode())
+    facts = building_facts(row)
+    assert (facts["units"], facts["elevators"], facts["stairs"]) == (walk["units"], 0, walk["floors"]), facts
+    assert not row.by_type("IfcColumn") and not any("Elevator" in n for n in z.namelist())
+    assert len(PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages) == 1 + len(walk["layouts"])
+    assert "no elevator" in z.read("decide-first.txt").decode()
+    for bad in ({"height_limit": 15.6}, {"lot_width": 14.0}, {"lot_width": 5.0}):      # five floors, too wide, too narrow
+        got = c.post("/start/package", json={"request": {**walk["request"], "far": 9, "side_setback": 0, **bad}})
+        assert got.status_code == 422 and "walk-up" in got.text, (bad, got.status_code, got.text[:200])
 
     # --- the package agrees with the option
     o = c.post("/start/options", json={**LOT, "units": 24, "avg_unit_m2": 85}).json()["options"][0]
@@ -112,7 +144,6 @@ with TestClient(app) as c:
     assert not any(n.startswith("/") or ".." in n for n in names)
     model = ifcopenshell.file.from_string(z.read("model.ifc").decode())
     assert len(model.by_type("IfcBuildingStorey")) >= o["floors"]
-    from aec_api.trade_scopes import building_facts
     assert building_facts(model)["units"] == o["units"]             # the model holds the apartments that were priced
     pages = PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages
     assert len(pages) == 2 and "A-101" in pages[0].extract_text() and "A-201" in pages[1].extract_text()

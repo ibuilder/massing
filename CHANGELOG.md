@@ -6,6 +6,19 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### SMALL-LOT — narrow lots get a building
+
+**Added: one-stair walk-ups.** The start page needed about 33 ft of width for two stairs and an elevator, so a
+typical 20 or 25 ft New York lot got nothing. Lots from about 18 to 33 ft now get walk-ups of up to four floors
+in New York and three elsewhere, with one or two apartments a floor. Where both kinds fit, both compete. The side
+walls carry the floors and have no windows. The price, 3D view, plans, IFC model and drawings share one layout.
+
+**Added: code checks for one stair.** The New York screen measures a walk-up on floors, floor area, apartments a
+floor, walking distance and the elevator rule. One stair is always reported as `verify`, never as `ok`: construction
+type and ground-floor access still need a professional.
+
+**Fixed: a deep building's plan said the street was at the bottom.** Those plans are drawn lying down, with the
+street at the left. The caption now says so, and apartment names sit in the middle of the room.
 ### Security: a project could be pointed at any file on the server
 
 **Fixed: arbitrary file read through `Project.source_ifc`** (CWE-73). Creating or patching a project stored whatever
