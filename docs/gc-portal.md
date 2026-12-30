@@ -91,7 +91,23 @@ and stamped to the activity timeline. **Approved/executed CORs flow into the con
 every trade the model's building needs and the project does not have. `GET …/bidding/scope-coverage` compares the
 packages with the building and with each other: missing trades, sections nobody carries, work bought twice, and
 exclusions that point at a trade not on the job. Coverage works without a model, reports `model_checked: false`,
-and then skips the missing-trade check. The engine is `services/api/src/aec_api/trade_scopes.py`; the panel is
+and then skips the missing-trade check.
+
+**The exterior wall is read, not asked for.** A `design_standard` row whose `spec_reference` names a cladding
+section *is* the choice — `042000` or `040511` for unit masonry, `074213` for a metal wall panel or rainscreen,
+`084413` for glazed aluminum curtain wall — so there is no second place to record it and no migration. A row
+marked `approved` or `preferred` picks that system; `prohibited` rules it out; two approved systems are reported
+as a conflict rather than guessed at, and no facade package is written until one is settled. Stairs follow the
+material the model actually carries, in three states: steel, concrete, or not yet decided.
+
+Writing a package never touches one you already have, so **changing the wall after the packages exist leaves the
+old system's package behind, still carrying its cladding.** Coverage reports that as `wrong_facade` rather than
+editing a package somebody may have already closed or bid; deleting it is yours. It also reports `unassigned` —
+sections the catalog's own rules apply to a building in a division no trade on the job covers, which the
+missing-trade and gap checks structurally cannot see, because one walks the trade list and the other only looks
+inside divisions that are present.
+
+The engine is `services/api/src/aec_api/trade_scopes.py`; the panel is
 described in [Records and registers](user-guide/modules.md#trade-scopes-who-carries-what).
 
 ## Financials

@@ -146,7 +146,9 @@ POST   /projects/{id}/distribution
 GET    /projects/{id}/bidding/itb             ITB coverage tracking
 POST   /projects/{id}/bidding/packages/{id}/invite
 POST   /projects/{id}/bidding/trade-scopes    write a package for every trade the model needs
-GET    /projects/{id}/bidding/scope-coverage  missing trades, uncarried sections, double-buys
+                                              returns the exterior wall it wrote for, or null if undecided
+GET    /projects/{id}/bidding/scope-coverage  missing trades, uncarried sections, double-buys,
+                                              work in no division on the job, stale facade packages
 ```
 
 ## Exports
