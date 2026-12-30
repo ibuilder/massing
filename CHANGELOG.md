@@ -6,6 +6,17 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### The public demo stops reporting two failures that are not failures, and pyarrow is patched
+
+**Security: pyarrow 25.0.0 to 26.0.1** (CVE-2026-111497, critical: an out-of-bounds write in its bundled Brotli
+decoder). The container scan on `main` was failing on it.
+
+**Fixed: opening an IFC in the public demo ended in "couldn't add to project: upload -> 405".** The demo has no
+server. It now shows the model and says the file stayed on your computer.
+
+**Fixed: the demo said "pins did not load" on every visit.** That request had no demo data, and the empty list it got
+back was the wrong shape.
+
 ### Opening an IFC in the browser, and the viewer with its side panel closed
 
 **Fixed: opening an IFC never finished.** On a cross-origin-isolated page, which is what both the Docker image and the
