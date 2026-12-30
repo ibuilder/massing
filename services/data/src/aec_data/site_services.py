@@ -38,7 +38,8 @@ TOP_PSI, LOSS_PSI, PSI_PER_FT = 20.0, 15.0, 0.433                         # at t
 DRAINS = ((6, 840), (8, 1920), (10, 3500), (12, 5600))
 BATH_DFU, KITCHEN_DFU, WASHER_DFU = 5, 2, 2
 RAIN_IN, RATE_PER_ACRE, RATE_LEAST, RUNOFF, TANK_DEEP = 1.85, 0.1, 0.046, 0.95, 1.2      # to a combined sewer
-PERMIT_SF = 20_000
+PERMIT_SF, PERMIT_PAVED_SF = 20_000, 5_000        # soil disturbed, or ground newly covered
+MOST_STEPS = 200                             # places along the front to try the trench in
 
 # --- electric, everything in the building electric: volt-amperes
 RANGE, DRYER, WATER_HEATER, DISHWASHER, SMALL, HEAT_COOL_SF, LIGHT_SF = 12_000, 5_000, 4_500, 1_200, 4_500, 5.0, 3.0
@@ -52,6 +53,7 @@ SERVICES = (100, 200, 400, 600, 800, 1200, 1600, 2000, 2500, 3000, 4000)
 COVER_WET, COVER_DRY = 4 * FT, 2 * FT
 LINES = (("electric", 0.0), ("data", 0.3), ("water", 0.6), ("fire", 18 * IN), ("sewer", 5 * FT))
 EDGE = 0.6
+MOST_FRONT = 1000.0                          # metres of street; past this it is a campus, with more than one of everything
 
 
 def _demand(wsfu: float) -> float:
@@ -75,10 +77,10 @@ def sewer(units: int, baths: int) -> dict[str, Any]:
     return {"dfu": dfu, "size_in": next((d for d, most in DRAINS if dfu <= most), None)}
 
 
-def storm(lot_m2: float) -> dict[str, float]:
+def storm(lot_m2: float) -> dict[str, Any]:
     """What a new building may let into a combined sewer, and the tank that holds the rest. Every surface sheds water."""
     sf = lot_m2 / SF
-    return {"cfs": max(RATE_LEAST, RATE_PER_ACRE * sf / 43_560), "tank_m3": RAIN_IN * IN * lot_m2 * RUNOFF, "permit": sf >= PERMIT_SF}
+    return {"cfs": max(RATE_LEAST, RATE_PER_ACRE * sf / 43_560), "tank_m3": RAIN_IN * IN * lot_m2 * RUNOFF, "permit": sf >= PERMIT_SF, "permit_if_paved": PERMIT_PAVED_SF <= sf < PERMIT_SF}
 
 
 def electric(units: int, homes_m2: float, gross_m2: float, lift: bool) -> dict[str, Any]:
@@ -136,6 +138,8 @@ def plan(*, lot: Rect, bldg: Rect, floors: int, f2f: float, units: int, baths: i
          top_m: float, bulkheads: list[Rect] | None = None, footings: list[dict] | None = None, nyc: bool = False) -> dict[str, Any]:
     """The fire access and utility plan. `lot` and `bldg` are the lot and the building to its outer face, `top_m` the
     top of the parapet, and `footings` those of `foundation_layout.design`."""
+    if lot[2] - lot[0] > MOST_FRONT:
+        raise ValueError(f"A fire access and utilities plan covers up to {MOST_FRONT:,.0f} m of street; this lot has {lot[2] - lot[0]:,.0f} m.")
     front, line = bldg[1], lot[1]
     curb, floor_m2 = line - SIDEWALK, (bldg[2] - bldg[0]) * (bldg[3] - bldg[1])
     lot_m2 = (lot[2] - lot[0]) * (lot[3] - lot[1])
@@ -177,7 +181,8 @@ def plan(*, lot: Rect, bldg: Rect, floors: int, f2f: float, units: int, baths: i
             d, cover = size[name] * IN, COVER_DRY if name in ("electric", "data") else COVER_WET
             out.append((name, x0 + off, cover, _meets(x0 + off, d / 2 + 0.05, -cover, -cover - d, front, footings or [])))
         return out
-    steps = [first + 0.25 * k for k in range(int(max(0.0, spare) / 0.25) + 1)]
+    tries = min(MOST_STEPS, int(max(0.0, spare) / 0.25)) if footings else 0
+    steps = [first + spare * k / tries for k in range(tries + 1)] if tries else [first]
     lines = min((crossing(x) for x in steps), key=lambda ls: sum(m == "footing" for *_, m in ls))
     main = curb - ROADWAY / 2
     for name, x, *_ in lines:
@@ -202,20 +207,21 @@ def plan(*, lot: Rect, bldg: Rect, floors: int, f2f: float, units: int, baths: i
 
     def ladder(z: float) -> float:
         return math.hypot(out_to, z - LADDER_BASE)
-    reach = floors if ladder(top_m) <= LADDER else max((n for n in range(floors) if ladder(n * f2f + 1.0) <= LADDER), default=0)
+    # floors counted from 1, and 0 when even the ground floor's windows are too far
+    reach = max((n + 1 for n in range(floors) if ladder(n * f2f + 1.0) <= LADDER), default=0)
     shapes.append({"kind": "siamese", "circle": [round(xs["fire"], 3), round(front, 3), 0.45], "label": ""})
-    paths = roof_paths(bldg, bulkheads or []) if top_m <= ROOF_RULE else []
+    paths = roof_paths(bldg, bulkheads or []) if floors * f2f <= ROOF_RULE else []      # to the roof: a low parapet does not count as height
     for b in bulkheads or []:
         rect("bulkhead", b)
     for p in paths:
         if p:
             rect("roof_path", p)
 
-    return {"shapes": shapes, "nyc": nyc, "units": units, "baths": baths, "sidewalk_m": SIDEWALK, "roadway_m": ROADWAY,
+    return {"shapes": shapes, "nyc": nyc, "units": units, "lift": lift, "baths": baths, "sidewalk_m": SIDEWALK, "roadway_m": ROADWAY,
             "water": w, "sewer": s, "storm": r, "electric": e,
             "fire": {"size_in": fire_in, "standpipe": why, "psi": round(top_m / FT * PSI_PER_FT + 65 + LOSS_PSI),
                      "hydrant_m": HYDRANT_STANDPIPE if why else HYDRANT, "door_m": front - curb, "door_ok": front - curb <= CURB_TO_DOOR,
-                     "ladder_m": ladder(top_m), "to_roof": ladder(top_m) <= LADDER, "reach_floor": reach + (0 if ladder(top_m) <= LADDER else 1)},
+                     "ladder_m": ladder(top_m), "to_roof": ladder(top_m) <= LADDER, "reach_floor": reach},
             "roof": {"paths": [list(p) if p else None for p in paths], "openings": max(1, int((bldg[2] - bldg[0]) / (12 * FT)))} if paths else None,
             "lines": [{"kind": n, "x": round(x, 3), "cover_m": c, "size_in": size[n], "meets": m} for n, x, c, m in lines],
             "apart": apart, "tank": {"rect": list(tank)} if tank else None}

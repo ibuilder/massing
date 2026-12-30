@@ -89,7 +89,7 @@ def service_key(p: dict[str, Any]) -> list[tuple[str, str]]:
     amps = p["electric"]["service_a"]
     return [("electric", f"Electric, {amps:,} amps" if amps else "Electric, more than one service"), ("data", "Phone and internet"), ("water", f"Water, {_inch(p['water']['size_in'])}"),
             ("fire", f"Fire water, {p['fire']['size_in']} in. to start"), ("sewer", f"Sewer, {_inch(p['sewer']['size_in'])}"), ("siamese", "Fire Department hose connection"),
-            ("roof_path", "Clear path on the roof, 6 ft"), ("bulkhead", "Stairs and elevator on the roof"), ("tank", "Stormwater tank")]
+            ("roof_path", "Clear path on the roof, 6 ft"), ("bulkhead", "Stairs and elevator on the roof" if p["lift"] else "Stair on the roof"), ("tank", "Stormwater tank")]
 
 
 def service_notes(p: dict[str, Any]) -> list[str]:
@@ -115,7 +115,7 @@ def service_notes(p: dict[str, Any]) -> list[str]:
     if low:
         names = low[0] if len(low) == 1 else ", ".join(low[:-1]) + " and " + low[-1]
         out.append(f"The {names} line{'s' if len(low) > 1 else ''}, with the usual cover, would run into or under the front footing. Step the footing down there, or bring them in higher.")
-    out.append(f"Fire truck: with a 100 ft ladder in the middle of the street, it reaches {'the front of the roof' if f['to_roof'] else 'windows up to floor ' + str(f['reach_floor'])}. "
+    out.append(f"Fire truck: with a 100 ft ladder in the middle of the street, it reaches {'the front of the roof' if f['to_roof'] else 'windows up to floor ' + str(f['reach_floor']) if f['reach_floor'] else 'no windows, because the building stands too far back'}. "
                "Parked cars, trees and overhead wires can stop it.")
     out.append(f"The way in is {_feet(f['door_m'])} from the curb. " + ("The street itself can serve as the fire access." if f["door_ok"] else
                "Past 40 ft, New York generally wants a fire road at least 34 ft wide up to it."))
@@ -139,6 +139,8 @@ def service_needs(p: dict[str, Any]) -> list[str]:
            "Buildings Department sign-off of the sprinklers" + (" and standpipe" if f["standpipe"] else "")]
     if p["storm"]["permit"]:
         out.append("DEP stormwater construction permit, because the site is 20,000 sq ft or more")
+    elif p["storm"]["permit_if_paved"]:
+        out.append("DEP stormwater construction permit, if the job covers 5,000 sq ft or more of ground that is open now")
     return out
 
 

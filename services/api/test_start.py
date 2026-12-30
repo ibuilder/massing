@@ -200,6 +200,7 @@ with TestClient(app) as c:
     assert wall_box[0] >= lot_box[0] - 0.011 and wall_box[1] >= lot_box[1] - 0.011
     said = z.read("site-logistics.txt").decode()
     assert all(n in said for n in (*o["site"]["notes"], *o["site"]["needs"], *o["site"]["unknown"])), said
+    assert dict(walk["services"]["key"])["bulkhead"] == "Stair on the roof", "a walk-up has no elevator"
     line = o["services"]                                     # fire access and utilities say the same on the page and in the package
     said = z.read("fire-and-utilities.txt").decode()
     assert all(n in said for n in (*line["notes"], *line["needs"], *line["unknown"])), said

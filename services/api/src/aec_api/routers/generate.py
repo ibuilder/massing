@@ -555,7 +555,10 @@ def add_logistics(metrics: dict, plans: list | None, rec: dict, body: MassingIn)
     except ValueError as e:
         raise HTTPException(422, str(e)) from None
     if metrics["units"]:                                   # fixtures and loads are only known for homes
-        _add_services(metrics, plans, roof + slab + foundation_layout.ROOFING + foundation_layout.PARAPET, body.jurisdiction == "nyc")
+        try:
+            _add_services(metrics, plans, roof + slab + foundation_layout.ROOFING + foundation_layout.PARAPET, body.jurisdiction == "nyc")
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
 
 
 def _add_services(metrics: dict, plans: list | None, top_m: float, nyc: bool) -> None:
@@ -669,9 +672,12 @@ def _screen(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -> No
         plans = _with_rooms(metrics, plans, rec, body)
         metrics["mix"] = room_layout.mix(plans)
     if body.jurisdiction == "nyc" and body.use_type != "commercial":
+        from aec_data.floor_layout import EXT_WALL  # type: ignore
+
         from .. import nyc_code_screen
         metrics["code_screen"] = nyc_code_screen.screen(
-            metrics, plans, wwr=body.wwr, envelope=body.envelope, front_setback_m=body.front_setback,
+            metrics, plans, wwr=body.wwr, envelope=body.envelope, 
+            front_setback_m=max(0.0, body.front_setback - (0.0 if body.walls_inside_lot else EXT_WALL / 2)),      # to the wall's outer face
             slab_m=rec["members_mm"]["slab"] / 1000)
 
 

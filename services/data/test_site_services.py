@@ -70,14 +70,12 @@ for w, d, floors, side, front, rear in itertools.product((10, 18, 25, 50, 100, 2
     f, truck = p["fire"], by["truck"][0]["rect"]
     assert curb - p["roadway_m"] < truck[1] < truck[3] < curb and truck[0] > xs["sewer"]["x"], (tag, "truck off the road")
     out = b[1] - (truck[1] + truck[3]) / 2
+    assert f["reach_floor"] == sum(math.hypot(out, n * 3.1 + 1 - 2.5) <= 100 * FT for n in range(floors)), (tag, f)
     assert f["to_roof"] == (math.hypot(out, floors * 3.1 + 1.4 - 2.5) <= 100 * FT), tag
-    if not f["to_roof"]:
-        n = f["reach_floor"]
-        assert math.hypot(out, (n - 1) * 3.1 + 1 - 2.5) <= 100 * FT and (n == floors or math.hypot(out, n * 3.1 + 1 - 2.5) > 100 * FT), (tag, f)
     assert f["door_ok"] == (front <= 27) and abs(f["door_m"] - (13 + front) * FT) < 1e-6, (tag, f)
 
     # the roof: a path in every 100 ft, clear of the stairs, and only where the rule applies
-    assert (p["roof"] is None) == (floors * 3.1 + 1.4 > 100 * FT), tag
+    assert (p["roof"] is None) == (floors * 3.1 > 100 * FT), tag
     for r in (p["roof"] or {"paths": []})["paths"]:
         if r is None:
             seen["blocked"] += 1
@@ -104,6 +102,16 @@ assert sv._demand(4000) > sv._demand(3000) and sv._demand(1) == 6.5
 # National Electrical Code 220.84 gives 24 homes 35 percent and 6 homes 44
 assert [sv.electric(n, 0, 0, False)["share"] for n in (1, 6, 24, 57, 300)] == [1.0, .44, .35, .24, .23]
 assert sv.electric(10, 700, 900, True)["kva"] > sv.electric(10, 700, 900, False)["kva"]
+assert job(50, 60, 3, front=71)["fire"]["reach_floor"] == 0, "a ladder that reaches nothing said it reached a floor"
+paved = [(p["storm"]["permit"], p["storm"]["permit_if_paved"]) for p in (job(25, 50, 3), job(50, 70, 3), job(200, 90, 3))]
+assert paved == [(False, False), (False, True), (True, False)], paved
+mat = [{"rect": (-1e12, -40, 1e12, 40), "top": -1, "t": 1}]
+assert all(n["meets"] == "footing" for n in job(3200, 60, 1, footings=mat)["lines"] if n["cover_m"] > 1)
+try:
+    job(3e9, 60, 1, per_floor=1, footings=mat)
+    raise SystemExit("a lot millions of feet wide was planned rather than refused")
+except ValueError as e:
+    assert "m of street" in str(e), e
 assert job(50, 60, 4, nyc=False)["tank"] is None, "New York's stormwater rule on somebody else's lot"
 print(f"SERVICES OK - {seen['sites']} sites ({seen['tank']} with a tank in the yard); lines reach the front wall, sewer and water keep apart, "
       "pipes carry their load, ladders and roof paths hold")
