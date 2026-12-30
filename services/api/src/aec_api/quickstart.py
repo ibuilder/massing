@@ -124,7 +124,7 @@ def read_brief(text: str) -> dict[str, Any]:
 # --- options -----------------------------------------------------------------
 def _fits(plans: list[dict]) -> bool:
     """Every floor has an apartment, and a core that holds a stair people can use."""
-    if plans and plans[0].get("walkup"):
+    if plans and (plans[0].get("walkup") or plans[0].get("compact")):
         return all(p["units"] for p in plans)
     # A shop at street level HAS no apartments, so the floor it sits on is held to the core and stair
     # it owes the floors above instead of to a unit count it was never going to have.
@@ -143,6 +143,7 @@ def _plans(metrics: dict, rec: dict, body: Any) -> list[dict]:
     # option card showing the same door the downloaded model builds. It used to compute no frame at all.
     return _with_rooms(metrics, plan_floors({**metrics, "units": metrics.get("units_program") or metrics["units"]}, core=True, lat_core=lat,
                                             core_wall=lat["wall_mm"] / 1000, walkup=body.unit_layout == "walkup",
+                                            compact=body.unit_layout == "compact",
                                             ground_use=body.ground_use), rec, body)
 
 
@@ -152,14 +153,22 @@ def _candidate(base: dict, avg_m2: float, rent_psf: float) -> dict[str, Any] | N
     from .routers.generate import MassingIn, _proforma_seed, _structure_and_units
     body = MassingIn(**{**base, "avg_unit_m2": avg_m2})
     metrics = compute_massing(body.model_dump())
-    walkup = body.unit_layout == "walkup"
-    if walkup:
+    if body.unit_layout == "walkup":
         from aec_data.walkup_layout import problem  # type: ignore
         if problem(metrics["plate_w"], metrics["plate_d"], metrics["floors"]):
             return None
+    elif body.unit_layout == "compact":
+        from aec_data import compact_layout  # type: ignore
+        if compact_layout.problem(metrics["plate_w"], metrics["plate_d"], metrics["floors"], metrics["floor_to_floor"]):
+            return None
     elif not metrics["units"]:
         return None
-    plans = _plans(metrics, _structure_and_units(metrics, body), body)
+    rec = _structure_and_units(metrics, body)
+    if body.jurisdiction == "nyc":
+        from .nyc_code_screen import most_homes
+        if metrics["units"] > most_homes(metrics["lot_area_exact_m2"], metrics["far"]):
+            return None                                    # more apartments than zoning lets the lot hold
+    plans = _plans(metrics, rec, body)
     if not _fits(plans):
         return None
     # rent follows the apartments as drawn, so a layout with small units does not earn big-unit rent
@@ -214,6 +223,24 @@ def _walkups(base: dict, want: dict, size: float, rent_psf: float) -> list[dict]
     return list(found.values())
 
 
+def _compacts(base: dict, want: dict, size: float, rent_psf: float) -> list[dict]:
+    """Elevator buildings with the stair and lift mid-floor, for a New York lot too narrow for a good corridor."""
+    from aec_data import compact_layout  # type: ignore
+    wide = base["lot_width"] - 2 * base["side_setback"]
+    top = min(int(base["height_limit"] // base["floor_to_floor"]), compact_layout.MAX_FLOORS)
+    if base.get("jurisdiction") != "nyc" or top < 1 or not compact_layout.MIN_W <= wide <= compact_layout.MAX_W:
+        return []
+    found: dict[tuple, dict] = {}
+    for shape in _shapes(base, min(top, want.get("floors") or top), want.get("floors"), 16.0):
+        for avg in sorted({size, 38.0, 45.0, 60.0, 75.0, 90.0}):
+            # all the daylight comes in at the two ends, so those walls get taller windows than usual
+            c = _candidate({**shape, "unit_layout": "compact", "frame": False, "wwr": 0.5}, avg, rent_psf)
+            if c:
+                m = c["metrics"]
+                found.setdefault((m["floors"], m["units"], round(m["footprint_m2"])), c)
+    return list(found.values())
+
+
 def options(base: dict, want: dict, rent_psf: float) -> list[dict[str, Any]]:
     """Up to three buildings that differ in something a person can see. Fewer when the lot allows fewer."""
     base = {**base, "use_type": "residential", "units": True, "core": True, "envelope": True, "frame": True,
@@ -228,12 +255,17 @@ def options(base: dict, want: dict, rent_psf: float) -> list[dict[str, Any]]:
                 m = c["metrics"]
                 found.setdefault((m["floors"], m["units"], round(m["footprint_m2"])), c)
     # a narrow lot may only take one stair and no lift, and where both fit they are worth comparing
-    # A walk-up has one stair, no lift and — on the lots it is for — no frontage left for a shop, so
-    # a building with a shop asked for is not offered one. Offering it anyway would put a scheme with
-    # no shop beside two that have one, with nothing on the page saying which of them answered.
-    pool = [*found.values(), *([] if base["ground_use"] else _walkups(base, want, size, rent_psf))]
+    # A walk-up has one stair, no lift and — on the lots it is for — no frontage left for a shop; a
+    # compact building is for lots narrower still, and `compact_layout` has no ground-floor use at all.
+    # So when a shop is asked for, neither is offered: either would silently put a scheme with no shop
+    # beside ones that have one, with nothing on the page saying which of them answered.
+    extra = [] if base["ground_use"] else [*_walkups(base, want, size, rent_psf),
+                                           *_compacts(base, want, size, rent_psf)]
+    pool = [*found.values(), *extra]
     if not pool:
         return []
+    # a building that fails a New York code check is offered only when nothing on this lot passes them all
+    pool = [c for c in pool if not (c["metrics"].get("code_screen") or {"counts": {"fail": 0}})["counts"]["fail"]] or pool
 
     most_area = max(c["metrics"]["buildable_gfa_m2"] for c in pool)
     sized = want.get("units") or want.get("floors")
@@ -275,13 +307,19 @@ def _plain(v: Any) -> float | None:
     return None if v is None else float(v)
 
 
-def _notes(metrics: dict, kept_shallow: bool = False, walkup: bool = False) -> list[str]:
+def _notes(metrics: dict, kept_shallow: bool = False, layout: str = "corridor", stairs: int = 2) -> list[str]:
     """What the drawn building leaves open, and each code check it fails."""
     out = ["Rooms are a first layout. Bedrooms are counted from the plan, each on a window. Plumbing, closets and "
            "step-free kitchens and baths are not worked out."]
     if n := metrics.get("mix", {}).get("Open"):
         out.append(f"{n} {'apartment is' if n == 1 else 'apartments are'} too tight to lay out and drawn open.")
-    if walkup:
+    if layout == "compact":
+        out.append("One stair and an elevator serve the building. New York allows that up to six stories and 2,000 sq ft "
+                   "a floor in fire-resistant construction. The building department has to confirm it." if stairs == 1 else
+                   "Two interlocking stairs share one shaft, with doors at least 15 ft apart. New York allows that for "
+                   "apartments behind 2-hour masonry walls. The building department has to confirm it.")
+        out.append("The side walls hold up the floors and have no windows, as if neighbors stand against them.")
+    if layout == "walkup":
         out += ["A walk-up: one stair and no elevator, which suits a narrow lot. "
                 "The local building department has to confirm that one stair is allowed.",
                 "Upstairs apartments are not step-free. Check what the ground floor must provide.",
@@ -300,7 +338,8 @@ def _public(key: str, title: str, c: dict, kept_shallow: bool) -> dict[str, Any]
     from aec_data import room_layout  # type: ignore
     from aec_data.floor_layout import outline  # type: ignore
     m, body = c["metrics"], c["body"]
-    walkup = body.unit_layout == "walkup"
+    walkup, compact = body.unit_layout == "walkup", body.unit_layout == "compact"
+    stairs = len(c["plans"][0]["stairs"]) if compact else 1 if walkup else 2
     layouts: list[dict] = []
     layout_of: list[int] = []
     for plan in c["plans"]:                      # floors can hold different numbers of apartments; send each once
@@ -316,7 +355,8 @@ def _public(key: str, title: str, c: dict, kept_shallow: bool) -> dict[str, Any]
         "id": key, "title": title, "units": m["units"], "floors": m["floors"],
         "mix": room_layout.mix(c["plans"]),
         "height_ft": round(m["building_height_m"] / 0.3048), "gross_sf": m["buildable_gfa_sf"],
-        "avg_unit_sf": round(c["unit_sf"]), "far_used": m["far_achieved"], "notes": _notes(m, kept_shallow, walkup), "walkup": walkup,
+        "avg_unit_sf": round(c["unit_sf"]), "far_used": m["far_achieved"], "notes": _notes(m, kept_shallow, body.unit_layout, stairs), "walkup": walkup,
+        "compact": compact, "stairs": stairs,
         "plate": [m["plate_w"], m["plate_d"]], "floor_height_m": m["floor_to_floor"],
         "layouts": layouts, "layout_of": layout_of,
         # The shop is reported BESIDE the apartment rent, not folded into it. `rent_year` has meant
@@ -421,8 +461,8 @@ def package(body: Any, name: str) -> bytes:
     from .routers.generate import _proforma_seed, _structure_and_units, _write_ifc
 
     metrics = compute_massing(body.model_dump())
-    walkup = body.unit_layout == "walkup"
-    if not metrics["units"] and not walkup:
+    walkup, compact = body.unit_layout == "walkup", body.unit_layout == "compact"
+    if not metrics["units"] and not walkup and not compact:
         raise ValueError("no apartments fit")
     rec = _structure_and_units(metrics, body)
     plans = _plans(metrics, rec, body)
@@ -447,7 +487,7 @@ def package(body: Any, name: str) -> bytes:
     sheets = io.BytesIO()
     writer.write(sheets)
     facts = trade_scopes.building_facts(model)
-    decide = [*trade_scopes.decisions(facts), *_notes(metrics, walkup=walkup)]
+    decide = [*trade_scopes.decisions(facts), *_notes(metrics, layout=body.unit_layout, stairs=len(plans[0]["stairs"]) if compact else 2)]
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("README.txt", READ_ME.format(name=name))

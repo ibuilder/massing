@@ -7,6 +7,7 @@ import warnings
 
 warnings.filterwarnings("ignore")
 
+from aec_data import compact_layout as cl  # noqa: E402
 from aec_data import floor_layout as fl  # noqa: E402
 from aec_data import frame_layout as fr  # noqa: E402
 from aec_data import room_layout as rl  # noqa: E402
@@ -22,7 +23,7 @@ tally: collections.Counter = collections.Counter()
 def check(tag, plan, fd, columns=()):
     for i, u in enumerate(plan["units"]):
         r = u["rooms"]
-        kind = "walkup" if plan.get("walkup") else "corridor"
+        kind = "walkup" if plan.get("walkup") else "compact" if plan.get("compact") else "corridor"
         if r is None:
             tally[kind, "shell"] += 1
             assert fl.unit_area(u) < 40 or min(u["w"], u["d"]) < 4.6, (tag, i, "no rooms", u["w"], u["d"])
@@ -100,6 +101,16 @@ for fw, fd, n, area in itertools.product((16, 24, 36), (13, 16, 19.8), (2, 5, 9)
 for fw, fd, n, ground in itertools.product((5.4, 6.1, 7.62, 9.14, 10.1), (12.4, 15.24, 17.5, 19.8), (1, 2), (True, False)):
     check((fw, fd, n, ground), rl.add_rooms(wl.plan_floor(fw, fd, n, ground=ground)), fd)
 
+for fw, fd, n, ground, stairs in itertools.product((6.1, 7.62, 9.14, 10.1, 11.3, 12.9, 15.24, 17.0), (16.5, 18, 19.8), (2, 3, 4, 5), (True, False), (1, 2)):
+    if n == 2 and fw > cl.SPAN:                            # never offered: too wide to carry from wall to wall
+        continue
+    plan = (cl._strip if n == 2 else cl._centre)(fw, fd, n, ground, stairs, 3.1)
+    if plan:
+        cols = [(x - 0.3, y - 0.3, x + 0.3, y + 0.3) for x, y in plan["columns"]]
+        r = plan["riser"]
+        cols.append((r["cx"] - r["w"] / 2, r["cy"] - r["d"] / 2, r["cx"] + r["w"] / 2, r["cy"] + r["d"] / 2))
+        check((fw, fd, n, ground, stairs), rl.add_rooms(plan), fd, cols)
+
 # a wall with many columns along it is split once per column, not doubled by every one of them
 long = rl._Flat(tuple((i * 3.0, 0.0, i * 3.0 + 0.6, 0.6) for i in range(40)))
 assert long.counter(0.0, 0.0, 120.0, 0.6, 2.1, "high") and rl._Flat(((0.0, 0.0, 9.0, 0.6),)).counter(0.0, 0.0, 9.0, 0.6, 2.1, "low") is False
@@ -111,6 +122,7 @@ for keep, at in (("high", 5.0), ("low", 0.0)):
     assert split.counter(0.0, 0.0, 8.0, 0.6, 2.1, keep) and abs(split.fixtures[0][1][0] - at) < E, (keep, split.fixtures)
 assert min(framed.values()) > 0.95 * framed[0.0] > 0, framed        # making way for columns costs few bedrooms
 assert tally["walkup", "shell"] <= 2 and not tally["corridor", "shell"], tally
+assert tally["compact", "shell"] < 0.05 * sum(c for (k, _), c in tally.items() if k == "compact"), tally
 
 # --- the model holds the same rooms: partitions, doors and fixtures, with the apartment's own space counting them
 import os  # noqa: E402
@@ -124,8 +136,9 @@ from aec_data.massing import generate_ifc  # noqa: E402
 M = {"floors": 2, "plate_w": 24.0, "plate_d": 16.0, "floor_to_floor": 3.1, "units": 8, "units_program": 8, "net_sellable_m2": 560.0,
      "footprint_m2": 384.0, "building_height_m": 6.2}
 with tempfile.TemporaryDirectory() as tmp:
-    for layout, m in (("corridor", M), ("walkup", {**M, "plate_w": 7.62, "plate_d": 18.3, "units": 4, "units_program": 4, "net_sellable_m2": 220.0})):
-        plans = [rl.add_rooms(p) for p in fl.plan_floors(m, core=True, walkup=layout == "walkup")]
+    for layout, m in (("corridor", M), ("walkup", {**M, "plate_w": 7.62, "plate_d": 18.3, "units": 4, "units_program": 4, "net_sellable_m2": 220.0}),
+                      ("compact", {**M, "plate_w": 15.24, "plate_d": 18.3})):
+        plans = [rl.add_rooms(p) for p in fl.plan_floors(m, core=True, walkup=layout == "walkup", compact=layout == "compact")]
         made = {}
         for rooms in (False, True):
             path = os.path.join(tmp, "m.ifc")

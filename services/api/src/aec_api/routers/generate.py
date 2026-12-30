@@ -61,8 +61,8 @@ class MassingIn(BaseModel):
     envelope: bool = Field(default=False)                     # wrap floors in facade walls + windows
     wwr: float = Field(default=0.4, gt=0, le=0.95)            # window-to-wall ratio
     core: bool = Field(default=False)                         # service core: shafts + stair + MEP risers
-    unit_layout: str = Field(default="grid")                  # "grid" | "corridor" (double-loaded) | "walkup" (one stair)
-    rooms: bool = Field(default=False)                        # lay out rooms in each corridor or walk-up apartment
+    unit_layout: str = Field(default="grid")                  # "grid" | "corridor" (double-loaded) | "walkup" (one stair) | "compact" (NYC, core mid-floor)
+    rooms: bool = Field(default=False)                        # lay out rooms in each corridor, walk-up or compact apartment
     parking: int = Field(default=0, ge=0, le=2000)            # surface parking stalls as real IfcSpaces (A2)
     ground_use: Literal["", "retail", "cafe", "office"] = ""  # a shop, cafe or office at street level
     jurisdiction: Literal["", "nyc"] = ""                     # "nyc" adds metrics.code_screen (cited checks)
@@ -319,10 +319,11 @@ def generate_massing(pid: str, body: MassingIn, db: Session = Depends(get_db),
         rec = _structure_and_units(metrics, body)
         _write_ifc(metrics, rec, body, str(staged), body.name)
         walkup = body.units and body.unit_layout == "walkup"       # one stair, no lift, no columns
-        metrics["framed"] = body.frame and not walkup
+        compact = body.units and body.unit_layout == "compact"     # its own walls, columns and lift
+        metrics["framed"] = body.frame and not walkup and not compact
         metrics["unitized"] = body.units
         metrics["enclosed"] = body.envelope
-        metrics["cored"] = body.core and not walkup
+        metrics["cored"] = compact or body.core and not walkup
         metrics["parking_stalls"] = body.parking
         metrics["structure"] = rec
         return _finalize_generated(db, p, pid, body, metrics, staged, actor)
@@ -540,6 +541,8 @@ def _structure_and_units(metrics: dict, body: MassingIn) -> dict:
     from .. import structure as st
     if body.unit_layout == "walkup" and body.units:
         return _walkup(metrics, body)
+    if body.unit_layout == "compact" and body.units:
+        return _compact(metrics, body)
     rec = st.recommend(metrics["building_height_m"], metrics["floors"], body.bay_m, body.use_type)
     # lateral core sized on the REAL footprint (recommend() used a nominal plate); the generator
     # extrudes it as thickened shear walls per floor
@@ -621,6 +624,32 @@ def _walkup(metrics: dict, body: MassingIn) -> dict:
                rationale="A narrow building: concrete floors span between the side walls, with no columns.",
                load_path="Gravity: floors → side walls → foundation. Lateral: side walls and stair walls → foundation.")
     _screen(metrics, floor_layout.plan_floors({**metrics, "units": metrics["units_program"]}, walkup=True), rec, body)
+    return rec
+
+
+def _compact(metrics: dict, body: MassingIn) -> dict:
+    """A compact elevator building's structure and units. Side walls and the stair and lift shafts carry the floors,
+    with a few columns where apartments meet. New York only: it relies on that city's rules for one stair and for
+    two interlocking ones."""
+    from aec_data import compact_layout, floor_layout  # type: ignore
+
+    from .. import structure as st
+    if body.jurisdiction != "nyc":
+        raise HTTPException(422, "The compact elevator layout follows New York City's stair rules. Set the jurisdiction to nyc.")
+    width, depth = float(metrics["plate_w"]), float(metrics["plate_d"])
+    if why := compact_layout.problem(width, depth, metrics["floors"], float(metrics["floor_to_floor"])):
+        raise HTTPException(422, why)
+    metrics["units"] = max(1, metrics["units"])
+    floor_layout.reconcile_units(metrics, units=True, unit_layout="compact")
+    plans = floor_layout.plan_floors({**metrics, "units": metrics["units_program"]}, compact=True)
+    span = width if not plans[-1]["columns"] else width / 2
+    rec = st.recommend(metrics["building_height_m"], metrics["floors"], span, body.use_type)
+    rec["lateral_core"] = st.lateral_core(metrics["building_height_m"], metrics["floors"], width, depth, "bearing walls")
+    rec.update(system="Bearing walls with a few columns" if plans[-1]["columns"] else "Bearing walls",
+               lateral_system="Side walls, stair and elevator shafts", flags=[],
+               rationale="A narrow building: concrete floors span between the side walls and the stair and elevator shafts.",
+               load_path="Gravity: floors → side walls, shafts and columns → foundation. Lateral: side walls and shafts → foundation.")
+    _screen(metrics, plans, rec, body)
     return rec
 
 

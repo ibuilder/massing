@@ -112,7 +112,9 @@ with TestClient(app) as c:
     for feet in (18, 20, 22, 25, 30):
         for place, top in (("nyc", 4), ("", 3)):
             opts = c.post("/start/options", json={**ROW, "lot_width": feet * 0.3048, "jurisdiction": place}).json()["options"]
-            assert opts and max(o["floors"] for o in opts) <= top, (feet, place, opts)
+            assert opts and (place or all(o["walkup"] for o in opts)), (feet, place, opts)     # the elevator kind is New York's
+            opts = [o for o in opts if o["walkup"]]
+            assert max((o["floors"] for o in opts), default=0) <= top, (feet, place, opts)
             for o in opts:
                 w, d = o["plate"]
                 assert o["walkup"] and w * d <= 232.3 and w <= feet * 0.3048 + 0.01, (feet, o["plate"])
@@ -122,7 +124,35 @@ with TestClient(app) as c:
                 assert [bool(o["layouts"][i]["entry"]) for i in o["layout_of"]] == [True] + [False] * (o["floors"] - 1)
                 walk = o if o["units"] > o["floors"] else walk
     both = c.post("/start/options", json={**ROW, "lot_width": 10.06, "jurisdiction": "nyc"}).json()["options"]
-    assert {o["walkup"] for o in both} == {True, False}, "where both kinds fit, both compete"
+    assert {o["walkup"] for o in both} == {True, False} or any(o["compact"] for o in both), "where several kinds fit, they compete"
+
+    # --- NARROW-LOT: elevator buildings on New York lots of 20 to 55 ft, with the stairs its code asks for
+    kinds, lifted = set(), None
+    for feet, far, floors in ((20, 3.0, 6), (25, 3.9, 9), (37, 3.9, 7), (50, 2.4, 6), (55, 4.0, 8)):
+        ask = {**ROW, "lot_width": feet * 0.3048, "far": far, "height_limit": 29.0, "jurisdiction": "nyc"}
+        found = [o for want in ({}, {"floors": floors}) for o in c.post("/start/options", json={**ask, **want}).json()["options"] if o["compact"]]
+        assert found, feet
+        for o in found:
+            w, d = o["plate"]
+            assert o["stairs"] == (1 if o["floors"] <= 6 and w * d <= 185.9 else 2), (feet, o["floors"], w * d, o["stairs"])
+            assert o["units"] <= int(feet * 100 * far / 680 + 0.25), (feet, o["units"], "more homes than ZR 23-52 allows")
+            assert o["floors"] * w * d <= far * feet * 100 * 0.092903 * 1.001 and not o["walkup"]
+            assert sum(len(o["layouts"][i]["units"]) for i in o["layout_of"]) == o["units"] == sum(o["mix"].values())
+            assert all(p["lift"] and len(p["stairs"]) == o["stairs"] for p in o["layouts"])
+            assert [bool(o["layouts"][i]["entry"]) for i in o["layout_of"]] == [True] + [False] * (o["floors"] - 1)
+            assert not any(n.startswith("Fails") for n in o["notes"]), o["notes"]
+            assert any("has to confirm it" in n for n in o["notes"])
+            kinds.add(o["stairs"])
+            lifted = o if o["stairs"] == 2 and feet == 50 else lifted
+    assert kinds == {1, 2} and lifted
+    z = zipfile.ZipFile(io.BytesIO(c.post("/start/package", json={"request": lifted["request"]}).content))
+    facts = building_facts(ifcopenshell.file.from_string(z.read("model.ifc").decode()))
+    assert (facts["units"], facts["elevators"], facts["stairs"]) == (lifted["units"], lifted["floors"], 2 * lifted["floors"]), facts
+    assert any("Elevator" in n for n in z.namelist()) and "interlocking" in z.read("decide-first.txt").decode()
+    assert len(PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages) >= 2
+    for bad in ({"jurisdiction": ""}, {"lot_width": 30.0}, {"lot_width": 5.0, "side_setback": 0}):
+        got = c.post("/start/package", json={"request": {**lifted["request"], **bad}})
+        assert got.status_code == 422, (bad, got.status_code, got.text[:200])
     assert not any(o["walkup"] for o in c.post("/start/options", json=LOT).json()["options"])
     r = c.post("/start/package", json={"request": walk["request"]})
     assert r.status_code == 200, r.text[:300]

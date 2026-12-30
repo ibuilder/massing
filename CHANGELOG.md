@@ -49,6 +49,22 @@ true 26.7 m. Across 51 limits tested the old rule described an over-height build
 **A shop is refused where it does not fit, by name and with a reason.** An 18 or 20 ft frontage leaves under 3.1 m
 beside the stair and is turned down; 25 ft and up is fine. Parking at street level is still not drawn and still says
 so — structured parking needs a curb cut, a drive aisle and a ramp.
+### NARROW-LOT — elevator buildings on New York lots 20 to 55 ft wide
+
+**Added: a compact elevator layout.** On a 50 ft lot the corridor and its two far-apart stairs took most of the floor,
+and a 25 ft lot stopped at a four-story walk-up. The stairs, elevator and a short hall now stand mid-floor, where
+there is no daylight, and apartments take the street and the back: one to five a floor, up to twelve floors.
+It follows New York's own stair rules, so it is offered only there. One stair serves up to six stories and 2,000 sq ft
+a floor. Anything larger gets two interlocking stairs with doors at least 15 ft apart.
+Its apartments get rooms too, laid out around the elevator and stairs.
+
+**Added: the zoning limit on apartments.** Outside special density areas, New York allows one apartment for every
+680 sq ft of permitted floor area (ZR 23-52). The start page no longer offers a New York building with more,
+or one that fails a code check while another on the same lot passes.
+
+**Added: a check against real buildings.** `services/api/test_nyc_approved.py` runs eleven lots where the city
+approved a new building. The generator now comes within 15% of the approved number of apartments on nine; it was four.
+
 ### UNIT-ROOMS — apartments have rooms
 
 **Added: bedrooms, living rooms, kitchens, baths and storage.** Apartments on the start page were empty shells, and
