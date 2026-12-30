@@ -11,6 +11,19 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 `README.md` and `docs/index.html` now list optional iBuilder companion kits for Excel, Word and Claude, along with the
 free Trade-Gap Matrix and the Master Builder skill. Massing itself is unchanged.
 
+### Security: a project could be pointed at any file on the server
+
+**Fixed: arbitrary file read through `Project.source_ifc`** (CWE-73). Creating or patching a project stored whatever
+server path the caller sent, and `GET /projects/{pid}/source.ifc` returned that file. The project container and the
+closeout package leaked it the same way. An authenticated user could read any file the API process can read, or
+another project's model. Reported privately by Ugur Celik ([@ucsurf](https://github.com/ucsurf)).
+
+- `POST /projects` no longer accepts `source_ifc`. Upload the model to `POST /projects/{pid}/source-ifc`.
+- `PATCH /projects/{pid}` accepts only the project's own model, or `null` to clear it.
+- With RBAC on, the download, container, closeout and shared model readers refuse a bad path that is already stored.
+- With RBAC on, startup logs a `SECURITY` line naming projects whose stored path is not their own model. **After
+  upgrading, check the log for it.** Some analysis routes read the stored path directly, so clear any row it names.
+
 ### Four dependency updates
 
 boto3 1.43.97, anthropic 1.6.0 and lxml 6.2.1 in the API, and tauri-plugin-shell 2.4.0 in the desktop

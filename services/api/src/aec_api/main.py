@@ -334,6 +334,24 @@ def _production_guard() -> None:
                     _worker_count(), _worker_count())
 
 
+def _warn_unowned_sources() -> None:
+    """Name projects whose stored `source_ifc` is not their own model. Reported, never rewritten: the
+    pointer may be the only reference to a real model. Fail-open, so an audit cannot block boot."""
+    from . import source_paths
+    from .db import SessionLocal
+    try:
+        with SessionLocal() as db:
+            ids = source_paths.unowned(db)
+    except Exception as e:  # noqa: BLE001
+        logging.getLogger("aec").warning("source_ifc audit did not run: %s", e)
+        return
+    for i in range(0, len(ids), 50):            # every id is named, in lines of a readable length
+        logging.getLogger("aec").critical(
+            "SECURITY: %d project(s) have a source_ifc outside their own model directory. Review them, "
+            "then re-upload the model or clear source_ifc (%d-%d): %s",
+            len(ids), i + 1, min(i + 50, len(ids)), ", ".join(ids[i:i + 50]))
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     # External error alerting: no-op unless AEC_SENTRY_DSN/SENTRY_DSN is set. Init early so a failure
@@ -356,6 +374,8 @@ async def lifespan(_app: FastAPI):
             raise RuntimeError("refusing to start: " + msg)
         if rbac.RBAC_ON:
             logging.getLogger("aec").critical("SECURITY: %s", msg)
+    if rbac.RBAC_ON:
+        _warn_unowned_sources()
     # PLUGIN-REGISTRY: discover + load recipe plugins at boot (no-op unless AEC_PLUGINS_ENABLED=1 —
     # plugins execute Python at load, so discovery is strictly opt-in). Refusals are logged, never fatal.
     from . import plugin_registry

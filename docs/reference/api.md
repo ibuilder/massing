@@ -15,7 +15,7 @@ it cannot be stale. This page is the map: what exists, grouped by what you are t
 ## Projects and elements
 
 ```
-POST   /projects                              create (name, source_ifc, origin)
+POST   /projects                              create (name, origin); upload the model to /source-ifc
 DELETE /projects/{id}                         delete rows + geometry + attachments
 GET    /projects/{id}/elements[/{guid}]       properties index
 GET    /projects/{id}/query                   power selection (IfcOpenShell selector DSL)

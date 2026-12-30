@@ -158,7 +158,7 @@ def closeout_package(pid: str, db: Session = Depends(get_db), _sec: str = Depend
     import zipfile
 
     from .. import modules as me
-    from .. import report
+    from .. import report, source_paths
     from ..models import Project
 
     p = db.get(Project, pid)
@@ -168,15 +168,15 @@ def closeout_package(pid: str, db: Session = Depends(get_db), _sec: str = Depend
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         # as-built model
-        if p.source_ifc and Path(p.source_ifc).exists():
-            z.writestr("as-built/model.ifc", Path(p.source_ifc).read_bytes())
+        if src := source_paths.readable(p):
+            z.writestr("as-built/model.ifc", Path(src).read_bytes())
             try:
                 from aec_data import cobie, qto, spaces  # type: ignore
-                _merged = _merge_sheets(cobie.cobie_file(p.source_ifc), _closeout_cobie_sheets(db, pid))
+                _merged = _merge_sheets(cobie.cobie_file(src), _closeout_cobie_sheets(db, pid))
                 _cobie = {k: _rows_to_sheet(v) for k, v in _merged.items()}
                 z.writestr("data/cobie.xlsx", _xlsx_bytes(_cobie))
-                z.writestr("data/qto.xlsx", _xlsx_bytes({"QTO": _rows_to_sheet(qto.takeoff_file(p.source_ifc))}))
-                z.writestr("data/spaces.xlsx", _xlsx_bytes({"Spaces": _rows_to_sheet(spaces.space_schedule_file(p.source_ifc))}))
+                z.writestr("data/qto.xlsx", _xlsx_bytes({"QTO": _rows_to_sheet(qto.takeoff_file(src))}))
+                z.writestr("data/spaces.xlsx", _xlsx_bytes({"Spaces": _rows_to_sheet(spaces.space_schedule_file(src))}))
             except Exception as e:                # noqa: BLE001 — model exports are best-effort
                 z.writestr("data/EXPORT_ERROR.txt", str(e)[:300])
         # status report
