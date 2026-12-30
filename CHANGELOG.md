@@ -18,6 +18,17 @@ permits and agreements to get.
 - The shed and fence follow New York's rules, including the 12 ft shed height from Local Law 47 of 2025.
 - **The street is assumed**: a 13 ft sidewalk and a 34 ft roadway. Neighbors, hydrants, wires and ground pressure are not checked.
 
+**Added: a fire access and utilities plan** beside it, as its own drawing, notes and page view.
+- First sizes for the water, fire water, sewer and electric lines from the building's own apartments and baths, and the pressure
+  the street has to give before a booster or fire pump is needed. Sewer and water stay 5 ft apart at the front wall.
+- The stormwater tank and release rate under New York's 2022 rule for combined sewers.
+- How high a 100 ft ladder reaches from the street, whether the building needs a standpipe, how near a hydrant must be, and a clear
+  6 ft path across the roof between the stairs. It says which lines run into the front footing.
+- **Mains, hydrants and street pressure are not known**, and the floor plans do not hold a meter or electric room yet.
+
+**Fixed: the New York check on how far the entrance sits from the street** counted from the lot line. The rule counts from the curb,
+so it now adds the sidewalk, assumed 13 ft wide.
+
 **Added: `logistics` on the massing generator**, off by default. A project made with it gets the crane, gates, fence and
 laydown in its site logistics list. Generating again replaces that plan, unless somebody has changed it or drew their own.
 

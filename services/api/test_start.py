@@ -160,7 +160,7 @@ with TestClient(app) as c:
     facts = building_facts(row)
     assert (facts["units"], facts["elevators"], facts["stairs"]) == (walk["units"], 0, walk["floors"]), facts
     assert not row.by_type("IfcColumn") and not any("Elevator" in n for n in z.namelist())
-    assert len(PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages) == 3 + len(walk["layouts"])
+    assert len(PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages) == 4 + len(walk["layouts"])
     assert "no elevator" in z.read("decide-first.txt").decode()
     for bad in ({"height_limit": 15.6}, {"lot_width": 14.0}, {"lot_width": 5.0}):      # five floors, too wide, too narrow
         got = c.post("/start/package", json={"request": {**walk["request"], "far": 9, "side_setback": 0, **bad}})
@@ -180,7 +180,7 @@ with TestClient(app) as c:
     assert len(model.by_type("IfcBuildingStorey")) >= o["floors"]
     assert building_facts(model)["units"] == o["units"]             # the model holds the apartments that were priced
     pages = PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages
-    assert [n in p.extract_text() for n, p in zip(("A-101", "A-201", "S-101", "L-101"), pages, strict=True)] == [True] * 4
+    assert [n in p.extract_text() for n, p in zip(("A-101", "A-201", "S-101", "L-101", "L-102"), pages, strict=True)] == [True] * 5
     # what it stands on: the page draws the footings the model and the schedule hold, and says the soil is a guess
     under = o["foundation"]
     assert under["soil_tsf"] == 3 and under["boxes"] and under["bulkheads"] and all(b[4] < b[5] <= 0 for b in under["boxes"])
@@ -200,6 +200,11 @@ with TestClient(app) as c:
     assert wall_box[0] >= lot_box[0] - 0.011 and wall_box[1] >= lot_box[1] - 0.011
     said = z.read("site-logistics.txt").decode()
     assert all(n in said for n in (*o["site"]["notes"], *o["site"]["needs"], *o["site"]["unknown"])), said
+    line = o["services"]                                     # fire access and utilities say the same on the page and in the package
+    said = z.read("fire-and-utilities.txt").decode()
+    assert all(n in said for n in (*line["notes"], *line["needs"], *line["unknown"])), said
+    assert {k for k, _ in line["key"]} >= {s["kind"] for s in line["shapes"]} - {"road", "sidewalk", "lot", "building", "truck"}
+    assert any(f"for {o['units']} apartments with" in n for n in line["notes"]) and any("standpipe" in n or "sprinklers" in n for n in line["notes"])
     assert any("Concrete pump" in n for n in o["site"]["notes"]) and any("street is assumed" in n for n in o["site"]["unknown"])
     from aec_data import drawings
     plain, shown = (len(drawings._view_for_spec(drawings.bake(model), {"kind": "plan", "fixtures": f})[0]) for f in (False, True))
@@ -231,7 +236,7 @@ with TestClient(app) as c:
     # a building whose floors differ gets a plan of each, and the same count in the model
     r = c.post("/start/package", json={"request": mixed["request"]})
     z = zipfile.ZipFile(io.BytesIO(r.content))
-    assert len(PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages) == 3 + len(mixed["layouts"])
+    assert len(PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages) == 4 + len(mixed["layouts"])
     assert building_facts(ifcopenshell.file.from_string(z.read("model.ifc").decode()))["units"] == mixed["units"]
 
     # --- only what the page can offer, so the route is not a way to order an enormous model

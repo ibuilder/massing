@@ -26,6 +26,7 @@ BC18 = _DOB + "codes-pdf/cons_codes_2022/2022BC_Chapter18_SoilsFoundationsWBwm.p
 BC12 = _DOB + "codes-pdf/cons_codes_2022/2022BC_Chapter12_InteriorEnvironmentWBwm.pdf"
 BC30 = _DOB + "codes-pdf/cons_codes_2022/2022BC_Chapter30_ElevatorsWBwm.pdf"
 FC5 = "https://www.nyc.gov/assets/fdny/downloads/pdf/about/chapter-5-2022.pdf"
+STANDPIPE = _DOB + "pdf/code_notes_standpipe_systems.pdf"
 ECC = _DOB + "pdf/envelope25.pdf"
 ZR = "https://zr.planning.nyc.gov/article-ii/chapter-3/"
 
@@ -335,9 +336,9 @@ def screen(metrics: dict, plans: list[dict] | None, *, wwr: float, front_setback
                             "units and the service core to check them")
     if not envelope:
         unchecked.insert(0, "Daylight and window share: the facade is switched off")
-    set_back = front_setback_m / FT
-    checks.append(_limit("fire_access", "Entrance set back from the street", set_back, 40, "ft", "FC 503.2", FC5,
-                         "Beyond this a fire apparatus road at least 34 ft wide is generally needed.",
+    set_back = front_setback_m / FT + 13                   # the rule counts from the curb, so the sidewalk is in it
+    checks.append(_limit("fire_access", "Entrance set back from the curb", set_back, 40, "ft", "FC 503.2.3.3", FC5,
+                         "With a 13 ft sidewalk, which is assumed. Beyond this a fire apparatus road at least 34 ft wide is generally needed.",
                          otherwise="verify"))
     checks.append(_check("street_width", "Street at least 34 ft wide", "verify", None, 34, "ft", "FC 503.3.2", FC5,
                          "On a narrower street the building must be sprinklered throughout."))
@@ -366,6 +367,19 @@ def add_foundation(result: dict, f: dict) -> None:
     result["counts"] = {s: sum(c["status"] == s for c in result["checks"]) for s in ("ok", "fail", "verify")}
     result["not_covered"] = [*result["not_covered"], "Foundation design: settlement, ground water, earthquake and wind, and support of "
                              "neighbouring buildings during excavation"]
+
+
+def add_services(result: dict, s: dict) -> None:
+    """Hydrant and standpipe for a plan from `site_services`, added to a finished screen."""
+    f = s["fire"]
+    result["checks"].append(
+        _check("hydrant", "Fire hydrant within reach", "verify", None, round(f["hydrant_m"] / FT), "ft", "BC 905" if f["standpipe"] else "FC 507.5.1",
+               STANDPIPE if f["standpipe"] else FC5, "Hydrants are not mapped here. Measure from the building." if f["standpipe"] else
+               "Hydrants are not mapped here. Measure to the main entrance."))
+    if f["standpipe"]:
+        result["checks"].append(_check("standpipe", "Standpipe for fire hoses", "verify", None, 1, "system", "BC 905.3.1", STANDPIPE,
+                                       f"Needed because {' and '.join(f['standpipe'])}."))
+    result["counts"] = {k: sum(c["status"] == k for c in result["checks"]) for k in ("ok", "fail", "verify")}
 
 
 def district_of(lot_districts: list[str]) -> str | None:
