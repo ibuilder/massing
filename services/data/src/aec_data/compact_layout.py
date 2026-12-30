@@ -21,7 +21,7 @@ from typing import Any
 from .floor_layout import DOOR_W, EXT_WALL, MIN_AREA_SHARE, MIN_UNIT_W, PARTITION, STAIR_W
 
 P = PARTITION
-MIN_W, MAX_W = 6.0, 17.0      # plate width
+MIN_W, MAX_W = 5.85, 17.0     # plate width
 MAX_FLOORS = 12
 ONE_STAIR_FLOORS, ONE_STAIR_M2 = 6, 185.8     # BC 1006.3.2 item 7
 DOORS_APART = 4.572           # 15 ft, BC 1007.1.1 exception 3.1

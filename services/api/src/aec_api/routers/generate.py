@@ -52,6 +52,7 @@ class MassingIn(BaseModel):
     rear_setback: float = Field(default=6.0, ge=0)
     side_setback: float = Field(default=3.0, ge=0)
     height_limit: float | None = Field(default=None, gt=0)
+    walls_inside_lot: bool = Field(default=False)             # setbacks run to the outside walls' outer face, not their centre line
     floor_to_floor: float = Field(default=3.5, gt=0)
     efficiency: float = Field(default=0.82, gt=0, le=1)       # GFA → net sellable/leasable
     avg_unit_m2: float = Field(default=75.0, ge=0)            # for unit count (residential)
@@ -64,6 +65,7 @@ class MassingIn(BaseModel):
     unit_layout: str = Field(default="grid")                  # "grid" | "corridor" (double-loaded) | "walkup" (one stair) | "compact" (NYC, core mid-floor)
     rooms: bool = Field(default=False)                        # lay out rooms in each corridor, walk-up or compact apartment
     foundation: bool = Field(default=False)                   # footings, foundation walls, elevator pit, roof, parapet, bulkheads
+    logistics: bool = Field(default=False)                    # fence, sidewalk shed, concrete pump and crane, on an assumed street
     soil_tsf: float = Field(default=3.0, ge=0.5, le=60)       # assumed soil bearing, tons per sq ft (3 = medium sand, NYC BC Table 1806.1)
     parking: int = Field(default=0, ge=0, le=2000)            # surface parking stalls as real IfcSpaces (A2)
     jurisdiction: Literal["", "nyc"] = ""                     # "nyc" adds metrics.code_screen (cited checks)
@@ -225,6 +227,14 @@ def _finalize_generated(db, p: Project, pid: str, body: MassingIn, metrics: dict
         if not p.dev_budget:                                   # seed Finance so it isn't $0 after generate
             p.dev_budget = _seed_dev_budget(body, metrics)
             db.commit()
+        from .. import logistics
+        saved = p.site_logistics or {}
+        if not saved.get("resources") or logistics.untouched(saved):      # never over a plan somebody drew or changed
+            from aec_data import site_logistics  # type: ignore
+            made = site_logistics.resources(metrics["logistics"]) if metrics.get("logistics") else []
+            if made or saved.get("resources"):                # the old building's own plan goes with the old building
+                p.site_logistics = {"resources": made, "axes": logistics.AXES, "generated": logistics.fingerprint(made)}
+                db.commit()
     audit.record(db, action="ifc.generate", actor=actor, method="POST",
                  path=f"/projects/{pid}/generate/massing", detail=metrics)
     db.commit()
@@ -524,7 +534,31 @@ def _structure_and_units(metrics: dict, body: MassingIn) -> dict:
     rec, plans = _structure(metrics, body)
     if body.foundation:
         add_foundation(metrics, plans, rec, body)
+    if body.logistics:
+        add_logistics(metrics, plans, rec, body)
     return rec
+
+
+def add_logistics(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -> None:
+    """Plan how the building goes up on its lot and put it in `metrics`. Only a rectangular lot has a known street side."""
+    if not body.lot_width or not body.lot_depth or body.lot_polygon:
+        raise HTTPException(422, "Site logistics needs a rectangular lot: give its width and depth.")
+    from aec_data import foundation_layout, site_logistics  # type: ignore
+    fw, fd, slab = float(metrics["plate_w"]), float(metrics["plate_d"]), rec["members_mm"]["slab"] / 1000
+    narrow = bool(plans and (plans[0].get("walkup") or plans[0].get("compact")))
+    front = body.front_setback + (foundation_layout.EXT_WALL / 2 if body.walls_inside_lot else 0.0)
+    found = metrics.get("foundation")
+    roof = metrics["floors"] * float(metrics["floor_to_floor"])
+    house = bool(found and found["bulkheads"])
+    try:
+        metrics["logistics"] = site_logistics.plan(
+            fw=fw, fd=fd, floors=metrics["floors"], f2f=float(metrics["floor_to_floor"]), slab_m=slab, wall=foundation_layout.EXT_WALL,
+            room={"side": max(0.0, (body.lot_width - fw) / 2), "front": front, "rear": max(0.0, body.lot_depth - front - fd)},
+            framed=body.frame and not narrow, nyc=body.jurisdiction == "nyc",
+            top_m=roof + slab + foundation_layout.ROOFING + foundation_layout.BULKHEAD + 0.2 if house else None,
+            mat_m3=max((f["volume"] for f in found["footings"]), default=0.0) if found else 0.0)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
 
 
 def add_foundation(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -> None:
@@ -535,6 +569,7 @@ def add_foundation(metrics: dict, plans: list | None, rec: dict, body: MassingIn
     side = max(s["side_mm"] for s in rec["column_schedule"]) / 1000
     narrow = bool(plans and (plans[0].get("walkup") or plans[0].get("compact")))
     core, stair2, columns = None, None, []
+    edge = foundation_layout.EXT_WALL / 2 if body.walls_inside_lot else 0.0       # the lot starts this far past the plate, which ends mid-wall
     if body.core and not narrow:
         c = plans[0]["core"] if plans else None
         w, d, cx, cy = (c["w"], c["d"], c["cx"], c["cy"]) if c else _open_core(fw, fd, lat)
@@ -551,7 +586,7 @@ def add_foundation(metrics: dict, plans: list | None, rec: dict, body: MassingIn
         found = foundation_layout.design(
             fw=fw, fd=fd, floors=metrics["floors"], f2f=float(metrics["floor_to_floor"]), slab_m=rec["members_mm"]["slab"] / 1000,
             plan=plans[0] if plans else None, columns=columns, column_m=side, core=core, core_wall=lat["wall_mm"] / 1000, stair2=stair2,
-            room={"side": body.side_setback, "front": body.front_setback, "rear": body.rear_setback}, soil_tsf=body.soil_tsf)
+            room={"side": body.side_setback + edge, "front": body.front_setback + edge, "rear": body.rear_setback + edge}, soil_tsf=body.soil_tsf)
     except ValueError as e:
         raise HTTPException(422, str(e)) from None
     if found is None:

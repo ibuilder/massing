@@ -54,8 +54,13 @@ export interface StartOption {
   foundation?: { system: string; soil_tsf: number; depth_ft: number; borings: number; boxes: number[][]; bulkheads: number[][] };
   /** What each kind of apartment in `mix` earns. `given` is false where it came from the rent per square foot. */
   rents: { kind: string; units: number; avg_sf: number; rent_month: number; given: boolean }[];
+  /** How it goes up: plan shapes in metres (street along the bottom), and what the plan works out in sentences. */
+  site?: { shapes: SiteShape[]; notes: string[]; needs: string[]; unknown: string[] };
   request: MassingParams; walkup: boolean; compact?: boolean; stairs?: number;
 }
+
+/** One thing on the site plan: a rectangle [x0, y0, x1, y1], a line [x0, y0, x1, y1] or a circle [x, y, radius]. */
+export interface SiteShape { kind: string; label: string; rect?: number[]; line?: number[]; circle?: number[] }
 
 /** The buildings offered, or none and why. */
 export interface StartOptions { options: StartOption[]; reason: string | null }

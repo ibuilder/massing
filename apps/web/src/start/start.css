@@ -75,6 +75,9 @@ body { margin: 0; background: var(--desk); color: var(--ink);
 .st-verdict { font-size: 1.125rem; max-width: 40rem; margin: 0 0 1rem; }
 .st-check { margin: 0 0 1.25rem; padding: 0 0 0 1.1rem; max-width: 40rem; }
 .st-check li { margin: .3rem 0; }
+.st-site { margin: 0 0 1.25rem; max-width: 40rem; }
+.st-site summary { cursor: pointer; padding: .5rem 0; font-weight: 600; }
+.st-site h3 { margin: .75rem 0 .25rem; font-size: 1rem; }
 .st-acts { display: flex; flex-wrap: wrap; gap: .6rem; }
 .st-foot { margin-top: 3rem; border-top: 1px solid var(--desk-line); padding-top: 1rem; font-size: .9375rem; max-width: 44rem; }
 [hidden] { display: none !important; }

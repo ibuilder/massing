@@ -129,7 +129,8 @@ def offset_polygon(poly: list, d: float) -> list:
 def compute_massing(p: dict) -> dict[str, Any]:
     """Zoning envelope → program. Inputs (metres): lot_width/lot_depth or lot_area or lot_polygon
     ([[x,y],…]), far, coverage_max, front/side/rear_setback, height_limit, floor_to_floor,
-    efficiency, avg_unit_m2."""
+    efficiency, avg_unit_m2. With `walls_inside_lot` the setbacks run to the outer face of the outside walls: the
+    plate's edges are the walls' centre lines, so the plate is a wall smaller than the building it belongs to."""
     lot_w, lot_d = float(p.get("lot_width") or 0), float(p.get("lot_depth") or 0)
     lot_area = float(p.get("lot_area") or (lot_w * lot_d))
     poly = p.get("lot_polygon")
@@ -172,6 +173,11 @@ def compute_massing(p: dict) -> dict[str, Any]:
     # rescale plate dims to the coverage-capped footprint (keep aspect ratio)
     if fw * fd > footprint and fw * fd > 0:
         k = math.sqrt(footprint / (fw * fd)); fw, fd = fw * k, fd * k
+
+    if p.get("walls_inside_lot"):                           # areas below stay the building's own, to its outer face
+        fw, fd = fw - floor_layout.EXT_WALL, fd - floor_layout.EXT_WALL
+        if min(fw, fd) < 1.0:
+            raise ValueError("that lot and those limits leave no room between the outside walls")
 
     max_gfa = lot_area * far
     floors_by_far = max(1, math.ceil(max_gfa / footprint)) if footprint else 1
