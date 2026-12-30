@@ -105,6 +105,10 @@ long = rl._Flat(tuple((i * 3.0, 0.0, i * 3.0 + 0.6, 0.6) for i in range(40)))
 assert long.counter(0.0, 0.0, 120.0, 0.6, 2.1, "high") and rl._Flat(((0.0, 0.0, 9.0, 0.6),)).counter(0.0, 0.0, 9.0, 0.6, 2.1, "low") is False
 a, b, c, d = long.fixtures[0][1]
 assert c - a <= rl.COUNTER_MAX + E and not any(rl._meet((a, b, c, d), k) for k in long.columns), long.fixtures
+# two clear stretches that both hold a full counter: the one at the asked-for end wins
+for keep, at in (("high", 5.0), ("low", 0.0)):
+    split = rl._Flat(((3.6, 0.0, 4.2, 0.6),))
+    assert split.counter(0.0, 0.0, 8.0, 0.6, 2.1, keep) and abs(split.fixtures[0][1][0] - at) < E, (keep, split.fixtures)
 assert min(framed.values()) > 0.95 * framed[0.0] > 0, framed        # making way for columns costs few bedrooms
 assert tally["walkup", "shell"] <= 2 and not tally["corridor", "shell"], tally
 
