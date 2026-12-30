@@ -10,7 +10,7 @@ from pathlib import Path
 from fastapi import HTTPException
 from sqlalchemy.orm import Session
 
-from .. import storage
+from .. import source_paths, storage
 from ..models import Project
 
 
@@ -180,7 +180,7 @@ def project_with_source(db: Session, pid: str) -> Project:
     p = db.get(Project, pid)
     if not p:
         raise HTTPException(404, "project not found")
-    if not p.source_ifc or not Path(p.source_ifc).exists():
+    if not source_paths.readable(p):
         raise HTTPException(409, "project has no accessible source IFC")
     return p
 
