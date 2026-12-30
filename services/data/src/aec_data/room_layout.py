@@ -99,7 +99,8 @@ class _Flat:
         """A room made of rectangles that do not overlap, the main one first. Empty ones are left out."""
         parts = tuple(p for p in parts if p[2] - p[0] > 0.01 and p[3] - p[1] > 0.01)
         area = sum((p[2] - p[0]) * (p[3] - p[1]) for p in parts)
-        self.rooms.append({"name": name, "parts": parts, "area": area})
+        if parts:
+            self.rooms.append({"name": name, "parts": parts, "area": area})
         return area
 
     def _door(self, u: float, v: float, way: tuple[float, float]) -> None:
@@ -159,7 +160,7 @@ def _one_sided(w: float, d: float, door: tuple[str, float, float], beds: int, co
         gap = w - bw - T                                  # way past the bath
         s = 0.0 if gap >= (door[2] + 0.1 if back else ENTRY) else ENTRY
         v0, v1 = d - s - deep, d - s
-        if gap < 0.92 or v0 < 2.0:
+        if gap < 0.92 or v0 - T < 2.7:
             return None
         f.bath(w - bw, v0, w, v1, ("left", OFF))
         f.along(w - bw - T / 2, v0 - T, v1 + (T if s else 0), v0 + OFF)
@@ -293,19 +294,184 @@ def _street_bedrooms(w: float, d: float, s: float, n: int) -> _Flat | None:
     return f
 
 
-def _place(parts: list[tuple[_Flat, float, float, int]]) -> dict[str, Any]:
+def _notched(w: float, r: float, d: float, s: float, door: tuple[str, float], beds: int, columns: tuple[Box, ...] = (),
+             alcove: Box | None = None, aside: bool = False) -> _Flat | None:
+    """An apartment that wraps around a stair or lift: full width for `r` behind its windows, then only from
+    u = `s` back to v = `d`. `door` is ("deep", u) in the wall at the very back, or ("near", u) in the wall behind
+    the full-width part, beside the stair. `alcove` is a dead end behind the back wall, away from the door.
+    `aside` puts the bath and kitchen against the stair's own wall, when the part beside it is only a way in."""
+    f = _Flat(columns)
+    b = _bed_width(w, beds) if beds else 0.0
+    lw, strip = w - beds * (b + T), w - s
+    if beds > 2 or lw < LIVING_W - 1e-6:
+        return None
+    hi = door[1] + DOOR_W / 2
+    # --- the bath and kitchen, in the part with no windows
+    if alcove and alcove[2] - alcove[0] >= 1.5 and alcove[3] - alcove[1] >= BATH_MIN_D - 1e-6:
+        a0, _, a1, a3 = alcove                             # the bath fills the dead end, its door in the back wall's line
+        f.bath(a0, d + T, a1, a3, ("front", OFF + 0.1))
+        f.across(d + T / 2, a0, a1, a0 + OFF + 0.1)
+        free0 = d
+        kitchens = [((w - COUNTER_D, r + 0.1, w, d - 0.05), "high")]
+    elif aside:
+        if beds > 1 or s - T < BATH_D + T + 2.1 or r - BATH_D - T < 1.2:
+            return None
+        f.bath(0.0, r - BATH_D, BATH_D, r, ("front", BATH_D - OFF))
+        f.across(r - BATH_D - T / 2, 0.0, BATH_D + T, BATH_D - OFF)
+        f.along(BATH_D + T / 2, r - BATH_D - T, r)
+        free0, a1 = d, w
+        kitchens = [((BATH_D + T, r - COUNTER_D, s - T, r), "low")]
+    elif door[0] == "deep":
+        bw = min(2.4, strip - T - max(0.95, hi - s + 0.1))
+        if bw < 1.35 or d - r < BATH_MIN_D:
+            return None
+        b0 = max(r, d - 2.4) if d - r >= 2.2 else r
+        f.bath(w - bw, b0, w, d, ("left", OFF))
+        f.along(w - bw - T / 2, b0 - T, d, b0 + OFF)
+        f.across(b0 - T / 2, w - bw, w)
+        free0, a1 = b0 - T, w - bw - T
+        kitchens = [((w - COUNTER_D, r + 0.1, w, free0), "high"), ((0.0, r - COUNTER_D, s - T, r), "low"),
+                    ((hi + 0.15, d - COUNTER_D, a1, d), "high")]
+    else:
+        b0 = d - min(2.4, max(BATH_D, d - r - 2.4))
+        if strip < 1.5 or b0 - T - r < 0.95:
+            return None
+        f.bath(s, b0, w, d, ("front", OFF))
+        f.across(b0 - T / 2, s, w, s + OFF)
+        free0 = b0 - T
+        kitchens = [((w - COUNTER_D, r + 0.1, w, free0 - 0.05), "high")]
+    # --- bedrooms on the windows, each opening onto the living room
+    behind = 1.0                                           # way past the back of a bedroom
+    if beds:                                               # the first stands on the far side from the stair
+        shut = door[0] == "deep" and not alcove and d - r <= 2.6      # nothing behind it but the bath
+        db = min(BED_MAX_D, r - T - (0.0 if shut and w - b - T - s >= 1.0 else behind))
+        if db < BED_D:
+            return None
+        f.room("Bedroom", (w - b, 0.0, w, db))
+        f.along(w - b - T / 2, 0.0, db + T, db - OFF)
+        f.across(db + T / 2, w - b, w)
+    if beds == 2:
+        dl = min(BED_MAX_D, r - T - (1.65 if door[0] == "deep" else 1.2))
+        if dl < BED_D:
+            return None
+        f.room("Bedroom", (0.0, 0.0, b, dl))
+        f.along(b + T / 2, 0.0, dl + T, dl - OFF)
+        f.across(dl + T / 2, 0.0, b)
+    x0, x1 = (b + T if beds == 2 else 0.0), (w - b - T if beds else w)
+    kitchens += [((0.0, 1.0, COUNTER_D, r - (0.05 if door[0] == "deep" else 1.1)), "high")] if beds < 2 and not aside else []
+    if not any(f.counter(*k, 2.1, keep) for k, keep in kitchens):
+        return None
+    parts: list[Box] = [(x0, 0.0, x1, r)] if not aside else [(BATH_D + T, 0.0, x1, r), (0.0, 0.0, BATH_D + T, r - BATH_D - T)]
+    if beds:
+        parts.append((x1, db + T, w, r))
+    if beds == 2:
+        parts.append((0.0, dl + T, x0, r))
+    area = f.room("Living", *parts)
+    way = [(s, r, w, free0)] if free0 - r > 0.3 else []       # a sliver in front of the bath is not a room
+    if door[0] == "deep" and not alcove and not aside:
+        way.append((s, max(r, free0), a1, d))
+    f.room("Kitchen and entry", *way)
+    return f if f.fits and area >= LIVING_M2 * 0.65 else None
+
+
+def _compact_unit(plan: dict[str, Any], i: int, columns: list[Box], most: int) -> dict[str, Any] | None:
+    """The rooms of an apartment in a compact building. Its floor is a stack of bands from the window back, each
+    narrower than the last where the lift, the stair or the hall takes its place."""
+    u = plan["units"][i]
+    door = next(k for k in plan["doors"] if k["unit"] == i + 1)
+    end, bands = u["end"], u["bands"]
+    if u.get("back"):                                      # right through the building: not laid out
+        return None
+    if end < 0:
+        face, bands = bands[0][0], [(a - bands[0][0], b - bands[0][0], x, y) for a, b, x, y in bands]
+    else:
+        face, bands = bands[-1][1], [(bands[-1][1] - b, bands[-1][1] - a, x, y) for a, b, x, y in reversed(bands)]
+    _, r, left, right = bands[0]
+    w, v_door = right - left, abs(door["y"] - face)
+    # work with the stair at low u: mirror an apartment that has it on its other side
+    inner = bands[1] if len(bands) > 1 else bands[0]
+    hand = 1 if inner[2] > left + 1e-6 or len(bands) == 1 and door["x"] < left + 0.1 else -1
+    x_face = left if hand > 0 else right
+
+    def local(a: float, b: float) -> tuple[float, float]:
+        p, q = sorted((hand * (a - x_face), hand * (b - x_face)))
+        return p, q
+    u_door = hand * (door["x"] - x_face)
+    solid = []
+    for x0, y0, x1, y1 in columns:
+        (a, b), (v0, v1) = local(x0, x1), sorted((-end * (y0 - face), -end * (y1 - face)))
+        if _meet((a, v0, b, v1), (0.0, 0.0, w, bands[-1][1])):
+            solid.append((a, v0, b, v1))
+    cols = tuple(solid)
+    tries: list[Any] = []
+    for beds in range(min(3, most), -1, -1):
+        if u_door < 0.1:                                   # a street apartment beside the way in: a plain rectangle
+            side = ("left", v_door - DOOR_W / 2, v_door + DOOR_W / 2)
+            tries += [lambda beds=beds, side=side, back=back: _one_sided(w, back, side, beds, cols) for back in {r, min(r, v_door + 0.75)}]
+            continue
+        s = local(inner[2], inner[3])[0]
+        d = inner[1]
+        if abs(v_door - r) < 0.2 and u_door < s:           # beside the stairs, with a dark flank behind
+            tries.append(lambda beds=beds, s=s, d=d: _notched(w, r, d, s, ("near", u_door), beds, cols))
+            # a flank too shallow to use: the rooms take the full-width part, with the door in its back wall
+            tries += [lambda beds=beds, deep=deep: _one_sided(w, r, ("back", u_door - DOOR_W / 2, u_door + DOOR_W / 2), beds, cols, deep)
+                      for deep in BATH_DEPTHS]
+            continue
+        alcove = None
+        if len(bands) > 2:
+            a0, a1 = local(bands[2][2], bands[2][3])
+            alcove = (a0, d, a1, bands[2][1])
+        if alcove:
+            tries.append(lambda beds=beds, s=s, d=d, alcove=alcove: _notched(w, r, d, s, ("deep", u_door), beds, cols, alcove))
+        tries.append(lambda beds=beds, s=s, d=d: _notched(w, r, d, s, ("deep", u_door), beds, cols))
+        tries.append(lambda beds=beds, s=s, d=d: _notched(w, r, d, s, ("deep", u_door), beds, cols, aside=True))
+        # too narrow beside the lift for more than a way in: the rooms take the full-width part
+        way = sorted((local(inner[2], inner[3])[0], local(inner[2], inner[3])[1]))
+        tries.append(lambda beds=beds, way=way, d=d: _entry_first(w, r, d, way, beds, cols))
+    for attempt in tries:
+        f = attempt()
+        if f:
+            return _place([(f, x_face, face, -end, hand)])
+    return None
+
+
+def _entry_first(w: float, r: float, d: float, way: list[float], beds: int, columns: tuple[Box, ...]) -> _Flat | None:
+    """Rooms in the full-width part alone, entered through the narrow way beside the lift. Turned round when that
+    way is at the far side, because `_one_sided` wants its door near u = 0."""
+    a, b = way
+    turned = a > w - b
+    if turned:
+        a, b = w - b, w - a
+        columns = tuple((w - c[2], c[1], w - c[0], c[3]) for c in columns)
+    f = next((g for deep in BATH_DEPTHS if (g := _one_sided(w, r, ("back", max(0.0, a), min(b, a + 1.2)), beds, columns, deep))), None)
+    if not f:
+        return None
+    f.room("Entry", (a, r, b, d))
+    if turned:
+        def flip(k: Box) -> Box:
+            return (w - k[2], k[1], w - k[0], k[3])
+        f.rooms = [{**m, "parts": tuple(flip(k) for k in m["parts"])} for m in f.rooms]
+        f.walls = [flip(k) for k in f.walls]
+        f.doors = [(n, w - p, q) for n, p, q in f.doors]
+        f.fixtures = [(n, flip(k)) for n, k in f.fixtures]
+    return f
+
+
+def _place(parts: list[tuple]) -> dict[str, Any]:
     """Turn the parts of one apartment into plate coordinates. Each part is (rooms, x of u = 0, y of the window
-    wall's inner face, direction into the building)."""
+    wall's inner face, direction into the building), and -1 after that when u runs towards low x."""
     out: dict[str, Any] = {"rooms": [], "walls": [], "doors": [], "fixtures": []}
-    for f, x, y, way in parts:
-        def box(r: Box, x: float = x, y: float = y, way: int = way) -> list[float]:
-            ys = sorted((y + way * r[1], y + way * r[3]))
-            return [x + r[0], ys[0], x + r[2], ys[1]]
+    for f, x, y, way, *rest in parts:
+        hand = rest[0] if rest else 1
+
+        def box(r: Box, x: float = x, y: float = y, way: int = way, hand: int = hand) -> list[float]:
+            ys, xs = sorted((y + way * r[1], y + way * r[3])), sorted((x + hand * r[0], x + hand * r[2]))
+            return [xs[0], ys[0], xs[1], ys[1]]
         base = len(out["walls"])
         out["rooms"] += [{"name": r["name"], "rect": box(r["parts"][0]), "parts": [box(p) for p in r["parts"]], "area": r["area"]}
                          for r in f.rooms]
-        out["walls"] += [(x + a, y + way * b, x + c, y + way * e) for a, b, c, e in f.walls]
-        out["doors"] += [{"wall": base + w, "x": x + u, "y": y + way * v} for w, u, v in f.doors]
+        out["walls"] += [(x + hand * a, y + way * b, x + hand * c, y + way * e) for a, b, c, e in f.walls]
+        out["doors"] += [{"wall": base + w, "x": x + hand * u, "y": y + way * v} for w, u, v in f.doors]
         out["fixtures"] += [{"name": n, "rect": box(r)} for n, r in f.fixtures]
     names = [r["name"] for r in out["rooms"]]
     out["bedrooms"], out["baths"] = names.count("Bedroom"), names.count("Bath")
@@ -345,6 +511,8 @@ def unit_rooms(plan: dict[str, Any], i: int, columns: list[Box] | None = None) -
     most = sum(unit_area(u) >= least for least in BY_AREA)
     if plan.get("walkup"):
         return next((got for beds in range(most, -1, -1) if (got := _walkup_unit(plan, u, beds))), None)
+    if plan.get("compact"):
+        return _compact_unit(plan, i, columns or [], most)
     left, side = u["cx"] - u["w"] / 2, 1 if u["cy"] > 0 else -1
     face = u["cy"] + side * u["d"] / 2                    # the window wall; v runs from it towards the corridor
     door = next(d["x"] for d in plan["doors"] if d["unit"] == i + 1) - left
@@ -385,6 +553,10 @@ def outline(u: dict[str, Any]) -> dict[str, Any]:
 
 def add_rooms(plan: dict[str, Any], columns: list[Box] | None = None) -> dict[str, Any]:
     """Lay out every apartment of a floor. Sets `rooms` on each unit, None where it stays an open shell."""
+    if plan.get("compact"):                                # its few columns are in the plan
+        columns = [(x - 0.3, y - 0.3, x + 0.3, y + 0.3) for x, y in plan["columns"]]
+        if r := plan.get("riser"):                         # and so are its risers, which no fixture or door may stand in
+            columns.append((r["cx"] - r["w"] / 2, r["cy"] - r["d"] / 2, r["cx"] + r["w"] / 2, r["cy"] + r["d"] / 2))
     for i, u in enumerate(plan["units"]):
         u["rooms"] = unit_rooms(plan, i, columns)
     return plan

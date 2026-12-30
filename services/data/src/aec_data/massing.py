@@ -15,7 +15,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from . import floor_layout, frame_layout, room_layout, walkup_layout
+from . import compact_layout, floor_layout, frame_layout, room_layout, walkup_layout
 from .frame_layout import gridlines
 from .ifc_scaffold import new_project, rect_profile
 
@@ -185,7 +185,7 @@ def compute_massing(p: dict) -> dict[str, Any]:
     units = int(gfa * eff / avg_unit) if avg_unit else 0
 
     return {
-        "lot_area_m2": round(lot_area, 1), "far": far, "far_achieved": round(gfa / lot_area, 2),
+        "lot_area_m2": round(lot_area, 1), "lot_area_exact_m2": lot_area, "far": far, "far_achieved": round(gfa / lot_area, 2),
         "footprint_m2": round(footprint, 1), "plate_w": round(fw, 2), "plate_d": round(fd, 2),
         "floors": floors, "floor_to_floor": f2f, "building_height_m": round(floors * f2f, 1),
         "buildable_gfa_m2": round(gfa, 1), "buildable_gfa_sf": round(gfa * M2_TO_SF),
@@ -423,10 +423,11 @@ def _floor_spaces(fac: _ElementFactory, storey, elev, i, fw, fd, n_units, plan):
                            u["cx"], u["cy"], u["w"], u["d"], "UNIT", poly=u.get("poly"), net=u.get("area"))
             if u.get("rooms"):
                 _unit_rooms(fac, storey, elev, f"L{i + 1} Unit {k:02d}", space, u["rooms"])
-        if plan.get("walkup"):
-            for key, nm in (("hall", "Hall"), ("entry", "Entrance")):
-                if r := plan[key]:
-                    fac.make_space(storey, elev, f"L{i + 1} {nm}", nm, r["cx"], r["cy"], r["w"], r["d"], "CIRCULATION")
+        if plan.get("walkup") or plan.get("compact"):
+            for key, nm in (("hall", "Hall"), ("entry", "Entrance"), ("service", "Services")):
+                if r := plan.get(key):
+                    fac.make_space(storey, elev, f"L{i + 1} {nm}", nm, r["cx"], r["cy"], r["w"], r["d"],
+                                   "SERVICE" if key == "service" else "CIRCULATION", poly=r.get("poly"), net=r.get("area"))
         else:
             fac.make_space(storey, elev, f"L{i + 1} Corridor", "Corridor", 0.0, 0.0, fw - floor_layout.EXT_WALL,
                            plan["corridor_w"], "CIRCULATION")
@@ -469,30 +470,37 @@ def _open_core(fw, fd, lat_core):
 
 def _floor_envelope(fac: _ElementFactory, storey, elev, fw, fd, wwr, plan=None):
     """Perimeter facade walls + ribbon windows at window-to-wall ratio `wwr` — so elevations show an
-    enclosure and the energy model has real exterior-wall + glazing areas. A walk-up's side walls carry the
-    floors and have no windows; its ground floor has a street door, and glass only in front of the apartment."""
+    enclosure and the energy model has real exterior-wall + glazing areas. The side walls of a walk-up or a
+    compact building carry the floors and have no windows; the ground floor has a street door, and glass only in
+    front of the apartments."""
     hw, hd = fw / 2, fd / 2
     edges = [(-hw, -hd, hw, -hd), (hw, hd, -hw, hd),     # front, back (along X)
              (hw, -hd, hw, hd), (-hw, hd, -hw, -hd)]      # right, left (along Y)
     sill, win_h = floor_layout.window_band(fac.f2f, wwr)
-    walkup = bool(plan and plan.get("walkup"))
+    blind = bool(plan and (plan.get("walkup") or plan.get("compact")))
     for (x1, y1, x2, y2) in edges:
-        party = walkup and x1 == x2
+        party = blind and x1 == x2
         wall = fac.add_planar("IfcWall", storey, elev, x1, y1, x2, y2, 1.0, 0.2, fac.f2f,
                               psets={"Pset_WallCommon": {"IsExternal": True, "LoadBearing": party}})
         if party:
             continue
-        if walkup and y1 < 0 and (entry := plan["entry"]):
+        spans = [(x1, x2)]
+        if blind and y1 < 0 and (entry := plan["entry"]):
             fac.add_door(wall, elev, entry["cx"], y1, "Street door")
-            x1 = plan["units"][0]["poly"][-1][0]          # the street apartment's left edge
-        win = fac.add_planar("IfcWindow", storey, elev + sill, x1, y1, x2, y2, 0.9, 0.05,
-                             win_h)
-        length = math.hypot(x2 - x1, y2 - y1) or 1.0
-        try:
-            win.OverallWidth = length * 0.9
-            win.OverallHeight = win_h
-        except Exception:                # noqa: BLE001 — attributes are optional
-            pass
+            if plan.get("compact"):
+                rooms = [*plan["units"], *([plan["service"]] if plan["service"] else [])]
+                spans = [r["front"] for r in rooms if r["cy"] - r["d"] / 2 < -hd + 0.2 and "front" in r]
+            else:
+                spans = [(plan["units"][0]["poly"][-1][0], x2)]      # from the street apartment's left edge
+        for a, b in spans:
+            win = fac.add_planar("IfcWindow", storey, elev + sill, a, y1, b, y2, 0.9, 0.05,
+                                 win_h)
+            length = math.hypot(b - a, y2 - y1) or 1.0
+            try:
+                win.OverallWidth = length * 0.9
+                win.OverallHeight = win_h
+            except Exception:                # noqa: BLE001 — attributes are optional
+                pass
 
 
 def _floor_core(fac: _ElementFactory, storey, elev, i, fw, fd, bay, lat_core, core_wall, plan=None, end_col=0.6):
@@ -565,6 +573,30 @@ def _floor_walkup(fac: _ElementFactory, storey, elev, i, fd, plan):
         ends = [y for y in (u["cy"] - u["d"] / 2 + 2.0, u["cy"] + u["d"] / 2 - 2.0) if abs(y) > fd / 2 - 2.2]
         for y in ends:
             fac.add_box("IfcFlowTerminal", storey, elev + f2f - 0.3, u["cx"] + u["w"] / 4, y, 0.4, 0.4, 0.15,
+                        predefined="AIRTERMINAL", name="Diffuser")
+
+
+def _floor_compact(fac: _ElementFactory, storey, elev, i, fd, plan, col_side):
+    """The stair or pair of stairs, lift, columns, risers and branch services of a compact elevator floor. The
+    shaft walls and doors come from the plan."""
+    f2f, stairs, lift = fac.f2f, plan["stairs"], plan["lift"]
+    for k, s in enumerate(stairs, 1):
+        fac.add_box("IfcStair", storey, elev, s["cx"], s["cy"], s["w"], s["d"], f2f,
+                    name=f"Egress stair {k}" if len(stairs) > 1 else "Egress stair")
+    fac.add_box("IfcTransportElement", storey, elev, lift["cx"], lift["cy"], lift["w"], lift["d"], f2f,
+                predefined="ELEVATOR", name="Elevator")
+    for x, y in plan["columns"]:
+        fac.add_column(storey, elev, x, y, side=col_side)
+    r = plan["riser"]
+    x, y = r["cx"] - r["w"] / 2, r["cy"] - r["d"] / 2
+    fac.add_box("IfcDuctSegment", storey, elev, x + 0.25, y + 0.25, 0.5, 0.5, f2f, name="Supply riser")
+    fac.add_box("IfcPipeSegment", storey, elev, x + 0.75, y + 0.2, 0.3, 0.3, f2f, name="Plumbing riser")
+    fac.add_box("IfcPipeSegment", storey, elev + f2f - 0.7, x + 0.75, 0.0, 0.25, fd * 0.6, 0.25,
+                name=f"Domestic-water main L{i + 1}")
+    for u in plan["units"]:
+        for y in {(-fd / 2 + 2.0 if u["cy"] - u["d"] / 2 < -fd / 2 + 0.2 else fd / 2 - 2.0),
+                  (fd / 2 - 2.0 if u["cy"] + u["d"] / 2 > fd / 2 - 0.2 else -fd / 2 + 2.0)}:
+            fac.add_box("IfcFlowTerminal", storey, elev + f2f - 0.3, sum(u["front"]) / 2, y, 0.4, 0.4, 0.15,
                         predefined="AIRTERMINAL", name="Diffuser")
 
 
@@ -641,7 +673,7 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
         want = {**metrics, "units": metrics.get("units_program") or metrics["units"]}
         if floor_layout.uses_corridor(unit_layout, core):
             plans = floor_layout.plan_floors(want, core=core, lat_core=lat_core, core_wall=core_wall,
-                                             walkup=unit_layout == "walkup")
+                                             walkup=unit_layout == "walkup", compact=unit_layout == "compact")
         else:
             grid = floor_layout.grid_counts(want)
 
@@ -650,6 +682,11 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
         if not plans[0]["units"]:
             raise ValueError(walkup_layout.problem(fw, fd, floors) or "no walk-up fits")
         frame = core = False              # its side walls carry the floors, and its stair is in the plan
+    compact = plans[0] is not None and bool(plans[0].get("compact"))
+    if compact:
+        if not plans[0]["units"]:
+            raise ValueError(compact_layout.problem(fw, fd, floors, f2f) or "no compact elevator building fits")
+        frame = core = False              # its walls, few columns, stairs and lift are all in the plan
 
     model, body, _, building = new_project(name)
     fac = _ElementFactory(model, body, f2f, col=float(mem.get("column_m", 0.6)),
@@ -687,6 +724,8 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
             _floor_envelope(fac, storey, elev, fw, fd, wwr, plans[i])
         if walkup:
             _floor_walkup(fac, storey, elev, i, fd, plans[i])
+        if compact:
+            _floor_compact(fac, storey, elev, i, fd, plans[i], col_schedule[min(i, len(col_schedule) - 1)] if col_schedule else None)
         if core:
             _floor_core(fac, storey, elev, i, fw, fd, bay, lat_core, core_wall, plans[i], max(col_schedule, default=fac.col))
     if parking:
