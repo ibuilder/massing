@@ -192,9 +192,14 @@ try:
     raise AssertionError("an unrecognised task_type must be refused")
 except ValueError:
     pass
-assert m10.by_type("IfcTask") == [], "a refused write must not leave tasks behind"
-assert m10.by_type("IfcWorkSchedule") == [], "nor an orphaned schedule"
-assert m10.by_type("IfcRelAssignsToProduct") == [], "nor dangling 4D bindings"
+# `not x`, not `x == []`: ifcopenshell 0.9 returns a TUPLE from by_type where 0.8 returned a list, and
+# `() == []` is False — so on 0.9 these three asserted the opposite of what they say and failed on a
+# model that is correctly empty. The failure message read "a refused write must not leave tasks
+# behind", which sends the reader after a transaction leak that does not exist: what broke was the
+# comparison's type, not the property. The emptiness test is what this is about, so test emptiness.
+assert not m10.by_type("IfcTask"), "a refused write must not leave tasks behind"
+assert not m10.by_type("IfcWorkSchedule"), "nor an orphaned schedule"
+assert not m10.by_type("IfcRelAssignsToProduct"), "nor dangling 4D bindings"
 
 # ---- REVIEW FIX: the MAX_TASKS cap is stated, never silent ----------------------------------------
 # This module argues that dropping work "would make a programme quietly shorter than the project" --

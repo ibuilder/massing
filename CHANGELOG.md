@@ -6,6 +6,12 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+- **IFC-NINE — ifcopenshell and ifctester move to 0.9 together.** The generated model is unchanged in
+  content — same schema, entity population, GlobalIds and storey elevations — and 6.1% smaller, because
+  0.9 writes shorter floats. Two test files needed fixing, both from the one API change that matters:
+  `by_type()` now returns a tuple rather than a list, so concatenating one with a list raises, and
+  comparing one to `[]` is never true. No production code was affected.
+
 ### Four dependency updates
 
 boto3 1.43.97, anthropic 1.6.0 and lxml 6.2.1 in the API, and tauri-plugin-shell 2.4.0 in the desktop
