@@ -1,0 +1,5 @@
+# The stdio MCP server (mcp_server.py). Optional: the API itself never imports this.
+#   pip install -r requirements-mcp.txt
+# Pinned on purpose. 2.x renamed the API the server was built on, an unpinned install picked it up, and
+# the server then reported the SDK as "not installed". test_mcp_protocol.py runs against this version.
+mcp==2.4.1

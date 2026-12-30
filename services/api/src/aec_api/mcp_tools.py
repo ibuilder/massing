@@ -25,7 +25,7 @@ TOOLS: list[dict[str, Any]] = [
      "description": "List records of a module (e.g. rfi, submittal, information_container) for a project.",
      "input_schema": {"type": "object", "properties": {
          "project_id": {"type": "string"}, "module": {"type": "string"},
-         "limit": {"type": "integer", "default": 50}}, "required": ["project_id", "module"]}},
+         "limit": {"type": "integer", "default": 50, "minimum": 1, "maximum": 500}}, "required": ["project_id", "module"]}},
     {"name": "cde_status", "description": "ISO 19650 CDE container discipline for a project.",
      "input_schema": {"type": "object", "properties": {"project_id": {"type": "string"}},
                       "required": ["project_id"]}},
@@ -68,7 +68,8 @@ TOOLS: list[dict[str, Any]] = [
                     "duration sensitivity, and the odds of meeting the programme date; calibrated by the "
                     "team's pull-plan PPC.",
      "input_schema": {"type": "object", "properties": {
-         "project_id": {"type": "string"}, "iterations": {"type": "integer", "default": 1000}},
+         "project_id": {"type": "string"}, "iterations": {"type": "integer", "default": 2000,
+                                                                  "minimum": 100, "maximum": 5000}},
          "required": ["project_id"]}},
     {"name": "carbon_report",
      "description": "Embodied-carbon (A1–A3) inventory per element off the model index, plus Buy Clean limit "
@@ -111,10 +112,54 @@ TOOLS: list[dict[str, Any]] = [
                       "required": ["project_id"]}},
 ]
 
+for _t in TOOLS:
+    _t["input_schema"]["additionalProperties"] = False      # what `validate_args` enforces, stated to the agent
+
 TOOL_NAMES = frozenset(t["name"] for t in TOOLS)
+_SCHEMAS: dict[str, dict[str, Any]] = {t["name"]: t["input_schema"] for t in TOOLS}
 # Tools that mutate the project (write). These carry an editor-role gate in dispatch, mirroring the
 # require_role("editor") their HTTP routes use — membership alone is not enough when RBAC is on.
 _WRITE_TOOLS = frozenset({"create_rfi", "run_recipe"})
+
+
+_JSON_TYPES: dict[str, Any] = {
+    "string": lambda v: isinstance(v, str),
+    "object": lambda v: isinstance(v, dict),
+    "integer": lambda v: not isinstance(v, bool) and (isinstance(v, int) or isinstance(v, float) and v.is_integer()),
+    "number": lambda v: not isinstance(v, bool) and isinstance(v, (int, float)) and v == v and abs(v) != float("inf"),
+}
+
+
+def validate_args(name: str, args: Any) -> dict[str, Any]:
+    """Check a tool's arguments against its published `input_schema`. Raises ValueError naming the field.
+
+    The arguments come from a model, which may be repeating text it read in a document, so they are
+    untrusted however well-formed the client is. An optional field sent as null counts as not sent.
+    """
+    schema = _SCHEMAS.get(name)
+    if schema is None:
+        raise ValueError(f"unknown tool {name!r}")
+    if not isinstance(args, dict):
+        raise ValueError(f"{name}: arguments must be an object")
+    props = schema["properties"]
+    unknown = sorted(str(k) for k in args if k not in props)
+    if unknown:
+        raise ValueError(f"{name}: unknown argument(s) {', '.join(unknown)[:200]}")
+    clean = {k: v for k, v in args.items() if v is not None}
+    missing = [k for k in schema.get("required", []) if k not in clean]
+    if missing:
+        raise ValueError(f"{name}: missing required argument(s) {', '.join(missing)}")
+    for k, v in clean.items():
+        rule = props[k]
+        if not _JSON_TYPES[rule["type"]](v):
+            raise ValueError(f"{name}: {k} must be of type {rule['type']}")
+        if "enum" in rule and v not in rule["enum"]:
+            raise ValueError(f"{name}: {k} must be one of {', '.join(rule['enum'])}")
+        if "minimum" in rule and v < rule["minimum"]:
+            raise ValueError(f"{name}: {k} must be at least {rule['minimum']}")
+        if "maximum" in rule and v > rule["maximum"]:
+            raise ValueError(f"{name}: {k} must be at most {rule['maximum']}")
+    return clean
 
 
 def dispatch(db: Session, name: str, args: dict[str, Any], actor: str = "mcp",
@@ -136,7 +181,7 @@ def dispatch(db: Session, name: str, args: dict[str, Any], actor: str = "mcp",
     from . import audit as _audit
 
     _t0_detail = {"tool": name, "pack": pack,
-                  "project_id": args.get("project_id") or args.get("pid")}
+                  "project_id": args.get("project_id") if isinstance(args, dict) else None}
     try:
         _out = _dispatch_inner(db, name, args, actor=actor, user=user)
     except Exception as exc:
@@ -165,7 +210,7 @@ def _dispatch_inner(db: Session, name: str, args: dict[str, Any], actor: str = "
     from . import modules as me
     from .models import Project
     from .rbac import member_project_ids
-    a = args or {}
+    a = validate_args(name, args or {})
     pid = a.get("project_id")
 
     from . import rbac
@@ -275,13 +320,14 @@ def _model_index(pid: str) -> dict | None:
 
 def _open_source(db: Session, pid: str):
     """Open the project's source IFC for the model-file engines, or None if there isn't one / it fails."""
+    from . import source_paths
     from .models import Project
-    p = db.get(Project, pid)
-    if not p or not p.source_ifc:
+    src = source_paths.readable(db.get(Project, pid))
+    if not src:
         return None
     try:
         from aec_data.ifc_loader import open_model  # type: ignore
-        return open_model(p.source_ifc)
+        return open_model(src)
     except Exception:  # noqa: BLE001 — no readable model → the caller falls back to register-only / error
         return None
 
@@ -296,7 +342,7 @@ def _run_recipe(db: Session, pid: str, recipe: str, params: dict[str, Any], user
 
     from aec_data import edit as ed  # type: ignore
 
-    from . import audit, edit_history, pid_lock
+    from . import audit, edit_history, pid_lock, source_paths
     from .models import Project
     # Same per-project serialization as POST /edit: without it an MCP edit racing a UI edit would both
     # read the same source_ifc and the last pointer-swap commit silently orphans the other's version.
@@ -304,7 +350,7 @@ def _run_recipe(db: Session, pid: str, recipe: str, params: dict[str, Any], user
         p = db.get(Project, pid)
         if p is not None:
             db.refresh(p)                              # the pointer may have moved while we waited
-        if not p or not p.source_ifc:
+        if not p or not source_paths.readable(p):
             raise ValueError("project has no source IFC to author against")
         stamp = datetime.now(timezone.utc).strftime("%Y%m%d%H%M%S%f")
         base_stem = re.sub(r"(_\d{14,20})+$", "", Path(p.source_ifc).stem)
