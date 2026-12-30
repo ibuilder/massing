@@ -19,6 +19,13 @@ another project's model. Reported privately by Ugur Celik ([@ucsurf](https://git
 - With RBAC on, startup logs a `SECURITY` line naming projects whose stored path is not their own model. **After
   upgrading, check the log for it.** Some analysis routes read the stored path directly, so clear any row it names.
 
+### FACADE-SCOPE — the facade and the stairs get a trade
+
+**Added: choose the exterior wall and who builds the stairs.** No trade package carried either. The Trade scopes
+panel now asks, and updates only the packages the answer affects: curtain wall or windows in the glazing scope,
+wall panels in Division 07, or a new Masonry package; stairs with Metals or with Concrete. Other edits are kept.
+A package that is closed or has a bid is never rewritten.
+
 ### Four dependency updates
 
 boto3 1.43.97, anthropic 1.6.0 and lxml 6.2.1 in the API, and tauri-plugin-shell 2.4.0 in the desktop
