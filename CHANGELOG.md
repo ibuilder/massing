@@ -58,6 +58,21 @@ Clauses and section catalog come from ScopeMaker; `scripts/gen_scope_sections.py
 **Fixed — the model-to-package scope check failed** on any package whose specification sections were entered in the
 register's own table.
 
+### GRID-PLAN — generated columns now fit the floor plan
+
+**Fixed: columns stood in corridors, apartments, stairs and lifts.** The frame was an even grid that never looked at the
+plan. All 45 buildings first measured had a column in the corridor or adrift in an apartment. Columns on planned
+apartment floors now stand on the facade and against the corridor walls, in line with the walls between apartments
+where every floor allows it. Core and stair walls carry the floor beside them, and beams stop there.
+
+- Tested on 180 buildings, every floor: none in a corridor, doorway, stair or lift. Buildings up to 20 m deep have none
+  adrift in an apartment. Deeper ones still need a column inside the apartment.
+- Bays now vary, so beams, slabs and columns are sized for the longest span drawn, not the spacing asked for. They can
+  come out larger than before.
+- Apartment doors moved 0.35 m along the corridor to leave room for a column at the wall.
+- Floors with no apartment plan keep the even grid, minus the columns that stood inside the core.
+- A building generated before this keeps its old columns until it is generated again.
+
 ### START-PAGE — describe a building, give a lot, and take home a first study
 
 **Added: a public page at `/start.html`.** A person types an idea and a lot size, or a New York address, and gets up
@@ -75,7 +90,7 @@ trade, and a list of what is still undecided.
   lists the lots and picks none.
 - Limits and money that are still the page's starting values are listed beside the result.
 - Apartment buildings with two stairs and an elevator only, up to 25 floors. A lot too small for that gets a reason.
-- Apartments are open shells, and the model's columns are not fitted to the plan yet. Both are stated on the page.
+- Apartments are open shells, which the page says.
 
 **Changed:** the NYC lot lookup is limited to 30 calls a minute per caller (`AEC_THROTTLE_NYC_LOT_RPM`).
 
@@ -83,7 +98,7 @@ trade, and a list of what is still undecided.
 small ones the page loads at once. It now keeps whatever `index.html` names. The bundle budget counts them too.
 
 **Fixed: the public demo site had stopped deploying.** Its size budget had not followed the app's, so every deploy
-since at least 2026-09-23 failed on that step.
+that ran to the end since 2026-09-01 failed. The site shows the version from that day until this merges.
 
 ### DASH-TERMINAL — the GC dashboard's headline KPIs ran on two hardcoded state sets across 139 module workflows
 

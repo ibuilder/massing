@@ -111,3 +111,76 @@ for name, zoning, layout, core in CASES:
     print(f"  {name}: program {m['units_program']} -> drawn and priced {m['units']}")
 assert reduced, "no case exercised a plate too small for its program, so the reconcile path went untested"
 print("FLOOR LAYOUT OK - priced units == drawn units; every unit has a hosted door; core and stairs clear")
+
+# --- the frame fits the plan: no column in a corridor, doorway, stair or lift, on any floor ----------
+# GRID-PLAN. An even grid put a column in the corridor or adrift in an apartment on every building tried.
+from aec_data import frame_layout as fr  # noqa: E402
+
+framed = stood = 0
+for w in (15, 22, 30, 40, 55, 75):
+    for d in (10, 13, 16, 19.8, 30):
+        for area in (45, 75, 110):
+            for floors, side in ((5, 0.5), (20, 0.9)):
+                m = massing.compute_massing({"lot_width": w, "lot_depth": d, "far": 99, "coverage_max": 1,
+                                             "height_limit": floors * 3.1 + 0.01, "floor_to_floor": 3.1, "avg_unit_m2": area})
+                plans = fl.plan_floors(m, core=True)
+                fw, fd = m["plate_w"], m["plate_d"]
+                frame = fr.plan_frame(fw, fd, plans, bay=7.5, side=side)
+                framed += 1
+                stood += len(frame["columns"])
+                for plan in plans:
+                    wrong = fr.misplaced(frame, plan, side)
+                    if d > 20:
+                        wrong["adrift"] = 0       # an apartment over 10 m deep needs a column inside it
+                    assert not any(wrong.values()), (w, d, area, floors, wrong)
+                assert frame["max_span_m"] <= 7.5 * 1.6, (w, d, area, floors, frame["max_span_m"])
+                # every beam ends on a column, or at the core or stair whose walls carry it
+                held = [fr._rect(plans[0]["core"], plans[0]["core"]["wall"] / 2 + 0.01), fr._rect(plans[0]["stair2"], 0.01)]
+                for x1, y1, x2, y2 in frame["beams"]:
+                    for x, y in ((x1, y1), (x2, y2)):
+                        assert (x, y) in frame["columns"] or any(fr._hits(x, y, side / 2 + 0.01, r) for r in held), (w, d, x, y)
+                assert {(-fw / 2, fd / 2), (fw / 2, -fd / 2)} <= {(x, round(y, 6)) for x, y in frame["columns"]} or d < 12
+assert framed == 180 and stood > 2000, (framed, stood)
+
+# a bay far tighter than usual still finds lines, and a very large floor does not take long over it
+import time  # noqa: E402
+
+for w, d, bay in ((40, 16, 2.5), (40, 16, 5.0), (500, 19.8, 7.5)):
+    m = massing.compute_massing({"lot_width": w, "lot_depth": d, "far": 99, "coverage_max": 1, "height_limit": 15.6,
+                                 "floor_to_floor": 3.1, "avg_unit_m2": 75})
+    plans, t0 = fl.plan_floors(m, core=True), time.perf_counter()
+    frame = fr.plan_frame(m["plate_w"], m["plate_d"], plans, bay=bay, side=0.5)
+    assert time.perf_counter() - t0 < 10, (w, bay)
+    got = [fr.misplaced(frame, p, 0.5) for p in plans]
+    assert not any(g[k] for g in got for k in ("corridor", "shaft", "door")), (w, bay, got[0])
+
+# the check itself can fail: the even grid it replaced is caught
+m = massing.compute_massing({"lot_width": 40, "lot_depth": 19.8, "far": 99, "coverage_max": 1, "height_limit": 15.6,
+                             "floor_to_floor": 3.1, "avg_unit_m2": 75})
+even = fr.misplaced(fr.grid_frame(m["plate_w"], m["plate_d"], 7.5, 0.5), fl.plan_floors(m, core=True)[0], 0.5)
+assert sum(even.values()) > 0, even
+
+# floors with no unit plan keep the even grid, minus what would stand in the core
+core = (-3.0, -1.0, 3.0, 6.0)
+g = fr.grid_frame(30, 18, 7.5, 0.6, core)
+assert len(g["columns"]) < len(fr.gridlines(30, 7.5)) * len(fr.gridlines(18, 7.5))
+assert not any(fr._hits(x, y, 0.3, core) for x, y in g["columns"])
+assert not any(core[0] < (b[0] + b[2]) / 2 < core[2] and core[1] < (b[1] + b[3]) / 2 < core[3] for b in g["beams"])
+
+# and the written model says the same thing as the plan
+fd_, path = tempfile.mkstemp(suffix=".ifc")
+os.close(fd_)
+try:
+    m = massing.compute_massing({"lot_width": 40, "lot_depth": 17, "far": 99, "coverage_max": 1, "height_limit": 9.4,
+                                 "floor_to_floor": 3.1, "avg_unit_m2": 70})
+    fl.reconcile_units(m, units=True, core=True)
+    massing.generate_ifc(m, path, frame=True, units=True, core=True, envelope=True)
+    model = ifcopenshell.open(path)
+finally:
+    os.remove(path)
+cols = model.by_type("IfcColumn")
+level1 = [s for s in model.by_type("IfcSpace") if s.Name == "L1 Corridor"] + model.by_type("IfcTransportElement") + model.by_type("IfcStair")
+assert cols and len(level1) > 3
+boxes = [_bbox(e) for e in level1]
+assert not any(_overlap(_bbox(c), b, 1e-3) for c in cols for b in boxes), "a written column stands in a corridor, stair or lift"
+print(f"FRAME FIT OK - {framed} buildings, {stood} columns: corridors, doors, stairs and lifts all clear")
