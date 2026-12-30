@@ -6,6 +6,64 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### FACADE-SCOPE — the exterior wall and the stairs are somebody's work now
+
+The facade is a **stored project choice**: a `design_standard` row whose `spec_reference` names a
+cladding section IS the decision — `approved`/`preferred` picks that wall system, `prohibited` rules
+it out. All three systems write a scope, and exactly one applies:
+
+| system | division | cladding |
+|---|---|---|
+| unit masonry | 04 Masonry | 04 20 00, 04 05 11 |
+| metal panel / rainscreen | 07 | **07 42 13** (new section + `d07.incl.wall_panels`) |
+| glazed curtain wall | 08 | **08 44 13** (new section) |
+
+No migration and no new register. That register is already per-project, already authorable from a
+screen and already carries a MasterFormat reference, so **the choice had a home and did not need one.**
+Two approved at once is refused rather than guessed — picking "the first" would make the answer depend
+on insertion order, and a building has one wall.
+
+**The item understated the gap. `TRADES` had no Division 04 at all** — while the section catalog held
+three masonry sections, the clause library held eight `d04` clauses, `division_for_trade("Masonry")`
+resolved to `04`, and `07 25 00` Weather Barriers already declared `related: ["04", "08"]`. Everything
+needed to write a masonry package existed except the one list that turns them into one.
+
+**And the check whose whole job is finding work in nobody's contract reported a clean bill over it.**
+Measured on a fully generated set: **18 packages, `finding_count: 0`, and five sections that apply by
+the catalog's own rules sitting in divisions no package covers** — selective demolition, two masonry,
+two integrated automation. `gaps` asks `div in present`, so it can only report a section in a division
+that already HAS a package; `missing_trades` walks `TRADES`. Neither can see a division absent from
+both. Two of the three were named in `decisions` as prose — *a check that can only report good news* —
+and **the integrated-automation pair was named nowhere at all.** A DECISION RECORDED AS PROSE IS A
+CHECK THAT CANNOT FIRE, and the one nobody wrote prose for is invisible completely. `coverage.unassigned`
+is that arm. Divisions 02 and 25 are **reported, not auto-packaged**: whether the lot has a building to
+demolish is not something the model can say, and creating the package anyway is the defaulting this
+module exists to refuse.
+
+**Stairs follow the material, in three states rather than two — and the model held the answer already.**
+The item said "the model does not show steel stairs"; the generator writes `IfcStair` with material
+**`Concrete`**, explicitly, on every flight. `steel_stairs` was a bool over a three-valued reality, so
+it did not merely lose the third state — it threw away one that was being recorded. Steel goes to Metals
+with 05 51 00; concrete goes to the Concrete package via a new `d05.excl.concrete_stairs` that names
+that trade, so `handed_to` resolves it to a division on the job rather than leaving a dangling
+exclusion; railings stay with Metals either way; only an **unrecorded** material is a decision.
+
+**Writing the test found a defect reading the code had not.** `create` never removes a package —
+correctly, so it is safe to re-run after the model changes — so *changing* the facade leaves the old
+system's package still carrying its cladding, and no existing arm can see it: the section is claimed
+(not a gap), one package claims it (not an overlap), its division has a package (not unassigned). That
+is `coverage.wrong_facade`.
+
+Gated in `services/api/test_trade_scopes.py` and `apps/web/src/portal/panels/tradeScopes.test.ts`,
+**14 mutations red**. Two were green on the first pass and both were holes in the gate, not the fix: no
+case had a system *both* approved and prohibited, so removing the subtraction entirely passed every
+assertion; and nothing checked that a MISSING trade stays one finding instead of becoming a dozen
+`unassigned` rows. Two assertions already in the test were wrong rather than stale — `len(ts.TRADES)` as
+the count of packages written matched only by accident of that fixture (three trades are conditional and
+that seed satisfies two), and `finding_count == 0` was clean only because three divisions were outside
+every arm. `047200` Cast Stone keeps its catalog `default: False`: a wall system is not a licence to turn
+on everything its division can sell.
+
 ### EDGE-INSET — edge columns no longer stand over the lot line
 
 `frame_layout.plan_frame` ran its column lines from one plate edge to the other and its outer row to

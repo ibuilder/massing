@@ -210,6 +210,9 @@ export interface SubmittalRegister {
 /** What writing the trade scopes did: packages made, packages left alone, and the checked result. */
 export interface TradeScopesWritten {
   created: string[]; already_present: string[]; decisions: string[]; coverage: ScopeCoverage;
+  /** FACADE-SCOPE: which exterior wall system the approved design standards settled on, or null when
+   *  it is still undecided — so the caller can say whose contract the cladding went into. */
+  facade: string | null;
 }
 
 interface SectionFinding { section: string; title: string; division: string; packages: string[] }
@@ -223,6 +226,13 @@ export interface ScopeCoverage {
   gaps: SectionFinding[]; dropped_shared: SectionFinding[]; overlaps: SectionFinding[]; shared: SectionFinding[];
   handoffs: { package: string; division: string; division_name: string | null; text: string }[];
   by_others: { package: string; text: string }[];
+  // FACADE-SCOPE: `unassigned` is a section that APPLIES and sits in a division no package covers and
+  // no trade rule would create — `gaps` asks `div in present`, so it structurally cannot report one.
+  // `wrong_facade` is cladding still carried for a wall system the project no longer intends.
+  unassigned: (SectionFinding & { division_name: string | null })[];
+  wrong_facade: (SectionFinding & { chosen: string | null })[];
+  // Which exterior wall system the project's approved design standards name, and which they rule out.
+  facade: string | null; facade_basis: string; facade_ruled_out: string[];
   same_division: { division: string; packages: string[] }[];
   unrecognised: string[]; unbudgeted: string[]; decisions: string[]; note: string;
 }
@@ -452,7 +462,9 @@ export function withProcurement<TBase extends Ctor<HttpCore>>(Base: TBase) {
   scopeCoverage(pid: string) {
     return this.json<ScopeCoverage>(`/projects/${pid}/bidding/scope-coverage`);
   }
-  /** writeTradeScopes — a bid package for every trade the building needs and the project lacks. */
+  /** writeTradeScopes — a bid package for every trade the building needs and the project lacks.
+   *  `facade` echoes which exterior wall system the approved design standards settled on, so the
+   *  caller can say whose contract the cladding went into rather than only that scopes were written. */
   writeTradeScopes(pid: string) {
     return this.json<TradeScopesWritten>(
       `/projects/${pid}/bidding/trade-scopes`, { method: "POST" });

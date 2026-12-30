@@ -62,8 +62,13 @@ def write_trade_scopes(pid: str, db: Session = Depends(get_db), user: str = Depe
     with pid_lock.mutating(pid):                 # two clicks must not write two sets
         made = trade_scopes.create(db, pid, facts, user)
         db.commit()
+    # FACADE-SCOPE: `facade` is passed through because `create` resolves it and the caller cannot:
+    # it says which exterior wall system the approved design standards settled on, so the response
+    # names whose contract the cladding went into rather than only that scopes were written. The
+    # client declares it, and a declared field the server never sends is a dead field by construction.
     return {"created": made["created"], "already_present": made["already_present"],
-            "decisions": made["decisions"], "coverage": trade_scopes.coverage(db, pid, facts)}
+            "decisions": made["decisions"], "facade": made["facade"],
+            "coverage": trade_scopes.coverage(db, pid, facts)}
 
 
 @router.post("/projects/{pid}/bidding/packages/{rid}/invite")

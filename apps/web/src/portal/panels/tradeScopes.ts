@@ -18,6 +18,13 @@ export function findings(c: ScopeCoverage): string[] {
       + `${h.division_name ? ` ${h.division_name}` : ""}, which has no package: “${h.text}”`),
     ...c.dropped_shared.map((g) => `${who(g.packages)} should carry its own ${g.title} (${g.section}).`),
     ...c.overlaps.map((g) => `Bought twice: ${g.section} ${g.title} is in ${who(g.packages)}.`),
+    // FACADE-SCOPE: both of these have to be here, not only in `finding_count`. This list is what
+    // decides whether the panel prints the green "No gaps or double-buys found", so a finding the
+    // engine counts and this function omits renders as a clean bill over a non-zero count.
+    ...c.unassigned.map((u) => `${u.section} ${u.title} applies and is in nobody's contract:`
+      + ` Division ${u.division}${u.division_name ? ` ${u.division_name}` : ""} has no package.`),
+    ...c.wrong_facade.map((w) => `${who(w.packages)} still carries ${w.section} ${w.title}`
+      + `, which is not the ${w.chosen ?? "chosen"} wall system.`),
   ];
 }
 
@@ -56,6 +63,17 @@ export function renderTradeScopes(host: HTMLElement, api: Api, pid: string,
     else if (c.model_checked) line(body, `${c.packages.length} packages. No gaps or double-buys found.`, "var(--status-good)");
     else line(body, `${c.packages.length} packages agree with each other. Without a model, missing trades can't be checked.`);
     if (c.unrecognised.length) line(body, `Not checked, trade not recognised: ${c.unrecognised.join(", ")}.`, "var(--status-warn)");
+    // FACADE-SCOPE: say which wall the scopes were written for. Undecided is a state, not a blank:
+    // the cladding is in nobody's contract until a design standard names the section.
+    const ruled = c.facade_ruled_out.length ? ` Ruled out: ${c.facade_ruled_out.join(", ")}.` : "";
+    if (c.facade) {
+      line(body, `Exterior wall: ${c.facade.replace(/_/g, " ")}`
+        + `${c.facade_basis ? ` — ${c.facade_basis}` : ""}.${ruled}`, "var(--status-good)");
+    } else if (c.model_checked) {
+      line(body, `Exterior wall: not chosen, so no package carries the cladding.`
+        + ` Approve a design standard whose spec reference is the cladding section.${ruled}`,
+        "var(--status-warn)");
+    }
     fold("Decide before sending", [...c.decisions, ...c.by_others.map((b) => `${b.package} says “by others” without naming who: “${b.text}”`)]);
     fold("Work several trades share", c.shared.map((s) => `${s.section} ${s.title}: ${s.packages.join(", ")}`));
     fold("Packages with no budget", c.unbudgeted);

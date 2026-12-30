@@ -38,6 +38,10 @@ OWN_WORK = frozenset({"078413", "078443", "079200", "079219", "083113"})
 #: division, package name, trade label, discipline, starter cost code
 TRADES: list[tuple[str, str, str, str, str | None]] = [
     ("03", "Concrete", "Concrete", "Structural", "03-3000"),
+    # FACADE-SCOPE: masonry is a trade only when the project's facade IS masonry — `needed` skips it
+    # otherwise. The section catalog, the clause library (eight d04 clauses) and `division_for_trade`
+    # all knew about Division 04; this list did not, so every one of them was unreachable.
+    ("04", "Masonry", "Masonry", "Architectural", "04-2000"),
     ("05", "Metals", "Metals", "Structural", "05-1000"),
     ("06", "Carpentry and Casework", "Carpentry", "Architectural", None),
     ("07", "Roofing, Waterproofing and Firestopping", "Roofing", "Architectural", None),
@@ -65,6 +69,30 @@ _EVIDENCE: dict[str, tuple[str, ...]] = {
     "22": ("IfcPipeSegment", "IfcSanitaryTerminal"), "23": ("IfcDuctSegment", "IfcFlowTerminal", "IfcAirTerminal"),
     "26": ("IfcLightFixture", "IfcOutlet", "IfcCableSegment"), "07": ("IfcRoof",),
 }
+
+
+#: FACADE-SCOPE: the three exterior wall systems, each with the division that carries its cladding and
+#: the sections that ARE that cladding. Exactly one is turned on, by the project's own choice; none is
+#: defaulted, because which wall a building has is the decision this module exists to refuse to make.
+#: `042000`/`040511` shipped as `default: True` and were claimed by no package at all, so the catalog
+#: asserted that unit masonry applies to an ordinary building while nobody could be given it.
+FACADE_SYSTEMS: dict[str, dict[str, Any]] = {
+    "masonry": {"division": "04", "label": "unit masonry",
+                # Unit masonry and its mortar, which every masonry wall has. NOT `047200` Cast
+                # Stone: the catalog marks it `default: False` deliberately, because cast stone is a
+                # product some masonry facades use and most do not, and gating it on the SYSTEM would
+                # override that judgement — a wall system is not a licence to turn on everything its
+                # division can sell.
+                "sections": ("042000", "040511"),
+                "clauses": ("d04.incl.flashing_install", "d04.excl.air_barrier")},
+    "panel": {"division": "07", "label": "metal wall panel / rainscreen",
+              "sections": ("074213",), "clauses": ("d07.incl.wall_panels",)},
+    "curtain_wall": {"division": "08", "label": "glazed aluminum curtain wall",
+                     "sections": ("084413",), "clauses": ()},
+}
+
+#: Every section that is cladding for SOME system. A section in here applies only to the chosen one.
+FACADE_SECTIONS = frozenset(c for v in FACADE_SYSTEMS.values() for c in v["sections"])
 
 
 # --- the building ------------------------------------------------------------
@@ -96,37 +124,75 @@ def building_facts(model: Any) -> dict[str, Any]:
     scale = uu.calculate_unit_scale(model)
     levels = sorted(float(s.Elevation or 0) * scale for s in of("IfcBuildingStorey"))
     frame, stairs = materials("IfcColumn", "IfcBeam"), materials("IfcStair")
+    # FACADE-SCOPE: who builds the stairs follows the MATERIAL, and a material has three states, not
+    # two. `steel_stairs` alone could not tell concrete stairs from stairs whose material nobody
+    # recorded — the first assigns the work to the concrete package, the second is a DECISION. Steel
+    # wins a composite pan-and-fill stair, because the metals sub fabricates and erects it.
+    stair_material = "steel" if "steel" in stairs else "concrete" if "concrete" in stairs else ""
     return {"counts": {k: v for k, v in counts.items() if v}, "units": units, "parking": parking,
-            "steel_frame": "steel" in frame, "steel_stairs": "steel" in stairs,
+            "steel_frame": "steel" in frame, "steel_stairs": stair_material == "steel",
+            "stair_material": stair_material,
             "stairs": counts["IfcStair"], "elevators": counts["IfcTransportElement"],
             "top_floor_m": round(levels[-1] - min(0.0, levels[0]), 2) if levels else 0.0,
             "high_rise": bool(levels) and levels[-1] > HIGH_RISE_M}
 
 
-def needed(facts: dict) -> list[dict[str, Any]]:
-    """The trades this building needs, each with its basis and the reason in words."""
+def needed(facts: dict, facade: str | None = None) -> list[dict[str, Any]]:
+    """The trades this building needs, each with its basis and the reason in words.
+
+    `facade` is the chosen exterior wall system (`FACADE_SYSTEMS`) or None. Masonry is a trade only
+    when the facade IS masonry: writing a masonry package for a curtain-wall tower would default the
+    one decision this module refuses to default, and leaving Division 04 out of `TRADES` altogether —
+    which is what shipped — made the masonry sections unreachable by every arm of `coverage`."""
     out = []
     for div, name, trade, disc, code in TRADES:
         n = sum(facts["counts"].get(c, 0) for c in _EVIDENCE.get(div, ()))
         if (div == "14" and not facts["elevators"]) or (div == "11" and not facts["units"]):
             continue
+        if div == "04" and facade != "masonry":
+            continue
+        why = f"{n:,} elements in the model" if n else "Needed for a new building; not drawn yet"
+        basis = "model" if n else "building type"
+        if facade and div == FACADE_SYSTEMS[facade]["division"]:
+            why += f"; carries the {FACADE_SYSTEMS[facade]['label']} exterior wall"
+            if div == "04":                      # masonry exists for no other reason on this building
+                why, basis = f"Exterior wall is {FACADE_SYSTEMS[facade]['label']}", "design standard"
         out.append({"division": div, "name": name, "trade": trade, "discipline": disc, "cost_code": code,
-                    "basis": "model" if n else "building type",
-                    "why": f"{n:,} elements in the model" if n else "Needed for a new building; not drawn yet"})
+                    "basis": basis, "why": why})
     return out
 
 
-def _rules(f: dict) -> dict[str, tuple[bool, str]]:
+def stair_material(f: dict) -> str:
+    """"steel", "concrete", or "" when the model has stairs and records no material for them.
+
+    Read through here and never off `steel_stairs`, which cannot tell the third state from the
+    second: a hand-built facts dict from before FACADE-SCOPE has no `stair_material` at all, and
+    falling back to `steel_stairs` makes its concrete-or-unknown stairs read as unknown, which is
+    what the old `decisions` note already said about them."""
+    return str(f.get("stair_material") or ("steel" if f.get("steel_stairs") else ""))
+
+
+def _rules(f: dict, facade: str | None = None) -> dict[str, tuple[bool, str]]:
     """section -> (applies, why) where the building decides and the catalog default does not."""
     home, steel, high = bool(f["units"]), f["steel_frame"], f["high_rise"]
     frame = "steel frame" if steel else "no steel frame in the model"
     lot = "surface parking in the model" if f["parking"] else "no parking in the model"
     tall = "over 75 ft to the top floor" if high else "top floor is under 75 ft"
     flat = "apartments" if home else "no apartments in the model"
-    stair = "steel stairs in the model" if f["steel_stairs"] else "no steel stairs in the model"
+    mat = stair_material(f)
+    stair = {"steel": "steel stairs in the model", "concrete": "concrete stairs — the concrete package "
+             "pours them, so Metals carries the railings and not the flight",
+             "": "the model has no stair material, so who builds them is undecided"}[mat]
+    # FACADE-SCOPE: exactly the chosen system's cladding applies. With no choice every facade section
+    # is off and `coverage.unassigned` is what says the cladding is in nobody's contract — the old
+    # code left two of them applying by catalog default in a division no package could exist for.
+    chosen = set(FACADE_SYSTEMS[facade]["sections"]) if facade else set()
+    wall = (f"exterior wall is {FACADE_SYSTEMS[facade]['label']}" if facade
+            else "exterior wall system not chosen yet")
     return {
+        **{c: (c in chosen, wall) for c in FACADE_SECTIONS},
         **dict.fromkeys(("051200", "052100", "053100", "078100"), (steel, frame)),
-        "055100": (f["steel_stairs"], stair), "055213": (bool(f["stairs"]), "stair railings"),
+        "055100": (mat == "steel", stair), "055213": (bool(f["stairs"]), "stair railings"),
         **dict.fromkeys(("062023", "064116", "093013"), (home, flat)),
         "071300": (bool(f["elevators"]), "elevator pit" if f["elevators"] else "no elevator"),
         "102113": (not home, "private bathrooms" if home else "shared toilet rooms"),
@@ -142,17 +208,28 @@ def _applies(code: str, rules: dict) -> bool:
     return rules[code][0] if code in rules else _BY_CODE[code]["default"]
 
 
-def sections_for(division: str, facts: dict) -> list[str]:
+def sections_for(division: str, facts: dict, facade: str | None = None) -> list[str]:
     """Section codes a trade's scope carries: its division's, plus its share of `OWN_WORK`."""
-    rules = _rules(facts)
+    rules = _rules(facts, facade)
     return [s["code"] for s in SECTIONS if not s["universal"] and _applies(s["code"], rules)
             and (s["division"] == division or (s["code"] in OWN_WORK and division in s["related"]))]
 
 
-def clauses_for(division: str, facts: dict) -> list[str]:
+def clauses_for(division: str, facts: dict, facade: str | None = None) -> list[str]:
     """Exhibit A clause ids for a trade: the library's defaults, adjusted to the building."""
     home, steel, high = bool(facts["units"]), facts["steel_frame"], facts["high_rise"]
+    # FACADE-SCOPE: the chosen wall system turns its own clauses on. `d08.incl.glazing` already named
+    # "entrance, storefront and curtain wall" by default, so the glazed facade had the words and no
+    # section; a panel facade had neither, and masonry had eight clauses nothing ever printed.
+    facade_on = dict.fromkeys(
+        (c for v in FACADE_SYSTEMS.values() for c in v["clauses"]), False)
+    if facade:
+        facade_on |= dict.fromkeys(FACADE_SYSTEMS[facade]["clauses"], True)
     toggles = {
+        **facade_on,
+        # Stairs follow the material. The metals sub's misc-metals clause names stairs whatever they
+        # are made of, so on a concrete stair this exclusion hands the flight to Division 03 by name.
+        "d05.excl.concrete_stairs": stair_material(facts) == "concrete",
         "d05.incl.structural_steel": steel, "d05.incl.connection_design": steel,
         "d05.incl.erection_engineering": steel, "d05.excl.fireproofing": steel, "d07.incl.fireproofing": steel,
         "d09.incl.tile": home, "d10.incl.signage_permits": True, "d26.incl.generator": high,
@@ -164,15 +241,34 @@ def clauses_for(division: str, facts: dict) -> list[str]:
             and c["category"] in sl.EXHIBIT_CATEGORIES and toggles.get(c["id"], bool(c.get("default")))]
 
 
-def decisions(facts: dict) -> list[str]:
+def decisions(facts: dict, facade: str | None = None, ruled_out: list[str] | None = None,
+              conflict: list[str] | None = None) -> list[str]:
     """What the model cannot settle and somebody must, before these scopes go out."""
-    out = ["Exterior wall system: masonry, panel or curtain wall. No package carries the facade cladding yet.",
-           "Foundations: earthwork assumes ordinary excavation. Piles or piers need the geotechnical report.",
-           "Fire pump: depends on the hydrant flow test. If one is needed, add it to Fire Protection and Electrical.",
-           "Existing structures: if the lot has a building, add a demolition and abatement package."]
-    if not facts["steel_stairs"] and facts["stairs"]:
-        out.append("Stairs: the model does not show steel stairs, so no package has a stair section, but the "
-                   "Metals clause for miscellaneous metals still names stairs. Settle who builds them.")
+    out = []
+    if facade:
+        out.append(f"Exterior wall system: {FACADE_SYSTEMS[facade]['label']}, from an approved design "
+                   f"standard. Division {FACADE_SYSTEMS[facade]['division']} carries the cladding. Change the "
+                   f"standard and write the scopes again to move it.")
+    else:
+        systems = ", ".join(v["label"] for v in FACADE_SYSTEMS.values())
+        note = (f" Ruled out so far: {', '.join(ruled_out)}." if ruled_out else "")
+        out.append(f"Exterior wall system: {systems}. No package carries the facade cladding yet. Approve a "
+                   f"design standard whose spec reference is the cladding section — "
+                   f"{', '.join(section_number(c) for c in sorted(FACADE_SECTIONS))} — and it will be written "
+                   f"into that trade's scope.{note}")
+    if conflict:
+        out.append(f"Exterior wall system: {len(conflict)} systems are approved at once "
+                   f"({', '.join(conflict)}). A building has one wall; settle which, or the cladding goes "
+                   f"into two contracts.")
+    out += ["Foundations: earthwork assumes ordinary excavation. Piles or piers need the geotechnical report.",
+            "Fire pump: depends on the hydrant flow test. If one is needed, add it to Fire Protection and Electrical.",
+            "Existing structures: if the lot has a building, add a demolition and abatement package."]
+    mat = stair_material(facts)
+    if facts["stairs"] and not mat:
+        out.append("Stairs: the model records no material for them, so nobody can be given the flight. The "
+                   "Metals clause for miscellaneous metals names stairs either way. Set the stair material "
+                   "in the model — steel goes to Metals with section 05 51 00, concrete to the Concrete "
+                   "package — or settle who builds them by hand.")
     return out
 
 
@@ -230,6 +326,43 @@ def _packages(db: Session, pid: str) -> list[dict[str, Any]]:
     return out
 
 
+def facade_choice(db: Session, pid: str) -> dict[str, Any]:
+    """FACADE-SCOPE: which exterior wall system this project has settled on, and which it has ruled out.
+
+    A `design_standard` row whose `spec_reference` names one of `FACADE_SECTIONS` IS the choice:
+    `approved` or `preferred` picks that system, `prohibited` rules it out. Stored there rather than in
+    a new project column because that register is already per-project, already authorable from a screen
+    and already carries a MasterFormat reference — the choice had a home, so it did not need one.
+
+    Two different systems approved is not resolved here and not defaulted: a building has one wall, so
+    it comes back as `conflict` and `decisions` says so. Guessing between them is exactly the defaulting
+    this module refuses, and picking "the first" would make the answer depend on insertion order."""
+    if "design_standard" not in me.TABLES:
+        return {"system": None, "basis": "", "ruled_out": [], "conflict": []}
+    by_section = {c: name for name, v in FACADE_SYSTEMS.items() for c in v["sections"]}
+    picked: dict[str, str] = {}
+    ruled: set[str] = set()
+    for r in me.list_records(db, "design_standard", pid, limit=100_000):
+        d = r.get("data") or {}
+        status = str(d.get("status") or "").strip().lower()
+        for code in _codes(d.get("spec_reference")):
+            sysname = by_section.get(code)
+            if not sysname:
+                continue
+            if status == "prohibited":
+                ruled.add(sysname)
+            elif status in ("approved", "preferred"):
+                picked.setdefault(sysname, str(d.get("name") or r.get("ref") or "design standard"))
+    live = {k: v for k, v in picked.items() if k not in ruled}
+    labels = sorted(FACADE_SYSTEMS[k]["label"] for k in live)
+    if len(live) != 1:
+        return {"system": None, "basis": "", "ruled_out": sorted(FACADE_SYSTEMS[k]["label"] for k in ruled),
+                "conflict": labels if len(live) > 1 else []}
+    system, basis = next(iter(live.items()))
+    return {"system": system, "basis": basis,
+            "ruled_out": sorted(FACADE_SYSTEMS[k]["label"] for k in ruled), "conflict": []}
+
+
 def create(db: Session, pid: str, facts: dict, actor: str, party: str | None = "GC", *,
            new_cost_codes: bool = False) -> dict[str, Any]:
     """Write a bid package for every needed trade that has none. Existing packages are never touched, so
@@ -247,7 +380,9 @@ def create(db: Session, pid: str, facts: dict, actor: str, party: str | None = "
             budgets[str(d.get("cost_code") or "")] = float(d.get("revised") or 0)
     by_code = {"".join(_codes(n)[:1]): i for i, n in _section_numbers(db, pid).items() if _codes(n)}
     made, skipped = [], []
-    todo = needed(facts)
+    choice = facade_choice(db, pid)
+    facade = choice["system"]
+    todo = needed(facts, facade)
     disc = {t["division"]: t["discipline"] for t in todo}
     for t in todo:
         div = t["division"]
@@ -262,13 +397,13 @@ def create(db: Session, pid: str, facts: dict, actor: str, party: str | None = "
                 "code": "05-5000" if metals else f"{div}-0000", "division": div,
                 "description": "Metal Fabrications" if metals else t["name"]}}, actor, party, commit=False)["id"]
         data = {"name": t["name"], "trade": t["trade"], "discipline": t["discipline"],
-                "scope": f"See Exhibit A. {t['why']}.", "scope_clauses": clauses_for(div, facts),
+                "scope": f"See Exhibit A. {t['why']}.", "scope_clauses": clauses_for(div, facts, facade),
                 "scope_basis": t["basis"]}
         if cc:
             data.update(cost_code=cc, budget=budgets.get(cc) or None)
         rec = me.create_record(db, "bid_package", pid, {"data": data}, actor, party, commit=False)
         rows = []
-        for code in sections_for(div, facts):
+        for code in sections_for(div, facts, facade):
             s = _BY_CODE[code]
             if code not in by_code:
                 by_code[code] = me.create_record(db, "spec_section", pid, {"data": {
@@ -286,7 +421,8 @@ def create(db: Session, pid: str, facts: dict, actor: str, party: str | None = "
                          "note": s["title"] if s["division"] == div else f"{s['title']} (this trade's own work)"})
         me.update_record(db, "bid_package", pid, rec["id"], {"spec_sections": rows}, actor, party, commit=False)
         made.append(t["name"])
-    return {"created": made, "already_present": skipped, "decisions": decisions(facts)}
+    return {"created": made, "already_present": skipped, "facade": facade,
+            "decisions": decisions(facts, facade, choice["ruled_out"], choice["conflict"])}
 
 
 # --- the check ---------------------------------------------------------------
@@ -316,12 +452,18 @@ def coverage(db: Session, pid: str, facts: dict | None) -> dict[str, Any]:
         for c in p["sections"]:
             claims.setdefault(c, []).append(p["name"])
 
-    trades = needed(facts) if facts else []
-    missing = [{**t, "sections": sum(1 for c in sections_for(t["division"], facts)
+    choice = facade_choice(db, pid)
+    facade = choice["system"]
+    trades = needed(facts, facade) if facts else []
+    missing = [{**t, "sections": sum(1 for c in sections_for(t["division"], facts, facade)
                                      if _BY_CODE[c]["division"] == t["division"])}
                for t in trades if t["division"] not in present] if facts else []
-    rules = _rules(facts) if facts else {}
-    gaps, seam_gaps, overlaps, shared = [], [], [], []
+    rules = _rules(facts, facade) if facts else {}
+    #: FACADE-SCOPE: a trade that could be written for this building, whether or not it has been.
+    #: `gaps` below asks `div in present`, so it can only ever report a section in a division that
+    #: already HAS a package — which is why `unassigned` has to exist separately.
+    coverable = {t["division"] for t in trades} | present
+    gaps, seam_gaps, overlaps, shared, unassigned, wrong_wall = [], [], [], [], [], []
     for s in SECTIONS:
         code, div = s["code"], s["division"]
         if s["universal"]:
@@ -330,8 +472,28 @@ def coverage(db: Session, pid: str, facts: dict | None) -> dict[str, Any]:
         row = {"section": section_number(code), "title": s["title"], "division": div, "packages": by}
         if not by and div in present and _applies(code, rules):
             gaps.append(row)
+        elif not by and div not in coverable and _applies(code, rules):
+            # FACADE-SCOPE: the section applies by this module's own rules and sits in a division no
+            # package covers and no trade rule would ever create, so `gaps` cannot see it and
+            # `missing_trades` cannot either — it is work in nobody's contract that the check whose
+            # whole job is to find work in nobody's contract reported as nothing. Measured at FIVE
+            # sections across three divisions on a fully generated set whose finding count was 0:
+            # selective demolition, two masonry, two integrated automation. Two of the three were
+            # named in `decisions` as prose, which is a check that can only report good news; the
+            # third was named nowhere, so nobody had ever been told the building controls were
+            # unassigned. A DECISION RECORDED AS PROSE IS A CHECK THAT CANNOT FIRE.
+            unassigned.append({**row, "division_name": sl.division_name(div)})
         elif len(by) > 1:
             (shared if code in OWN_WORK else overlaps).append(row)
+        if by and code in FACADE_SECTIONS and not _applies(code, rules):
+            # FACADE-SCOPE: `create` never removes a package, which is right — it must be safe to run
+            # again after the model changes. The consequence is that CHANGING the facade leaves the old
+            # system's package behind still carrying its cladding, and no other arm can see that: the
+            # section is claimed, so it is not a `gap`; one package claims it, so it is not an
+            # `overlap`; its division has a package, so it is not `unassigned`. Found by writing the
+            # test for the choice, not by reading the code — a package for a wall this building is no
+            # longer getting is somebody's contract for work that does not exist.
+            wrong_wall.append({**row, "chosen": facade})
         if code in OWN_WORK and _applies(code, rules):      # a trade that dropped its share of a shared section
             lost = [p["name"] for p in known if p["division"] in s["related"] and code not in p["sections"]
                     and p["sections"]]
@@ -354,17 +516,21 @@ def coverage(db: Session, pid: str, facts: dict | None) -> dict[str, Any]:
                                  "text": c["body"]})
             if re.search(r"\bby others\b", c["body"]) and not handed_to(c["body"]):
                 unnamed.append({"package": p["name"], "text": c["body"]})
-    found = len(missing) + len(gaps) + len(seam_gaps) + len(overlaps) + len(handoffs)
+    found = (len(missing) + len(gaps) + len(seam_gaps) + len(overlaps) + len(handoffs)
+             + len(unassigned) + len(wrong_wall))
     return {
         "packages": [{k: p[k] for k in ("id", "ref", "name", "trade", "division", "budget", "basis")}
                      | {"section_count": len(p["sections"])} for p in pkgs],
         "model_checked": facts is not None, "finding_count": found,
         "missing_trades": missing, "gaps": gaps, "dropped_shared": seam_gaps, "overlaps": overlaps,
-        "shared": shared, "handoffs": handoffs, "by_others": unnamed,
+        "shared": shared, "handoffs": handoffs, "by_others": unnamed, "unassigned": unassigned,
+        "wrong_facade": wrong_wall,
+        "facade": facade, "facade_basis": choice["basis"], "facade_ruled_out": choice["ruled_out"],
         "same_division": [{"division": d, "packages": n} for d, n in sorted(twice.items()) if len(n) > 1],
         "unrecognised": [p["name"] for p in pkgs if not p["division"]],
         "unbudgeted": [p["name"] for p in pkgs if not p["budget"]],
-        "decisions": decisions(facts) if facts else [],
+        "decisions": (decisions(facts, facade, choice["ruled_out"], choice["conflict"])
+                      if facts else []),
         "note": "Advisory. It compares what the scopes say with the building and the section catalog; it does "
                 "not read drawings or specifications. A contractor or estimator should review every scope, and a "
                 "lawyer every contract, before it goes out.",
