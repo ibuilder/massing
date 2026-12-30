@@ -137,7 +137,7 @@ class _Flat:
                 runs = [r for a, b in runs for r in ((a, min(b, c[axis])), (max(a, c[axis + 2]), b)) if r[1] - r[0] > 1e-6]
         if not runs:
             return False
-        a, b = max(runs, key=lambda r: min(COUNTER_MAX, r[1] - r[0]))
+        a, b = max(runs, key=lambda r: (round(min(COUNTER_MAX, r[1] - r[0]), 3), r[1] if keep == "high" else -r[0]))
         a, b = (a, min(b, a + COUNTER_MAX)) if keep == "low" else (max(a, b - COUNTER_MAX), b)
         if b - a < least - 1e-6:
             return False
