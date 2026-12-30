@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import Literal
 
 from fastapi import APIRouter, Body, Depends, HTTPException
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
 
 from .. import bid_leveling
@@ -70,6 +70,8 @@ def write_trade_scopes(pid: str, db: Session = Depends(get_db), user: str = Depe
 
 
 class ScopeChoices(BaseModel):
+    model_config = ConfigDict(extra="forbid")          # a misspelled choice must not answer 200
+
     wall_system: Literal["masonry", "panel", "curtain_wall"] | None = None
     stairs_by: Literal["metals", "concrete"] | None = None
 

@@ -112,6 +112,7 @@ with TestClient(app) as c:
     assert clean["choices"] == {"wall_system": None, "stairs_by": None}
     assert any("Exterior wall" in d for d in clean["decisions"]) and any("Stairs:" in d for d in clean["decisions"])
     assert c.post(f"{B}/scope-choices", json={"wall_system": "straw"}).status_code == 422
+    assert c.post(f"{B}/scope-choices", json={"wall_sytem": "masonry"}).status_code == 422
     start = {n: (held(n), data(n)["scope_clauses"]) for n in ("Concrete", "Metals", DOORS, ROOF)}
     # an edit the user made must survive every choice below
     own = data(DOORS)["scope_clauses"]
