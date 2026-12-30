@@ -166,6 +166,11 @@ describe("start page", () => {
     const [road, lotBox] = [...svg.querySelectorAll("rect")].map((r) => Number(r.getAttribute("y")));
     expect(road!).toBeGreaterThan(lotBox!);
     expect(drawSite([])).toBeNull();
+    // on a narrow lot the two gates' names go one above the other
+    const gates = (truck: number) => [...drawSite([...SITE.shapes, { kind: "door", line: [-2, -12, -0.8, -12], label: "Worker gate" },
+      { kind: "gate", line: [truck, -12, truck + 4, -12], label: "Truck gate" }])!.querySelectorAll("text")].slice(-2).map((t) => t.getAttribute("y"));
+    expect(new Set(gates(0)).size).toBe(2);
+    expect(new Set(gates(20)).size).toBe(1);
     const { root, send, fill, press } = mount({ startOptions: vi.fn().mockResolvedValue({ options: [option({ site: SITE }), option()], reason: null }) });
     fill(); send();
     await vi.waitFor(() => expect(root.textContent).toContain("Sidewalk shed permit"));

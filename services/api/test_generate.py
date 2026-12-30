@@ -53,8 +53,11 @@ with TestClient(app) as c:  # context manager triggers startup -> create tables
     assert c.post(f"/projects/{lp}/generate/massing", json=ask).status_code == 200
     assert [x["label"] for x in c.get(f"/projects/{lp}/logistics").json()["resources"]] == ["Ours"], "an edited plan was replaced"
     # what the panel saved before, east, up, north, is read the right way round
-    c.put(f"/projects/{lp}/logistics", json={"resources": [{"id": "old", "kind": "crane", "radius": 9, "position": [3, 0, -7]}]})
-    assert c.get(f"/projects/{lp}/logistics").json()["resources"][0]["position"] == [3, -7, 0]
+    from aec_api import logistics
+    old = [{"id": "old", "kind": "crane", "radius": 9, "position": [3, 0, 7]}]
+    assert logistics.resources_of({"resources": old})[0]["position"] == [3, 7, 0]
+    c.put(f"/projects/{lp}/logistics", json={"resources": old})                       # saved now, that is 7 m up, and stays so
+    assert c.get(f"/projects/{lp}/logistics").json()["resources"][0]["position"] == [3, 0, 7]
     c.put(f"/projects/{lp}/logistics", json={"resources": [{"id": "mine", "kind": "trailer"}]})
     assert c.post(f"/projects/{lp}/generate/massing", json=ask).status_code == 200
     assert [x["id"] for x in c.get(f"/projects/{lp}/logistics").json()["resources"]] == ["mine"]

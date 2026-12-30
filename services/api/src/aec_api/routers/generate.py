@@ -228,7 +228,7 @@ def _finalize_generated(db, p: Project, pid: str, body: MassingIn, metrics: dict
             from aec_data import site_logistics  # type: ignore
             made = site_logistics.resources(metrics["logistics"]) if metrics.get("logistics") else []
             if made or saved.get("resources"):                # the old building's own plan goes with the old building
-                p.site_logistics = {"resources": made, "generated": logistics.fingerprint(made)}
+                p.site_logistics = {"resources": made, "axes": logistics.AXES, "generated": logistics.fingerprint(made)}
                 db.commit()
     audit.record(db, action="ifc.generate", actor=actor, method="POST",
                  path=f"/projects/{pid}/generate/massing", detail=metrics)

@@ -61,6 +61,7 @@ export function drawSite(shapes: SiteShape[]): SVGElement | null {
   svg.setAttribute("role", "img");
   svg.setAttribute("aria-label", "Site plan: fence, gates, sidewalk shed, concrete pump and crane, with the street at the bottom");
   const names: [string, number, number, string][] = [];
+  let gates = -Infinity;                                   // where the last gate's name ends
   for (const s of shapes) {
     const [fill, stroke, wide, dash] = SITE[s.kind] ?? ["none", INK, 0.05, false];
     const look = { fill, stroke, "stroke-width": wide * f, ...(dash ? { "stroke-dasharray": `${f / 2} ${f / 3}` } : {}) };
@@ -74,7 +75,11 @@ export function drawSite(shapes: SiteShape[]): SVGElement | null {
     } else if (s.line) {
       const [a, b, c, d] = s.line as [number, number, number, number];
       add(svg, "line", { x1: a, y1: -b, x2: c, y2: -d, ...look });
-      if (s.label) names.push([s.label, s.kind === "door" ? a : c, -b - f * 0.35, s.kind === "door" ? "start" : "end"]);
+      if (s.label) {
+        const wide = s.label.length * f * 0.45, from = s.kind === "door" ? a : c - wide;       // about how wide it draws
+        names.push([s.label, s.kind === "door" ? a : c, -b - f * (from >= gates ? 0.35 : 1.3), s.kind === "door" ? "start" : "end"]);
+        gates = from + wide + f / 3;
+      }
     } else if (s.circle) add(svg, "circle", { cx: s.circle[0]!, cy: -s.circle[1]!, r: s.circle[2]!, ...look });
   }
   for (const [text, x, y, anchor] of names) add(svg, "text", { x, y, "font-size": f * 0.85, "text-anchor": anchor, fill: INK,

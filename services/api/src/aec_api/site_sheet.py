@@ -50,6 +50,7 @@ def notes(p: dict[str, Any]) -> list[str]:
         y = p["yard"]
         out.append(f"Materials: the yard behind the building is {_feet(y['depth_m'])} deep. " + (
             "The crane reaches all of it." if y["all"] else
+            "The crane, sized for the building, does not reach it." if y["reached_m"] < 0.3 else
             f"The crane, sized for the building, reaches about {_feet(y['reached_m'])} into the middle of it and less at the corners.")
             + (" There may be room to drive in beside the building." if y["drive_in"] else " There is no room to drive in beside the building."))
     return out
@@ -75,6 +76,7 @@ def text(p: dict[str, Any]) -> str:
 def pdf(p: dict[str, Any], project: str) -> bytes:
     from reportlab.lib.colors import HexColor
     from reportlab.lib.pagesizes import A3, landscape
+    from reportlab.pdfbase.pdfmetrics import stringWidth
     from reportlab.pdfgen.canvas import Canvas
     buf = io.BytesIO()
     pw, ph = landscape(A3)
@@ -106,7 +108,7 @@ def pdf(p: dict[str, Any], project: str) -> bytes:
     clip = c.beginPath()
     clip.rect(x0, y0, w, h)
     c.clipPath(clip, stroke=0, fill=0)
-    names = []
+    names, gates = [], 0.0
     for s in p["shapes"]:
         st, fl = pen(s["kind"])
         if "rect" in s:
@@ -119,7 +121,9 @@ def pdf(p: dict[str, Any], project: str) -> bytes:
             (a, b), (d, e) = at(*s["line"][:2]), at(*s["line"][2:])
             c.line(a, b, d, e)
             if s["label"]:                                 # inside the gate, so the shed does not cover it
-                names.append((s["label"], a if s["kind"] == "door" else (a + d) / 2, b + 4, s["kind"] == "door"))
+                x = a if s["kind"] == "door" else (a + d) / 2 - stringWidth(s["label"], "Helvetica", 8) / 2
+                names.append((s["label"], x, b + (4 if x >= gates else 20), True))      # one above the other when they would touch
+                gates = x + stringWidth(s["label"], "Helvetica", 8) + 6
         else:
             c.circle(*at(*s["circle"][:2]), s["circle"][2] * k, stroke=st, fill=0)
     c.setDash([])

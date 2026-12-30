@@ -245,6 +245,12 @@ with TestClient(app) as c:
     assert 429 in codes, codes          # a package is seconds of CPU, so one caller cannot ask without end
 
 # --- a name that looks like a formula stays text, whoever calls the workbook writer
+# a candidate too thin to stand between its own outside walls is passed over, not an error
+from aec_api.quickstart import options  # noqa: E402
+
+assert options({"lot_width": 10, "lot_depth": 30, "far": 1, "coverage_max": 0.6, "front_setback": 0, "rear_setback": 0, "side_setback": 4.45,
+                "height_limit": 12, "floor_to_floor": 3.1}, {}, 5.0) == []
+
 from aec_api.quickstart import _workbook  # noqa: E402
 from aec_api.routers.generate import MassingIn, _proforma_seed, compute_massing_only  # noqa: E402
 

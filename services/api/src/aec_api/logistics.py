@@ -32,11 +32,17 @@ def _d(s: Any) -> date | None:
         return None
 
 
-def upgrade(resources: list[dict]) -> list[dict]:
-    """Positions are [east, north, up]. The panel used to save [east, 0, north], which put every resource it placed on
-    one line for the swing check. A resource with no north and something in the third place is one of those."""
+AXES = "enu"                      # what a saved list says when its positions are [east, north, up]
+
+
+def resources_of(saved: dict | None) -> list[dict]:
+    """A project's saved resources, positions as [east, north, up]. Lists saved before `axes` was written may come from
+    the panel that stored [east, 0, north], which put everything it placed on one line for the swing check."""
+    saved = saved or {}
+    if saved.get("axes") == AXES:
+        return saved.get("resources") or []
     out = []
-    for r in resources:
+    for r in saved.get("resources") or []:
         p = r.get("position") if isinstance(r, dict) else None
         if isinstance(p, (list, tuple)) and len(p) == 3 and not p[1] and p[2]:
             r = {**r, "position": [p[0], p[2], 0]}

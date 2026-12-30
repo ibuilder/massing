@@ -208,7 +208,7 @@ def get_logistics(pid: str, db: Session = Depends(get_db), _: str = Depends(requ
     p = db.get(Project, pid)
     if not p:
         raise HTTPException(404, "project not found")
-    res = logistics.upgrade((p.site_logistics or {}).get("resources", []))
+    res = logistics.resources_of(p.site_logistics)
     return {"resources": res, "summary": logistics.summary(res)}
 
 
@@ -224,7 +224,7 @@ def put_logistics(pid: str, body: dict = Body(...), db: Session = Depends(get_db
         db.refresh(p)
         # `generated` marks what the generator wrote, so a later building knows whether anybody changed it since
         made = (p.site_logistics or {}).get("generated")
-        p.site_logistics = {"resources": logistics.upgrade(body.get("resources", [])), **({"generated": made} if made else {})}
+        p.site_logistics = {"resources": body.get("resources", []), "axes": logistics.AXES, **({"generated": made} if made else {})}
         audit.record(db, action="logistics.save", actor=actor, method="PUT",
                      path=f"/projects/{pid}/logistics", detail={"resources": len(p.site_logistics["resources"])})
         db.commit()
@@ -241,7 +241,7 @@ def logistics_state(pid: str, date: str | None = None, db: Session = Depends(get
     p = db.get(Project, pid)
     if not p:
         raise HTTPException(404, "project not found")
-    return logistics.state_at(logistics.upgrade((p.site_logistics or {}).get("resources", [])), date)
+    return logistics.state_at(logistics.resources_of(p.site_logistics), date)
 
 
 @router.get("/projects/{pid}/logistics/clash")
@@ -255,7 +255,7 @@ def logistics_clash(pid: str, samples: int = 16, db: Session = Depends(get_db),
     p = db.get(Project, pid)
     if not p:
         raise HTTPException(404, "project not found")
-    return logistics.swept_clash(logistics.upgrade((p.site_logistics or {}).get("resources", [])),
+    return logistics.swept_clash(logistics.resources_of(p.site_logistics),
                                  samples=max(2, min(64, samples)))
 
 

@@ -130,7 +130,10 @@ def _candidate(base: dict, avg_m2: float, rent_psf: float) -> dict[str, Any] | N
 
     from .routers.generate import MassingIn, _proforma_seed, _structure_and_units
     body = MassingIn(**{**base, "avg_unit_m2": avg_m2})
-    metrics = compute_massing(body.model_dump())
+    try:
+        metrics = compute_massing(body.model_dump())
+    except ValueError:                                     # too thin to stand between its own outside walls
+        return None
     if body.unit_layout == "walkup":
         from aec_data.walkup_layout import problem  # type: ignore
         if problem(metrics["plate_w"], metrics["plate_d"], metrics["floors"]):
