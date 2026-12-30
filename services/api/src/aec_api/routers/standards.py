@@ -1069,5 +1069,5 @@ def mcp_tool_catalog(_: str = Depends(current_user)):
     schema). The stdio server (services/api/mcp_server.py) drives these against a project."""
     return {"tools": mcp_tools.catalog(), "server": "services/api/mcp_server.py",
             "note": "Run the stdio MCP server and point Claude Desktop / Cursor at it to drive the "
-                    "project by natural language. The MCP SDK (pip install 'mcp[cli]') is optional."}
+                    "project by natural language. The MCP SDK (pip install -r services/api/requirements-mcp.txt) is optional."}
 

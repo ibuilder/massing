@@ -6,6 +6,21 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### The MCP server works with a current SDK, and checks what an agent sends it
+
+**Fixed: no agent could use the MCP server.** With SDK 2.x it stopped at startup and reported the SDK as "not
+installed". With 1.x every tool was published with one required field called `kwargs`, so any call that followed the
+documented arguments was refused. It now uses the SDK's low-level server, which publishes each tool's own schema.
+
+- **Fixed: `list_records` and `create_rfi` answered "unknown module".** The server never loaded the record modules.
+- The SDK version is pinned in `services/api/requirements-mcp.txt`. Install it with `pip install -r requirements-mcp.txt`.
+- Tool arguments are checked against the published schema. Unknown fields, wrong types and out-of-range values are
+  refused. `list_records` returns at most 500 records per call.
+- The model tools use the same ownership check as the download route, so a bad stored `source_ifc` is refused here too.
+- **With `AEC_RBAC=1` the server refuses to start until `AEC_MCP_USER` is set.** It used to fall back to full access to
+  every project. Set `AEC_MCP_USER=api-key` if full access is what you want.
+- An unexpected error reaches the agent as its type only. The detail goes to the server log.
+
 ### SMALL-LOT — narrow lots get a building
 
 **Added: one-stair walk-ups.** The start page needed about 33 ft of width for two stairs and an elevator, so a
