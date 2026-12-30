@@ -546,16 +546,6 @@ CLAUSES: list[dict[str, Any]] = [
      "body": "Setting of anchor rods and leveling plates into concrete, which is performed by the Concrete "
              "Subcontractor from templates furnished under this Subcontract."
      },
-    # FACADE-SCOPE: `d05.incl.misc_metals` names stairs whatever they are made of, so on a concrete
-    # frame the metals sub is handed a clause for stairs the concrete sub pours. This exclusion says
-    # so, and names the trade — `trade_scopes.handed_to` reads "by the Concrete Subcontractor" as
-    # Division 03, so it is a handoff to a trade that is on the job rather than a dangling exclusion.
-    {"id": "d05.excl.concrete_stairs", "division": "05", "category": "Exclusions",
-     "title": "Concrete Stairs", "default": False, "position": 230,
-     "body": "Cast-in-place concrete stairs, landings and pan fill, which are formed, reinforced and "
-             "placed by the Concrete Subcontractor. Pan stairs, railings, nosings and guards remain "
-             "under this Subcontract."
-     },
     {"id": "d06.incl.rough_carpentry", "division": "06", "category": "Scope",
      "title": "Rough Carpentry", "default": True, "position": 10,
      "body": "All rough carpentry including wood blocking, nailers, furring, curbs, sleepers, plates and backing "
@@ -627,15 +617,6 @@ CLAUSES: list[dict[str, Any]] = [
      "title": "Fireproofing", "default": False, "position": 70,
      "body": "Spray-applied fire-resistive material and intumescent coatings to the thicknesses required by the "
              "approved UL designs, including patching after other trades and thickness/density testing."
-     },
-    # FACADE-SCOPE: Division 08's exhibit already promises "entrance, storefront and curtain wall"
-    # (`d08.incl.glazing`), so the glazed facade had words and no section. Division 07 had neither —
-    # a panel rainscreen is nobody's until this clause and section 07 42 13 say whose.
-    {"id": "d07.incl.wall_panels", "division": "07", "category": "Scope",
-     "title": "Wall Panels", "default": False, "position": 90,
-     "body": "Complete exterior metal wall panel and rainscreen system including panels, sub-girts, "
-             "clips, insulation, air and water barrier behind the panel, flashing, trim and closures, "
-             "engineered for the specified wind loads and installed to the manufacturer's warranty."
      },
     {"id": "d07.incl.leak_testing", "division": "07", "category": "Scope",
      "title": "Leak Testing", "default": False, "position": 80,

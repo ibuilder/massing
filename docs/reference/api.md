@@ -15,7 +15,7 @@ it cannot be stale. This page is the map: what exists, grouped by what you are t
 ## Projects and elements
 
 ```
-POST   /projects                              create (name, source_ifc, origin)
+POST   /projects                              create (name, origin); upload the model to /source-ifc
 DELETE /projects/{id}                         delete rows + geometry + attachments
 GET    /projects/{id}/elements[/{guid}]       properties index
 GET    /projects/{id}/query                   power selection (IfcOpenShell selector DSL)
@@ -146,9 +146,8 @@ POST   /projects/{id}/distribution
 GET    /projects/{id}/bidding/itb             ITB coverage tracking
 POST   /projects/{id}/bidding/packages/{id}/invite
 POST   /projects/{id}/bidding/trade-scopes    write a package for every trade the model needs
-                                              returns the exterior wall it wrote for, or null if undecided
-GET    /projects/{id}/bidding/scope-coverage  missing trades, uncarried sections, double-buys,
-                                              work in no division on the job, stale facade packages
+POST   /projects/{id}/bidding/scope-choices   pick the wall system and who builds the stairs
+GET    /projects/{id}/bidding/scope-coverage  missing trades, uncarried sections, double-buys
 ```
 
 ## Exports

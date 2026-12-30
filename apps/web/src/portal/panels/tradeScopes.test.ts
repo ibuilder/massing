@@ -8,12 +8,9 @@ import { findings, renderTradeScopes } from "./tradeScopes";
 const clean: ScopeCoverage = {
   packages: [{ id: "a", ref: "BP-001", name: "Plumbing", trade: "Plumbing", division: "22", budget: null, basis: "building type", section_count: 14 }],
   model_checked: true, finding_count: 0, missing_trades: [], gaps: [], dropped_shared: [], overlaps: [], shared: [], handoffs: [],
-  by_others: [], same_division: [], unrecognised: [], unbudgeted: ["Plumbing"], decisions: ["Fire pump: depends"], note: "Advisory.",
-  unassigned: [], wrong_facade: [], facade: "masonry", facade_basis: "brick veneer on CMU", facade_ruled_out: [],
+  by_others: [], same_division: [], unrecognised: [], unbudgeted: ["Plumbing"], decisions: ["Fire pump: depends"], choices: { wall_system: null, stairs_by: null }, note: "Advisory.",
 };
-const broken: ScopeCoverage = { ...clean, finding_count: 7,
-  unassigned: [{ section: "25 50 00", title: "Facility Controls", division: "25", packages: [], division_name: "Integrated Automation" }],
-  wrong_facade: [{ section: "04 20 00", title: "Unit Masonry", division: "04", packages: ["Masonry"], chosen: "curtain_wall" }],
+const broken: ScopeCoverage = { ...clean, finding_count: 5,
   missing_trades: [{ division: "26", name: "Electrical", trade: "Electrical", discipline: "Electrical", cost_code: null, basis: "building type", why: "Needed", sections: 11 }],
   gaps: [{ section: "21 13 13", title: "Wet-Pipe", division: "21", packages: [] }],
   handoffs: [{ package: "HVAC", division: "26", division_name: "Electrical", text: "<img src=x>" }],
@@ -22,7 +19,7 @@ const broken: ScopeCoverage = { ...clean, finding_count: 7,
 
 async function mount(c: ScopeCoverage, created: string[] = []) {
   const api = { scopeCoverage: vi.fn().mockResolvedValue(c), exhibitDocxUrl: (_p: string, k: string, r: string) => `/${k}/${r}.docx`,
-    writeTradeScopes: vi.fn().mockResolvedValue({ created, already_present: [], decisions: [], coverage: clean }) };
+    setScopeChoices: vi.fn(), writeTradeScopes: vi.fn().mockResolvedValue({ created, already_present: [], decisions: [], coverage: clean }) };
   const host = document.createElement("div"), open = vi.fn(), changed = vi.fn();
   await renderTradeScopes(host, api as never, "p", open, changed);
   return { host, open, changed, api };
@@ -33,14 +30,7 @@ describe("trade scopes panel", () => {
     expect(findings(broken)).toHaveLength(broken.finding_count);
     const { host } = await mount(broken);
     for (const s of ["No package for Electrical", "Nobody carries 21 13 13", "HVAC leaves work to Division 26",
-      "Fire Protection should carry its own Firestopping", "Bought twice: 22 40 00",
-      // FACADE-SCOPE: a section that applies in a division with no package, and cladding still
-      // carried for a wall the project is not building. Both are counted by the engine, so both
-      // must appear here — the length check above is what makes that non-optional.
-      "25 50 00 Facility Controls applies and is in nobody's contract",
-      "Division 25 Integrated Automation has no package",
-      "Masonry still carries 04 20 00 Unit Masonry, which is not the curtain_wall wall system",
-    ]) expect(host.textContent).toContain(s);
+      "Fire Protection should carry its own Firestopping", "Bought twice: 22 40 00"]) expect(host.textContent).toContain(s);
     expect(host.querySelector("img")).toBeNull();
     expect(host.textContent).not.toContain("No gaps");
   });
@@ -50,17 +40,26 @@ describe("trade scopes panel", () => {
     expect(blind).not.toContain("No gaps");
     expect(blind).toContain("missing trades can't be checked");
   });
-  it("says which exterior wall the scopes were written for, and that undecided is a state", async () => {
-    // FACADE-SCOPE: the chosen wall is named with the standard it came from...
-    expect((await mount(clean)).host.textContent).toContain("Exterior wall: masonry — brick veneer on CMU.");
-    // ...and with nothing chosen the panel says the cladding is in nobody's contract rather than
-    // leaving a blank, which is what a reader would otherwise take for "no facade needed".
-    const none = (await mount({ ...clean, facade: null, facade_basis: "", facade_ruled_out: ["unit masonry"] })).host.textContent;
-    expect(none).toContain("Exterior wall: not chosen, so no package carries the cladding");
-    expect(none).toContain("Ruled out: unit masonry.");
-    // without a model the wall is not claimed either way: the register alone cannot say.
-    expect((await mount({ ...clean, facade: null, facade_basis: "", model_checked: false })).host.textContent)
-      .not.toContain("Exterior wall:");
+  it("sends one choice, says what changed, and puts the old answer back when refused", async () => {
+    const { host, api, changed } = await mount(clean);
+    const wall = () => host.querySelector<HTMLSelectElement>("[data-choice=wall_system]")!;
+    const pick = (v: string) => { wall().value = v; wall().dispatchEvent(new Event("change")); };
+    expect(wall().selectedOptions[0]!.text).toBe("Not decided");
+    const picked = { ...clean, choices: { wall_system: "masonry" as const, stairs_by: null } };
+    api.setScopeChoices.mockResolvedValueOnce({ changed: ["Doors"], created: ["Masonry"], coverage: picked });
+    pick("masonry");
+    await vi.waitFor(() => expect(host.textContent).toContain("Added: Masonry. Updated: Doors."));
+    expect(api.setScopeChoices).toHaveBeenCalledWith("p", { wall_system: "masonry" });
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect([...wall().options].map((o) => o.text)).not.toContain("Not decided");
+    api.setScopeChoices.mockRejectedValueOnce(new Error("Already closed or bid on: Doors."));
+    pick("panel");
+    await vi.waitFor(() => expect(host.textContent).toContain("Already closed or bid on: Doors."));
+    expect(wall().value).toBe("masonry");
+    expect(wall().disabled).toBe(false);
+  });
+  it("offers no choice when there is no model to write scopes from", async () => {
+    expect((await mount({ ...clean, model_checked: false })).host.querySelector("select")).toBeNull();
   });
   it("opens the package's Word exhibit, and refreshes the picker after writing", async () => {
     const { host, open, changed } = await mount(clean, ["Electrical"]);

@@ -36,7 +36,7 @@ from fastapi import HTTPException
 from sqlalchemy import DateTime
 from sqlalchemy.orm import Session
 
-from . import asset_rights, storage
+from . import asset_rights, source_paths, storage
 from .db import Base
 from .models import Project
 
@@ -222,8 +222,8 @@ def export_bundle(db: Session, pid: str, *, asset_rights_opt_in: bool = False) -
             except (ValueError, UnicodeDecodeError, AttributeError):
                 elements = 0            # unreadable index still travels; the count is just unknown
         counts["element"] = elements
-        if p.source_ifc and Path(p.source_ifc).exists():
-            put(f"geometry/{Path(p.source_ifc).name}", Path(p.source_ifc).read_bytes())
+        if src := source_paths.readable(p):
+            put(f"geometry/{Path(src).name}", Path(src).read_bytes())
         for key in _attachment_keys(db, pid):
             if storage.exists(key):
                 put(f"blobs/{key}", storage.get(key))

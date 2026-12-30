@@ -23,10 +23,11 @@ export interface StartRequest {
   land_cost: number; hard_cost_psf: number; rent_psf_month: number; exit_cap: number;
 }
 type Point = [number, number];
-/** One planned floor in metres, origin at the plate centre, y towards the back of the lot. */
+/** One planned floor in metres, origin at the plate centre, y towards the back of the lot. A walk-up has no
+ *  `lift`, an `entry` passage on its ground floor, and apartments whose real outline is `poly`. */
 export interface StartFloor {
-  units: { rect: number[]; area_m2: number; bedrooms: number }[];
-  corridor: number[]; core: number[]; lift: number[]; stairs: number[][];
+  units: { rect: number[]; poly?: Point[]; area_m2: number; bedrooms: number }[];
+  corridor: number[]; core: number[]; lift: number[] | null; entry?: number[] | null; stairs: number[][];
   walls: { a: Point; b: Point; t: number; core: boolean; doors: { at: Point; w: number }[] }[];
 }
 /** One building. Floors can hold different numbers of apartments, so `layouts` lists each different floor
@@ -37,7 +38,7 @@ export interface StartOption {
   plate: Point; floor_height_m: number; layouts: StartFloor[]; layout_of: number[];
   cost: number | null; equity: number | null; rent_year: number; pencils: boolean; exit_cap: number;
   yield_on_cost: number | null; irr: number | null; equity_multiple: number | null;
-  request: MassingParams;
+  request: MassingParams; walkup: boolean;
 }
 
 /** The buildings offered, or none and why. */

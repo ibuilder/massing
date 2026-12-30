@@ -28,7 +28,7 @@ from typing import Any
 
 from aec_data.disciplines import MF_DIVISIONS
 
-from . import scope_clauses
+from . import scope_choices, scope_clauses
 
 #: Categories that belong to Exhibit A (the scope document) rather than to the agreement body.
 #: `contracts.py` uses this to decide what NOT to print into the agreement — before the import there
@@ -102,7 +102,7 @@ _CURATED: list[dict[str, Any]] = [
 ]
 
 #: The curated clauses first so a hand-tuned wording wins ordering ties, then the imported library.
-CLAUSES: list[dict[str, Any]] = [*_CURATED, *scope_clauses.CLAUSES]
+CLAUSES: list[dict[str, Any]] = [*_CURATED, *scope_clauses.CLAUSES, *scope_choices.CLAUSES]
 
 _BY_ID = {c["id"]: c for c in CLAUSES}
 
@@ -198,15 +198,16 @@ def default_ids(trade: str | None) -> list[str]:
     scope gap reaches a jobsite.
     """
     div = division_for_trade(trade)
+    plain = [c for c in CLAUSES if not c.get("choice_only")]      # alternates for a choice, never a default
     if div:
-        scope = [c["id"] for c in CLAUSES
+        scope = [c["id"] for c in plain
                  if c["category"] in EXHIBIT_CATEGORIES
                  and (c.get("division") == div
                       or (c.get("trade", "") or "").lower() == (trade or "").lower())]
     else:
-        scope = [c["id"] for c in CLAUSES if c["category"] in EXHIBIT_CATEGORIES
+        scope = [c["id"] for c in plain if c["category"] in EXHIBIT_CATEGORIES
                  and (not trade or (c.get("trade", "") or "").lower() == (trade or "").lower())]
         if not scope:
-            scope = [c["id"] for c in CLAUSES if c["category"] in EXHIBIT_CATEGORIES]
-    conditions = [c["id"] for c in CLAUSES if c["category"] not in EXHIBIT_CATEGORIES]
+            scope = [c["id"] for c in plain if c["category"] in EXHIBIT_CATEGORIES]
+    conditions = [c["id"] for c in plain if c["category"] not in EXHIBIT_CATEGORIES]
     return scope + conditions

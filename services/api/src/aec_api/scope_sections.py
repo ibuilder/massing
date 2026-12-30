@@ -92,11 +92,6 @@ SECTIONS: list[dict[str, Any]] = [
      "related": [], "title": "Thermal Insulation"},
     {"code": "072500", "division": "07", "default": True, "universal": False,
      "related": ["04", "08"], "title": "Weather Barriers"},
-    # FACADE-SCOPE: the panel/rainscreen exterior wall. `default` is False because the exterior wall
-    # system is a project DECISION, not a property of an ordinary building — `trade_scopes._rules`
-    # turns on exactly the system the project's approved design standards name, and none otherwise.
-    {"code": "074213", "division": "07", "default": False, "universal": False,
-     "related": ["05", "08"], "title": "Metal Wall Panels"},
     {"code": "075400", "division": "07", "default": True, "universal": False,
      "related": [], "title": "Thermoplastic Membrane Roofing"},
     {"code": "076200", "division": "07", "default": False, "universal": False,
@@ -121,10 +116,6 @@ SECTIONS: list[dict[str, Any]] = [
      "related": [], "title": "Overhead Coiling Doors"},
     {"code": "084113", "division": "08", "default": True, "universal": False,
      "related": [], "title": "Aluminum-Framed Entrances and Storefronts"},
-    # FACADE-SCOPE: the glazed curtain-wall exterior. Not 084113, which is the storefront at the
-    # entrance and belongs to every building whatever wall system it has. Same `default: False`.
-    {"code": "084413", "division": "08", "default": False, "universal": False,
-     "related": ["05", "07"], "title": "Glazed Aluminum Curtain Walls"},
     {"code": "087100", "division": "08", "default": True, "universal": False,
      "related": ["28"], "title": "Door Hardware"},
     {"code": "088000", "division": "08", "default": True, "universal": False,

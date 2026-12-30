@@ -11,7 +11,7 @@ import { HttpError } from "../api/httpCore";
 import type { NycLot } from "../api/types";
 import { money } from "../ui/charts";
 
-import { drawFloor, drawLot, floorsOf } from "./draw";
+import { drawFloor, drawLot, floorsOf, lyingDown } from "./draw";
 
 type Api = Pick<ApiClient, "nycLot" | "startBrief" | "startOptions" | "startPackage" | "createProject"
   | "generateMassing" | "deleteProject">;
@@ -130,7 +130,7 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
       const plans = el("div", "st-plans");
       o.layouts.forEach((fl, i) => {
         const fig = el("figure"), svg = drawFloor(o, fl);
-        if (svg) fig.append(svg, el("figcaption", "", `${floorsOf(o, i)}. Street side at the bottom.`));
+        if (svg) fig.append(svg, el("figcaption", "", `${floorsOf(o, i)}. Street side at the ${lyingDown(o) ? "left" : "bottom"}.`));
         plans.append(fig);
       });
       draw.replaceChildren(plans); return;

@@ -4,9 +4,14 @@
  *  claimed when the building was actually read: without a model a missing trade cannot be seen, and the
  *  panel says that instead of showing a clean result. */
 import type { ApiClient } from "../../api/client";
-import type { ScopeCoverage } from "../../api/procurement";
+import type { ScopeChoices, ScopeCoverage } from "../../api/procurement";
 
-type Api = Pick<ApiClient, "scopeCoverage" | "writeTradeScopes" | "exhibitDocxUrl">;
+type Api = Pick<ApiClient, "scopeCoverage" | "writeTradeScopes" | "setScopeChoices" | "exhibitDocxUrl">;
+
+const CHOICES: { key: keyof ScopeChoices; label: string; options: [string, string][] }[] = [
+  { key: "wall_system", label: "Exterior wall", options: [["masonry", "Masonry"], ["panel", "Wall panels"], ["curtain_wall", "Curtain wall"]] },
+  { key: "stairs_by", label: "Stairs", options: [["metals", "Metal, by Metals"], ["concrete", "Concrete, by Concrete"]] },
+];
 
 /** Every finding as one sentence, most costly first. */
 export function findings(c: ScopeCoverage): string[] {
@@ -18,13 +23,6 @@ export function findings(c: ScopeCoverage): string[] {
       + `${h.division_name ? ` ${h.division_name}` : ""}, which has no package: “${h.text}”`),
     ...c.dropped_shared.map((g) => `${who(g.packages)} should carry its own ${g.title} (${g.section}).`),
     ...c.overlaps.map((g) => `Bought twice: ${g.section} ${g.title} is in ${who(g.packages)}.`),
-    // FACADE-SCOPE: both of these have to be here, not only in `finding_count`. This list is what
-    // decides whether the panel prints the green "No gaps or double-buys found", so a finding the
-    // engine counts and this function omits renders as a clean bill over a non-zero count.
-    ...c.unassigned.map((u) => `${u.section} ${u.title} applies and is in nobody's contract:`
-      + ` Division ${u.division}${u.division_name ? ` ${u.division_name}` : ""} has no package.`),
-    ...c.wrong_facade.map((w) => `${who(w.packages)} still carries ${w.section} ${w.title}`
-      + `, which is not the ${w.chosen ?? "chosen"} wall system.`),
   ];
 }
 
@@ -52,28 +50,48 @@ export function renderTradeScopes(host: HTMLElement, api: Api, pid: string,
     d.appendChild(s); rows.forEach((r) => line(d, r)); body.appendChild(d);
   };
 
+  const note = (text: string, color = "") => {
+    const d = document.createElement("div"); d.className = "meta"; d.textContent = text;
+    if (color) d.style.color = color;
+    body.prepend(d);
+  };
+  const pickers = (c: ScopeCoverage) => {
+    const row = document.createElement("div"); row.style.cssText = "display:flex;gap:12px;flex-wrap:wrap;margin:4px 0";
+    for (const { key, label, options } of CHOICES) {
+      const wrap = document.createElement("label"); wrap.className = "meta"; wrap.textContent = `${label} `;
+      const sel = document.createElement("select"); sel.dataset.choice = key;
+      const now = c.choices[key] ?? "";
+      for (const [value, text] of now ? options : [["", "Not decided"], ...options]) {
+        const o = document.createElement("option"); o.value = value!; o.textContent = text!; sel.appendChild(o);
+      }
+      sel.value = now;
+      sel.onchange = async () => {
+        const all = [...row.querySelectorAll("select")]; all.forEach((s) => { s.disabled = true; });
+        try {
+          const r = await api.setScopeChoices(pid, { [key]: sel.value });
+          show(r.coverage);
+          const did = [r.created.length ? `Added: ${r.created.join(", ")}.` : "", r.changed.length ? `Updated: ${r.changed.join(", ")}.` : ""];
+          note(did.filter(Boolean).join(" ") || "Nothing needed to change.");
+          onChange();
+        } catch (e) { show(c); note((e as Error).message, "var(--status-crit)"); }
+      };
+      wrap.appendChild(sel); row.appendChild(wrap);
+    }
+    body.appendChild(row);
+  };
+
   const show = (c: ScopeCoverage) => {
     body.replaceChildren();
     if (!c.packages.length) {
       line(body, "No trade packages yet. Generate or upload a model, then write the scopes.");
       return;
     }
+    if (c.model_checked) pickers(c);
     const f = findings(c);
     if (f.length) f.forEach((t) => line(body, t, "var(--status-warn)"));
     else if (c.model_checked) line(body, `${c.packages.length} packages. No gaps or double-buys found.`, "var(--status-good)");
     else line(body, `${c.packages.length} packages agree with each other. Without a model, missing trades can't be checked.`);
     if (c.unrecognised.length) line(body, `Not checked, trade not recognised: ${c.unrecognised.join(", ")}.`, "var(--status-warn)");
-    // FACADE-SCOPE: say which wall the scopes were written for. Undecided is a state, not a blank:
-    // the cladding is in nobody's contract until a design standard names the section.
-    const ruled = c.facade_ruled_out.length ? ` Ruled out: ${c.facade_ruled_out.join(", ")}.` : "";
-    if (c.facade) {
-      line(body, `Exterior wall: ${c.facade.replace(/_/g, " ")}`
-        + `${c.facade_basis ? ` — ${c.facade_basis}` : ""}.${ruled}`, "var(--status-good)");
-    } else if (c.model_checked) {
-      line(body, `Exterior wall: not chosen, so no package carries the cladding.`
-        + ` Approve a design standard whose spec reference is the cladding section.${ruled}`,
-        "var(--status-warn)");
-    }
     fold("Decide before sending", [...c.decisions, ...c.by_others.map((b) => `${b.package} says “by others” without naming who: “${b.text}”`)]);
     fold("Work several trades share", c.shared.map((s) => `${s.section} ${s.title}: ${s.packages.join(", ")}`));
     fold("Packages with no budget", c.unbudgeted);
@@ -99,9 +117,7 @@ export function renderTradeScopes(host: HTMLElement, api: Api, pid: string,
     try {
       const r = await api.writeTradeScopes(pid);
       show(r.coverage);
-      const said = document.createElement("div"); said.className = "meta";
-      said.textContent = r.created.length ? `Added: ${r.created.join(", ")}.` : "Every trade already has a package. Nothing changed.";
-      body.prepend(said);
+      note(r.created.length ? `Added: ${r.created.join(", ")}.` : "Every trade already has a package. Nothing changed.");
       if (r.created.length) onChange();
     } catch (e) { fail(e); } finally { write.disabled = false; }
   };

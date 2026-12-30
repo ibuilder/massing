@@ -80,17 +80,10 @@ The panel then reads the packages against the building and each other, and lists
 - shared work a trade dropped, such as its own firestopping;
 - an exclusion that hands work to a trade that is not on the job.
 
-The panel also names two things the trade list alone cannot: **work in nobody's contract** — a section the
-catalog applies to this building in a division no trade on the job covers at all — and a **stale facade
-package**, left behind when the exterior wall changed after the packages were written.
-
-**Which exterior wall the scopes are written for is taken from your design standards**, not asked for here: a
-standard whose specification reference names unit masonry, a metal wall panel or glazed curtain wall is the
-choice. Masonry gets its own Division 04 package; a wall panel joins the roofing and waterproofing package and
-curtain wall the glazing one. Mark a system prohibited and it is ruled out; approve two and the panel says they
-conflict and writes no facade package until you settle it. Stairs follow the material in the model — steel,
-concrete, or undecided — rather than being assumed. Writing packages never edits one you already have, so if you
-change the wall afterwards the old package stays until you delete it, and the panel keeps saying so.
+Two choices are yours to make at the top of the panel: the **Exterior wall** (masonry, wall panels or curtain wall)
+and who builds the **Stairs**. Picking one updates only the packages it affects and keeps your other edits. Masonry
+gets its own package; wall panels go in the roofing and waterproofing package, and curtain wall in the glazing one.
+If an affected package is closed or already has a bid, nothing changes and the panel names it.
 
 Other choices the model cannot settle, such as a fire pump or the foundations, come back under **Decide before
 sending** and are never defaulted into a contract. **Without a model the panel cannot see a missing trade, and it

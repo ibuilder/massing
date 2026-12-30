@@ -6,11 +6,46 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
-- **IFC-NINE — ifcopenshell and ifctester move to 0.9 together.** The generated model is unchanged in
-  content — same schema, entity population, GlobalIds and storey elevations — and 6.1% smaller, because
-  0.9 writes shorter floats. Two test files needed fixing, both from the one API change that matters:
-  `by_type()` now returns a tuple rather than a list, so concatenating one with a list raises, and
-  comparing one to `[]` is never true. No production code was affected.
+### SMALL-LOT — narrow lots get a building
+
+**Added: one-stair walk-ups.** The start page needed about 33 ft of width for two stairs and an elevator, so a
+typical 20 or 25 ft New York lot got nothing. Lots from about 18 to 33 ft now get walk-ups of up to four floors
+in New York and three elsewhere, with one or two apartments a floor. Where both kinds fit, both compete. The side
+walls carry the floors and have no windows. The price, 3D view, plans, IFC model and drawings share one layout.
+
+**Added: code checks for one stair.** The New York screen measures a walk-up on floors, floor area, apartments a
+floor, walking distance and the elevator rule. One stair is always reported as `verify`, never as `ok`: construction
+type and ground-floor access still need a professional.
+
+**Fixed: a deep building's plan said the street was at the bottom.** Those plans are drawn lying down, with the
+street at the left. The caption now says so, and apartment names sit in the middle of the room.
+### Security: a project could be pointed at any file on the server
+
+**Fixed: arbitrary file read through `Project.source_ifc`** (CWE-73). Creating or patching a project stored whatever
+server path the caller sent, and `GET /projects/{pid}/source.ifc` returned that file. The project container and the
+closeout package leaked it the same way. An authenticated user could read any file the API process can read, or
+another project's model. Reported privately by Ugur Celik ([@ucsurf](https://github.com/ucsurf)).
+
+- `POST /projects` no longer accepts `source_ifc`. Upload the model to `POST /projects/{pid}/source-ifc`.
+- `PATCH /projects/{pid}` accepts only the project's own model, or `null` to clear it.
+- With RBAC on, the download, container, closeout and shared model readers refuse a bad path that is already stored.
+- With RBAC on, startup logs a `SECURITY` line naming projects whose stored path is not their own model. **After
+  upgrading, check the log for it.** Some analysis routes read the stored path directly, so clear any row it names.
+
+### FACADE-SCOPE — the facade and the stairs get a trade
+
+**Added: choose the exterior wall and who builds the stairs.** No trade package carried either. The Trade scopes
+panel now asks, and updates only the packages the answer affects: curtain wall or windows in the glazing scope,
+wall panels in Division 07, or a new Masonry package; stairs with Metals or with Concrete. Other edits are kept.
+A package that is closed or has a bid is never rewritten.
+
+### IFC-NINE — IFC tooling moves to 0.9
+
+**Changed: ifcopenshell and ifctester updated together.** They have to move together, and every generated
+model and drawing depends on them. The models you generate are unchanged in content — same schema, the same
+elements with the same IDs, the same storey heights — and the files are about 6% smaller, because the new
+version writes shorter numbers. Nothing in the app behaves differently.
+
 
 ### Four dependency updates
 

@@ -15,7 +15,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from . import floor_layout, frame_layout
+from . import floor_layout, frame_layout, walkup_layout
 from .frame_layout import gridlines
 from .ifc_scaffold import new_project, rect_profile
 
@@ -287,14 +287,20 @@ class _ElementFactory:
         m = np.array([[-dy, 0, dx, x1], [dx, 0, dy, y1], [0, 1, 0, elev], [0, 0, 0, 1]], dtype=float)
         self._represent(beam, storey, m, rect_profile(self.model, self.beam_w, self.beam_d), length)
 
-    def make_space(self, storey, elev, name, longname, cx, cy, w, d, reference):
+    def make_space(self, storey, elev, name, longname, cx, cy, w, d, reference, poly=None, net=None):
+        """A room `w` x `d`, or `poly` (plan corners) with its `net` area when it is not a rectangle."""
         import ifcopenshell.api
         import numpy as np
         sp = ifcopenshell.api.run("root.create_entity", self.model, ifc_class="IfcSpace", name=name)
         sp.LongName = longname
         m = np.eye(4); m[0, 3] = cx; m[1, 3] = cy; m[2, 3] = elev
-        self._represent(sp, storey, m, rect_profile(self.model, w, d), self.f2f, aggregate=True)
-        area = round(w * d, 2)
+        shape = rect_profile(self.model, w, d)
+        if poly:
+            ring = [self.model.create_entity("IfcCartesianPoint", (float(x - cx), float(y - cy))) for x, y in poly]
+            shape = self.model.create_entity("IfcArbitraryClosedProfileDef", ProfileType="AREA", OuterCurve=self.model.create_entity(
+                "IfcPolyline", Points=[*ring, ring[0]]))
+        self._represent(sp, storey, m, shape, self.f2f, aggregate=True)
+        area = round(net or w * d, 2)
         qto = ifcopenshell.api.run("pset.add_qto", self.model, product=sp, name="Qto_SpaceBaseQuantities")
         ifcopenshell.api.run("pset.edit_qto", self.model, qto=qto,
                              properties={"NetFloorArea": area, "GrossFloorArea": area,
@@ -345,14 +351,17 @@ class _ElementFactory:
             ifcopenshell.api.run("pset.edit_pset", self.model, pset=ps, properties=props)
         return el
 
-    def add_door(self, wall, elev, x, y, name, wall_t=floor_layout.PARTITION):
-        """A hinged entry door filling a real opening in an X-running `wall`, so the wall is cut and
+    def add_door(self, wall, elev, x, y, name, wall_t=floor_layout.PARTITION, turn=False):
+        """A hinged entry door filling a real opening in an X-running `wall` (`turn`: Y-running), so the wall is cut and
         the door is hosted (IfcRelVoidsElement + IfcRelFillsElement), not laid over it."""
         import ifcopenshell.api
         import ifcopenshell.util.element
         import numpy as np
         w, h, t = floor_layout.DOOR_W, floor_layout.DOOR_H, wall_t
-        m = np.eye(4); m[0, 3] = x; m[1, 3] = y; m[2, 3] = elev
+        m = np.eye(4)
+        if turn:
+            m[:2, :2] = [[0, -1], [1, 0]]
+        m[0, 3] = x; m[1, 3] = y; m[2, 3] = elev
         made = []
         for cls, nm, depth in (("IfcOpeningElement", f"{name} opening", t * 1.5), ("IfcDoor", name, 0.05)):
             el = ifcopenshell.api.run("root.create_entity", self.model, ifc_class=cls, name=nm)
@@ -383,15 +392,21 @@ def _floor_spaces(fac: _ElementFactory, storey, elev, i, fw, fd, n_units, plan):
     if plan is not None:
         for k, u in enumerate(plan["units"], 1):
             fac.make_space(storey, elev, f"L{i + 1} Unit {k:02d}", f"Unit {k:02d}",
-                           u["cx"], u["cy"], u["w"], u["d"], "UNIT")
-        fac.make_space(storey, elev, f"L{i + 1} Corridor", "Corridor", 0.0, 0.0, fw - floor_layout.EXT_WALL,
-                       plan["corridor_w"], "CIRCULATION")
+                           u["cx"], u["cy"], u["w"], u["d"], "UNIT", poly=u.get("poly"), net=u.get("area"))
+        if plan.get("walkup"):
+            for key, nm in (("hall", "Hall"), ("entry", "Entrance")):
+                if r := plan[key]:
+                    fac.make_space(storey, elev, f"L{i + 1} {nm}", nm, r["cx"], r["cy"], r["w"], r["d"], "CIRCULATION")
+        else:
+            fac.make_space(storey, elev, f"L{i + 1} Corridor", "Corridor", 0.0, 0.0, fw - floor_layout.EXT_WALL,
+                           plan["corridor_w"], "CIRCULATION")
         walls = [fac.add_planar("IfcWall", storey, elev, *w, 1.0, floor_layout.PARTITION, fac.f2f,
-                                psets={"Pset_WallCommon": {"IsExternal": False, "LoadBearing": False}})
-                 for w in plan["walls"]]
+                                psets={"Pset_WallCommon": {"IsExternal": False, "LoadBearing": k in plan.get("bearing", ())}})
+                 for k, w in enumerate(plan["walls"])]
         for d in plan["doors"]:
             fac.add_door(walls[d["wall"]], elev, d["x"], d["y"],
-                         f"L{i + 1} Unit {d['unit']:02d} entry" if d["unit"] else f"L{i + 1} Stair 2 door")
+                         f"L{i + 1} Unit {d['unit']:02d} entry" if d["unit"] else f"L{i + 1} {d.get('name', 'Stair 2 door')}",
+                         turn=plan["walls"][d["wall"]][0] == plan["walls"][d["wall"]][2])
     elif n_units:                            # subdivide the floor into per-unit apartments
         cols, rows = _unit_grid(n_units, fw, fd)
         cw, cd = fw / cols, fd / rows
@@ -422,16 +437,24 @@ def _open_core(fw, fd, lat_core):
     return cw, cd, 0.0, fd / 2 - cd / 2 - 1.0
 
 
-def _floor_envelope(fac: _ElementFactory, storey, elev, fw, fd, wwr):
+def _floor_envelope(fac: _ElementFactory, storey, elev, fw, fd, wwr, plan=None):
     """Perimeter facade walls + ribbon windows at window-to-wall ratio `wwr` — so elevations show an
-    enclosure and the energy model has real exterior-wall + glazing areas."""
+    enclosure and the energy model has real exterior-wall + glazing areas. A walk-up's side walls carry the
+    floors and have no windows; its ground floor has a street door, and glass only in front of the apartment."""
     hw, hd = fw / 2, fd / 2
     edges = [(-hw, -hd, hw, -hd), (hw, hd, -hw, hd),     # front, back (along X)
              (hw, -hd, hw, hd), (-hw, hd, -hw, -hd)]      # right, left (along Y)
     sill, win_h = floor_layout.window_band(fac.f2f, wwr)
+    walkup = bool(plan and plan.get("walkup"))
     for (x1, y1, x2, y2) in edges:
-        fac.add_planar("IfcWall", storey, elev, x1, y1, x2, y2, 1.0, 0.2, fac.f2f,
-                       psets={"Pset_WallCommon": {"IsExternal": True, "LoadBearing": False}})
+        party = walkup and x1 == x2
+        wall = fac.add_planar("IfcWall", storey, elev, x1, y1, x2, y2, 1.0, 0.2, fac.f2f,
+                              psets={"Pset_WallCommon": {"IsExternal": True, "LoadBearing": party}})
+        if party:
+            continue
+        if walkup and y1 < 0 and (entry := plan["entry"]):
+            fac.add_door(wall, elev, entry["cx"], y1, "Street door")
+            x1 = plan["units"][0]["poly"][-1][0]          # the street apartment's left edge
         win = fac.add_planar("IfcWindow", storey, elev + sill, x1, y1, x2, y2, 0.9, 0.05,
                              win_h)
         length = math.hypot(x2 - x1, y2 - y1) or 1.0
@@ -501,6 +524,23 @@ def _floor_core(fac: _ElementFactory, storey, elev, i, fw, fd, bay, lat_core, co
     if plan is not None:
         esx, esy, esd = plan["stair2"]["cx"], plan["stair2"]["cy"], plan["stair2"]["d"]
     fac.add_box("IfcStair", storey, elev, esx, esy, 2.6, esd, f2f, name="Egress stair 2")
+
+
+def _floor_walkup(fac: _ElementFactory, storey, elev, i, fd, plan):
+    """The one stair of a walk-up, a duct and a pipe riser beside it, and the branch pipe and air terminals of
+    this floor. The stair's walls and door come from the plan."""
+    s, f2f = plan["stair"], fac.f2f
+    fac.add_box("IfcStair", storey, elev, s["cx"], s["cy"], s["w"], s["d"], f2f, name="Egress stair")
+    x, back = s["cx"] + s["w"] / 2 + floor_layout.PARTITION, s["cy"] + s["d"] / 2
+    fac.add_box("IfcDuctSegment", storey, elev, x + 0.25, back - 0.25, 0.5, 0.5, f2f, name="Supply riser")
+    fac.add_box("IfcPipeSegment", storey, elev, x + 0.15, back - 0.75, 0.3, 0.3, f2f, name="Plumbing riser")
+    fac.add_box("IfcPipeSegment", storey, elev + f2f - 0.7, x + 0.15, 0.0, 0.25, fd * 0.6, 0.25,
+                name=f"Domestic-water main L{i + 1}")
+    for u in plan["units"]:                               # one at each end that has a window
+        ends = [y for y in (u["cy"] - u["d"] / 2 + 2.0, u["cy"] + u["d"] / 2 - 2.0) if abs(y) > fd / 2 - 2.2]
+        for y in ends:
+            fac.add_box("IfcFlowTerminal", storey, elev + f2f - 0.3, u["cx"] + u["w"] / 4, y, 0.4, 0.4, 0.15,
+                        predefined="AIRTERMINAL", name="Diffuser")
 
 
 def _parking_storey(model, fac: _ElementFactory, building, fw, fd, n, parcel_polygon):
@@ -574,9 +614,16 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
         # figure would redistribute it and could draw a different building from the one that was priced.
         want = {**metrics, "units": metrics.get("units_program") or metrics["units"]}
         if floor_layout.uses_corridor(unit_layout, core):
-            plans = floor_layout.plan_floors(want, core=core, lat_core=lat_core, core_wall=core_wall)
+            plans = floor_layout.plan_floors(want, core=core, lat_core=lat_core, core_wall=core_wall,
+                                             walkup=unit_layout == "walkup")
         else:
             grid = floor_layout.grid_counts(want)
+
+    walkup = plans[0] is not None and bool(plans[0].get("walkup"))
+    if walkup:
+        if not plans[0]["units"]:
+            raise ValueError(walkup_layout.problem(fw, fd, floors) or "no walk-up fits")
+        frame = core = False              # its side walls carry the floors, and its stair is in the plan
 
     model, body, _, building = new_project(name)
     fac = _ElementFactory(model, body, f2f, col=float(mem.get("column_m", 0.6)),
@@ -607,7 +654,9 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
             col_side = col_schedule[min(i, len(col_schedule) - 1)] if col_schedule else None
             _floor_frame(fac, storey, elev, layout, col_side)
         if envelope:
-            _floor_envelope(fac, storey, elev, fw, fd, wwr)
+            _floor_envelope(fac, storey, elev, fw, fd, wwr, plans[i])
+        if walkup:
+            _floor_walkup(fac, storey, elev, i, fd, plans[i])
         if core:
             _floor_core(fac, storey, elev, i, fw, fd, bay, lat_core, core_wall, plans[i], max(col_schedule, default=fac.col))
     if parking:
