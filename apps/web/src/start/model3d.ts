@@ -34,7 +34,7 @@ export function mountModel(host: HTMLElement, o: StartOption): () => void {
   };
   type B = [number, number, number, number, number, number, number];
   const slabs: B[] = [], walls: B[] = [], cores: B[] = [], panes: B[] = [];
-  for (let i = 0; i <= o.floors; i++) slabs.push([0, i * h - 0.3, 0, w + 0.5, 0.3, d + 0.5, 0]);
+  for (let i = 0; i <= o.floors; i++) slabs.push([0, i * h - 0.3, 0, w + 0.24, 0.3, d + 0.24, 0]);
   for (let i = 0; i < o.floors; i++) {
     panes.push([0, i * h, d / 2, w, h - 0.3, 0.08, 0], [0, i * h, -d / 2, w, h - 0.3, 0.08, 0]);
     // the side walls of a walk-up or a compact building are solid and carry the floors

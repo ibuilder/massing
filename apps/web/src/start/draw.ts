@@ -1,6 +1,6 @@
 /** Two measured drawings for the start page: the lot with its limits, and the planned floor.
  *  Everything is in feet or metres straight from the numbers, so a drawing cannot disagree with them. */
-import type { StartFloor, StartOption } from "../api/entitlements";
+import type { SiteShape, StartFloor, StartOption } from "../api/entitlements";
 
 const NS = "http://www.w3.org/2000/svg";
 const INK = "#15303f", RED = "#a93119", TRACE = "#f6e7a6";
@@ -39,6 +39,45 @@ export function drawLot(lot: Lot, plate?: [number, number]): SVGElement {
   const label = { "font-size": f, "text-anchor": "middle" };
   add(svg, "text", { ...label, x: W / 2, y: pad + lot.depth + f * 1.3 }, `${lot.width} ft along the street`);
   add(svg, "text", { ...label, x: 0, y: 0, transform: `translate(${pad - f * 0.6} ${H / 2}) rotate(-90)` }, `${lot.depth} ft deep`);
+  return svg;
+}
+
+/** kind -> [fill, line, line width in label heights, dashed] */
+const SITE: Record<string, [string, string, number, boolean]> = {
+  road: ["#d9cf98", "none", 0, false], sidewalk: ["#fbf5d8", INK, 0.03, false], lot: ["none", INK, 0.1, false],
+  building: [INK, INK, 0.05, false], laydown: ["none", INK, 0.05, true], shed: ["#8fae8a", "#2f5a2a", 0.06, true],
+  pump: ["#e0a45e", INK, 0.05, false], mixer: ["#efcf9d", INK, 0.05, false], crane: ["none", RED, 0.13, false],
+  fence: ["none", "#2f5a2a", 0.2, false], gate: ["none", RED, 0.26, false], door: ["none", RED, 0.26, false],
+  pump_reach: ["none", "#8a4a0c", 0.05, true], crane_reach: ["none", RED, 0.06, true],
+};
+
+/** How the building goes up: fence, shed, pump and crane on the lot and the street in front, street at the bottom. */
+export function drawSite(shapes: SiteShape[]): SVGElement | null {
+  const road = shapes.find((s) => s.kind === "road")?.rect, lot = shapes.find((s) => s.kind === "lot")?.rect;
+  if (!road || !lot) return null;
+  const [x0, x1] = [road[0]!, road[2]!], [low, high] = [road[1]!, lot[3]!], W = x1 - x0, H = high - low, f = Math.max(W, H) / 34;
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", `${x0} ${-high - f} ${W} ${H + f}`);
+  svg.setAttribute("role", "img");
+  svg.setAttribute("aria-label", "Site plan: fence, gates, sidewalk shed, concrete pump and crane, with the street at the bottom");
+  const names: [string, number, number, string][] = [];
+  for (const s of shapes) {
+    const [fill, stroke, wide, dash] = SITE[s.kind] ?? ["none", INK, 0.05, false];
+    const look = { fill, stroke, "stroke-width": wide * f, ...(dash ? { "stroke-dasharray": `${f / 2} ${f / 3}` } : {}) };
+    if (s.rect) {
+      const [a, b, c, d] = s.rect as [number, number, number, number];
+      add(svg, "rect", { x: a, y: -d, width: c - a, height: d - b, ...look, ...(s.kind === "building" ? { "fill-opacity": 0.82 } : {}) });
+      const strip = s.kind === "road" || s.kind === "sidewalk";
+      if (s.label && s.kind !== "shed") names.push([s.label, strip ? a + f / 2 : (a + c) / 2,
+        s.kind === "road" || s.kind === "crane" ? -b - f * 0.4 : s.kind === "sidewalk" ? -d + f : -(b + d) / 2 + f * 0.3, strip ? "start" : "middle"]);
+      if (s.kind === "shed") names.push([s.label, (a + c) / 2, -(b + d) / 2 + f * 0.3, "middle"]);
+    } else if (s.line) {
+      const [a, b, c, d] = s.line as [number, number, number, number];
+      add(svg, "line", { x1: a, y1: -b, x2: c, y2: -d, ...look });
+    } else if (s.circle) add(svg, "circle", { cx: s.circle[0]!, cy: -s.circle[1]!, r: s.circle[2]!, ...look });
+  }
+  for (const [text, x, y, anchor] of names) add(svg, "text", { x, y, "font-size": f * 0.85, "text-anchor": anchor, fill: INK,
+    "paint-order": "stroke", stroke: "#fffbe8", "stroke-width": f / 5 }, text);
   return svg;
 }
 

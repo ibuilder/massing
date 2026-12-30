@@ -23998,6 +23998,11 @@ export interface components {
             /** Height Limit */
             height_limit?: number | null;
             /**
+             * Outer Wall
+             * @default 0
+             */
+            outer_wall: number;
+            /**
              * Floor To Floor
              * @default 3.5
              */
@@ -24057,6 +24062,11 @@ export interface components {
              * @default false
              */
             foundation: boolean;
+            /**
+             * Logistics
+             * @default false
+             */
+            logistics: boolean;
             /**
              * Soil Tsf
              * @default 3

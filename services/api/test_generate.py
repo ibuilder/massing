@@ -26,6 +26,25 @@ from aec_api.main import app  # noqa: E402
 from aec_data.ifc_loader import open_model  # noqa: E402
 
 with TestClient(app) as c:  # context manager triggers startup -> create tables
+    # --- site logistics: planned with the building, saved to the project, never over somebody's own plan -----
+    lp = c.post("/projects", json={"name": "Logistics"}).json()["id"]
+    ask = {"lot_width": 15.24, "lot_depth": 30.48, "far": 3, "coverage_max": 0.8, "front_setback": 0, "rear_setback": 9.144, "side_setback": 0,
+           "height_limit": 16, "floor_to_floor": 3.1, "outer_wall": 0.2, "avg_unit_m2": 60, "frame": True, "core": True, "units": True,
+           "foundation": True, "logistics": True}
+    r = c.post(f"/projects/{lp}/generate/massing", json=ask)
+    assert r.status_code == 200, r.text[:300]
+    planned = r.json()["metrics"]["logistics"]
+    got = c.get(f"/projects/{lp}/logistics").json()["resources"]
+    assert {x["kind"] for x in got} == {"crane", "gate", "fence", "laydown"}, got
+    assert [x["radius"] for x in got if x["kind"] == "crane"] == [round(planned["crane"]["radius_m"], 1)]
+    assert c.get(f"/projects/{lp}/logistics/clash").json()["cranes"] == 1
+    c.put(f"/projects/{lp}/logistics", json={"resources": [{"id": "mine", "kind": "trailer"}]})
+    assert c.post(f"/projects/{lp}/generate/massing", json=ask).status_code == 200
+    assert [x["id"] for x in c.get(f"/projects/{lp}/logistics").json()["resources"]] == ["mine"]
+    bare = {k: v for k, v in ask.items() if k not in ("lot_width", "lot_depth")} | {"lot_area": 464}
+    r = c.post("/generate/massing/preview", json=bare)
+    assert r.status_code == 422 and "rectangular lot" in r.text, r.text[:200]
+
     # --- family catalog (static, no project) --------------------------------
     r = c.get("/families/catalog")
     assert r.status_code == 200, r.text
