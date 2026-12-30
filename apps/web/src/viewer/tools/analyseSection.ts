@@ -104,7 +104,7 @@ export function buildAnalyseSection(d: AnalyseDeps): void {
               if (!lp) { notify("click a point in the model first", "error"); return; }
               const id = `r${Date.now().toString(36)}`;
               const e = lp.x, n = -lp.z;                 // world (E, y, -N) → E, N
-              const r: LogisticsResource = { id, kind: kind.value, label: label.value.trim() || kind.value, position: [e, 0, n], start: startI.value.trim() || undefined, end: endI.value.trim() || undefined };
+              const r: LogisticsResource = { id, kind: kind.value, label: label.value.trim() || kind.value, position: [e, n, 0], start: startI.value.trim() || undefined, end: endI.value.trim() || undefined };
               if (kind.value === "crane") r.radius = 25;
               resources.push(r); logisticsOverlay.render(resources); label.value = ""; draw();
               status.textContent = `added ${kind.value} at E ${e.toFixed(1)}, N ${n.toFixed(1)}`;

@@ -95,6 +95,30 @@ true 26.7 m. Across 51 limits tested the old rule described an over-height build
 **A shop is refused where it does not fit, by name and with a reason.** An 18 or 20 ft frontage leaves under 3.1 m
 beside the stair and is turned down; 25 ft and up is fine. Parking at street level is still not drawn and still says
 so — structured parking needs a curb cut, a drive aisle and a ramp.
+### LOGISTICS — how the building goes up
+
+**Added: a site logistics plan** for each building on the start page and in its package. It lays out the fence and
+gates, the sidewalk shed, the concrete pump and mixer, the crane, and what is left of the lot for materials, and lists the
+permits and agreements to get.
+- The pump is the smallest common truck pump whose boom reaches the farthest corner of every deck, with trucks and hours
+  for the largest pour. Where none reaches, it says which level needs a boom on the building.
+- The crane is sized by reach: a straight boom that clears the roof edge, else a luffing jib, else a tower crane. It says
+  how far the swing goes over the neighbors. A supplier still has to pick the model from its load chart.
+- The shed and fence follow New York's rules, including the 12 ft shed height from Local Law 47 of 2025.
+- **The street is assumed**: a 13 ft sidewalk and a 34 ft roadway. Neighbors, hydrants, wires and ground pressure are not checked.
+
+**Added: `logistics` on the massing generator**, off by default. A project made with it gets the crane, gates, fence and
+laydown in its site logistics list. Generating again replaces that plan, unless somebody has changed it or drew their own.
+
+**Fixed: a crane placed in the panel was checked in the wrong place.** The panel saved east, up, north and the swing check read
+east, north, up, so every crane placed there sat on one line. Positions are now east, north, up everywhere, and older saved
+ones are read the right way round.
+
+**Fixed: outside walls crossed the lot line.** Walls were drawn centered on the edge of the building, so on a lot with no side
+yards they stood about 4 in. over the line. `walls_inside_lot` now keeps their outer face on the lot, and the start page uses it.
+Apartments come out slightly smaller. The page tries more apartment sizes to make up for it, and still comes within 15% of
+the approved number of apartments on nine of the eleven real lots.
+
 ### FOUNDATION — buildings stand on something and have a roof
 
 **Added: foundations.** A generated building used to start at the first floor. It now gets footings, foundation walls,

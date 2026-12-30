@@ -6,7 +6,7 @@ import { HttpError } from "../api/httpCore";
 import type { NycLot } from "../api/types";
 
 vi.mock("./model3d", () => ({ mountModel: () => () => undefined }));
-import { drawFloor, drawLot, lyingDown } from "./draw";
+import { drawFloor, drawLot, drawSite, lyingDown } from "./draw";
 import { mountStart } from "./start";
 
 const ROOMS: Pick<StartUnit, "baths" | "rooms" | "partitions" | "fixtures"> = {
@@ -196,6 +196,29 @@ describe("start page", () => {
     await vi.waitFor(() => expect(root.textContent).toContain("Yield on cost"));
     press("Floor plan");
     expect([...root.querySelectorAll("figcaption")].map((c) => c.textContent!.split(".")[0])).toEqual(["Floors 1 to 3", "Floor 4"]);
+  });
+
+  const SITE: NonNullable<StartOption["site"]> = { notes: ["Fence: about 300 ft"], needs: ["Sidewalk shed permit"], unknown: ["The street is assumed"],
+    shapes: [{ kind: "road", label: "Roadway", rect: [-20, -24, 20, -14] }, { kind: "lot", label: "", rect: [-7, -10, 7, 20] },
+      { kind: "fence", label: "", line: [-7, -10, 3, -10] }, { kind: "crane_reach", label: "", circle: [0, -16, 25] }] };
+
+  it("shows how the building goes up, street at the bottom, with what to get and what is not known", async () => {
+    const svg = drawSite(SITE.shapes)!;
+    expect(["rect", "line", "circle"].map((t) => svg.querySelectorAll(t).length)).toEqual([2, 1, 1]);
+    const [road, lotBox] = [...svg.querySelectorAll("rect")].map((r) => Number(r.getAttribute("y")));
+    expect(road!).toBeGreaterThan(lotBox!);
+    expect(drawSite([])).toBeNull();
+    // on a narrow lot the two gates' names go one above the other
+    const gates = (truck: number) => [...drawSite([...SITE.shapes, { kind: "door", line: [-2, -12, -0.8, -12], label: "Worker gate" },
+      { kind: "gate", line: [truck, -12, truck + 4, -12], label: "Truck gate" }])!.querySelectorAll("text")].slice(-2).map((t) => t.getAttribute("y"));
+    expect(new Set(gates(0)).size).toBe(2);
+    expect(new Set(gates(20)).size).toBe(1);
+    const { root, send, fill, press } = mount({ startOptions: vi.fn().mockResolvedValue({ options: [option({ site: SITE }), option()], reason: null }) });
+    fill(); send();
+    await vi.waitFor(() => expect(root.textContent).toContain("Sidewalk shed permit"));
+    expect(root.querySelector("details")!.textContent).toContain("The street is assumed");
+    press("Building it");
+    expect(root.querySelector(".st-draw svg")!.getAttribute("aria-label")).toContain("Site plan");
   });
 
   it("draws the lot and the floor from the numbers", () => {
