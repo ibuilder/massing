@@ -22,6 +22,11 @@ written as more spaces, which would count the floor twice.
 **Changed: the New York screen measures rooms when there are rooms.** Daylight, room size and room width used to be
 taken over the whole apartment, which could hide a dark room. Walk-ups on the start page now get taller windows to pass.
 
+### The home page shows the start page
+
+**Added — a section on the project home page** (`docs/index.html`) for the start page: what a visitor types, what
+comes back, two pictures of a building it drew, and its limits. It says plainly that the browser demo does not include it.
+
 ### The MCP server works with a current SDK, and checks what an agent sends it
 
 **Fixed: no agent could use the MCP server.** With SDK 2.x it stopped at startup and reported the SDK as "not
