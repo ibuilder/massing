@@ -185,7 +185,7 @@ with TestClient(app) as c:
     marks = [ln.split(",")[0] for ln in z.read("footings.csv").decode().splitlines() if ln.startswith("F") and ln[1].isdigit()]
     footed = [e.Name.split()[0] for e in [*model.by_type("IfcFooting"), *model.by_type("IfcSlab")] if e.Name[0] == "F" and e.Name[1].isdigit()]
     assert marks and sorted(marks) == sorted(footed), (marks, footed)
-    assert "sized for assumed soil" in z.read("decide-first.txt").decode() and any(n.startswith("trade-scopes/07") for n in names)
+    assert "Confirm what soil" in z.read("decide-first.txt").decode() and any(n.startswith("trade-scopes/07") for n in names)
     from aec_data import drawings
     plain, shown = (len(drawings._view_for_spec(drawings.bake(model), {"kind": "plan", "fixtures": f})[0]) for f in (False, True))
     laid = o["layouts"][0]["units"]

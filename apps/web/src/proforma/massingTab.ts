@@ -195,6 +195,10 @@ export function renderMassingTab(root: HTMLElement, ctx: MassingTabCtx): void {
   const baseChk = document.createElement("input"); baseChk.type = "checkbox";
   baseWrap.append(baseChk, document.createTextNode("Foundation and roof (soil is assumed; turns on the frame)"));
   host.appendChild(baseWrap);
+  domeChk.addEventListener("change", () => {               // a dome has its own shell and gets no foundation here
+    baseChk.disabled = domeChk.checked; if (domeChk.checked) baseChk.checked = false;
+    baseWrap.title = domeChk.checked ? "Not available for a dome" : "";
+  });
   const pkWrap = document.createElement("label");
   pkWrap.style.cssText = "display:flex;align-items:center;gap:6px;margin:4px 0;font-size:13px";
   const pkInput = document.createElement("input");

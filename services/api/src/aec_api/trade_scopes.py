@@ -189,7 +189,7 @@ def decisions(facts: dict) -> list[str]:
             "No package names it yet.")
     out = [*([first] if first else []),
            "Foundations: earthwork assumes ordinary excavation. Piles or piers need the geotechnical report."
-           + (" The footings in the model are sized for assumed soil." if facts["counts"].get("IfcFooting") or facts.get("mat") else ""),
+           + (" Confirm what soil the footings in the model were sized for." if facts["counts"].get("IfcFooting") or facts.get("mat") else ""),
            "Fire pump: depends on the hydrant flow test. If one is needed, add it to Fire Protection and Electrical.",
            "Existing structures: if the lot has a building, add a demolition and abatement package."]
     if not facts.get("stairs_by") and not facts["steel_stairs"] and facts["stairs"]:

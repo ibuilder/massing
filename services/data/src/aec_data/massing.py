@@ -503,9 +503,10 @@ def _roof(fac: _ElementFactory, storey, z, fw, fd, slab_t, f):
         for w in walls:
             w.Name, w.ObjectType = "Bulkhead wall", "BULKHEAD"
         near = 0 if y0 + y1 > 0 else 1                     # its door faces the larger part of the roof
-        fac.add_door(walls[near], top, (x0 + x1) / 2, (y0, y1)[near], "Roof door", wall_t=0.2)
-        fac.add_box("IfcRoof", storey, top + fnd.BULKHEAD, (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0 + 0.2, y1 - y0 + 0.2, 0.2,
+        door = fac.add_door(walls[near], top, (x0 + x1) / 2, (y0, y1)[near], "Roof door", wall_t=0.2)
+        lid = fac.add_box("IfcRoof", storey, top + fnd.BULKHEAD, (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0 + 0.2, y1 - y0 + 0.2, 0.2,
                     predefined="FLAT_ROOF", name="Bulkhead roof")
+        door.ObjectType = lid.ObjectType = "BULKHEAD"
 
 
 def _floor_frame(fac: _ElementFactory, storey, elev, layout, col_side, beams=True):
@@ -523,6 +524,11 @@ def _open_core(fw, fd, lat_core):
     cw = min(7.0, fw * 0.4) if not lat_core.get("plan_w_m") else min(float(lat_core["plan_w_m"]), fw * 0.6)
     cd = min(5.0, fd * 0.5) if not lat_core.get("plan_d_m") else min(float(lat_core["plan_d_m"]), fd * 0.6)
     return cw, cd, 0.0, fd / 2 - cd / 2 - 1.0
+
+
+def _open_stair2(fw, fd, core_d, end_col):
+    """(cx, cy, d) of the second stair on a floor with no unit plan, clear of the end columns."""
+    return -fw / 2 + 1.3 + 0.1 + max(0.6, end_col), -(fd / 2 - core_d / 2 - 1.0), min(4.0, fd * 0.45)
 
 
 def _floor_envelope(fac: _ElementFactory, storey, elev, fw, fd, wwr, plan=None):
@@ -609,8 +615,7 @@ def _floor_core(fac: _ElementFactory, storey, elev, i, fw, fd, bay, lat_core, co
                         predefined="AIRTERMINAL", name="Diffuser")
     # A2 — a SECOND means of egress, placed at the opposite corner from the rear core so the
     # two stairs are remote (≥⅓-diagonal separation, IBC 1007.1.1) — two code-positioned exits.
-    esx, esy = -fw / 2 + 1.3 + 0.1 + max(0.6, end_col), -(fd / 2 - cd / 2 - 1.0)   # clear of the end columns
-    esd = min(4.0, fd * 0.45)
+    esx, esy, esd = _open_stair2(fw, fd, cd, end_col)
     if plan is not None:
         esx, esy, esd = plan["stair2"]["cx"], plan["stair2"]["cy"], plan["stair2"]["d"]
     fac.add_box("IfcStair", storey, elev, esx, esy, 2.6, esd, f2f, name="Egress stair 2")

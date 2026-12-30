@@ -50,14 +50,14 @@ for layout, floors, side, end, tsf in itertools.product(sizes, (2, 4, 6, 12, 22)
     for w, d in sizes[layout]:
         if layout == "walkup" and floors > 4 or layout == "compact" and floors > 12:
             continue
-        room = {"side": side, "front": end, "rear": 9.0}
+        room = {"side": side, "front": end, "rear": end * 3}
         made = building(layout, w, d, floors, room, tsf)
         if not made:
             continue
         m, f, plans, columns, core = made
         tag = (layout, w, d, floors, side, end, tsf)
         kinds[layout, f["system"], f["ok"]] += 1
-        x0, y0, x1, y1 = -w / 2 - side, -d / 2 - end, w / 2 + side, d / 2 + 9.0
+        x0, y0, x1, y1 = -w / 2 - side, -d / 2 - end, w / 2 + side, d / 2 + end * 3
         for g in f["footings"]:
             a, b, c, e = g["rect"]
             assert x0 - 1e-6 <= a < c <= x1 + 1e-6 and y0 - 1e-6 <= b < e <= y1 + 1e-6, (tag, "over the lot line", g)
@@ -79,10 +79,10 @@ for layout, floors, side, end, tsf in itertools.product(sizes, (2, 4, 6, 12, 22)
         for wall in f["walls"]:
             assert wall["bottom"] <= -fn.FROST + 0.6 + 1.9 and all(x0 - 1e-6 <= p[0] - fn.WALL_T / 2 * (wall["a"][0] == wall["b"][0])
                        and p[0] + fn.WALL_T / 2 * (wall["a"][0] == wall["b"][0]) <= x1 + 1e-6 for p in (wall["a"], wall["b"])), (tag, wall)
-            mid = [(p + q) / 2 for p, q in zip(wall["a"], wall["b"], strict=True)]
-            assert holds(f, *mid), (tag, "foundation wall with no footing", wall)
+            for k in range(1, 20):
+                assert holds(f, *(p + (q - p) * k / 20 for p, q in zip(wall["a"], wall["b"], strict=True))), (tag, "foundation wall with no footing", wall)
         # the elevator pit is closed on all four sides, down to its slab
-        for a, b, c, e in fn.shafts(plans[0], None)["lift"] if layout == "compact" else ():
+        for a, b, c, e in fn.shafts(plans[0], core)["lift"]:
             for p in ((a, (b + e) / 2), (c, (b + e) / 2), ((a + c) / 2, b), ((a + c) / 2, e)):
                 assert any(wall["bottom"] <= -fn.PIT + 1e-6 and min(q[0] for q in (wall["a"], wall["b"])) - 0.35 <= p[0] <= max(q[0] for q in (wall["a"], wall["b"])) + 0.35
                            and min(q[1] for q in (wall["a"], wall["b"])) - 0.35 <= p[1] <= max(q[1] for q in (wall["a"], wall["b"])) + 0.35
@@ -106,6 +106,24 @@ assert sum(fn._area(g["rect"]) for g in soft["footings"]) > sum(fn._area(g["rect
 # the city's count of borings, at its own steps
 assert [fn.borings(sf / 10.7639) for sf in (700, 760, 5000, 5100, 7600, 20000, 21000)] == [1, 2, 2, 3, 4, 8, 9]
 assert fn.design(fw=20, fd=15, floors=3, f2f=3, slab_m=0.2) is None, "a massing with no structure has nothing to stand on"
+
+# a core on a floor with no apartments has two stairs, and each comes out on the roof
+f = fn.design(fw=20, fd=15, floors=3, f2f=3, slab_m=0.2, core=(-3, 1, 3, 6), stair2=(-9.3, -5, -6.7, -1))
+assert len(f["bulkheads"]) == 2, f["bulkheads"]
+
+# the biggest floor the public page accepts, with hundreds of columns, stays small and quick
+import time  # noqa: E402
+import tracemalloc  # noqa: E402
+
+posts = [(x * 5.0 - 72.5, y * 5.0 - 72.5) for x in range(30) for y in range(30)]
+t0 = time.perf_counter()
+tracemalloc.start()
+for tsf in (3.0, 60.0):
+    f = fn.design(fw=150, fd=150, floors=25, f2f=3.1, slab_m=0.2, columns=posts, soil_tsf=tsf)
+    assert f["footings"]
+peak, took = tracemalloc.get_traced_memory()[1] / 2**20, time.perf_counter() - t0
+tracemalloc.stop()
+assert peak < 200 and took < 60, (peak, took)
 
 # --- the written model is the design
 s = ifcopenshell.geom.settings()
@@ -147,7 +165,7 @@ for layout, w, d, floors in (("walkup", 7.6, 17, 4), ("compact", 7.6, 19.8, 9), 
     assert [e.Name for e in model.by_type("IfcDoor")].count("Roof door") == len(f["bulkheads"]), layout
     from aec_data import energy
     a, b = (energy.envelope_areas(k) for k in models)
-    assert abs(a.wall - b.wall) < 0.02 * a.wall and a.window == b.window, (layout, a.wall, b.wall)      # no heated room was added
+    assert abs(a.wall - b.wall) < 0.02 * a.wall and a.window == b.window and a.door == b.door, (layout, a.wall, b.wall)      # no heated room was added
 assert math.isclose(fn.FROST, 4 * 0.3048)
 print(f"FOUNDATION OK - {sum(kinds.values())} buildings ({', '.join(f'{b} {n}' for (_, b, _), n in sorted(kinds.items()))}); "
       "loads add up, footings inside the lot and off each other, model matches the design")

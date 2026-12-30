@@ -525,15 +525,18 @@ def _structure_and_units(metrics: dict, body: MassingIn) -> dict:
 def add_foundation(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -> None:
     """Size the foundation the building stands on and put it in `metrics`, where the model writer reads it."""
     from aec_data import foundation_layout, frame_layout  # type: ignore
-    from aec_data.massing import _open_core  # type: ignore
+    from aec_data.massing import _open_core, _open_stair2  # type: ignore
     fw, fd, lat = float(metrics["plate_w"]), float(metrics["plate_d"]), rec["lateral_core"]
     side = max(s["side_mm"] for s in rec["column_schedule"]) / 1000
     narrow = bool(plans and (plans[0].get("walkup") or plans[0].get("compact")))
-    core, columns = None, []
+    core, stair2, columns = None, None, []
     if body.core and not narrow:
         c = plans[0]["core"] if plans else None
         w, d, cx, cy = (c["w"], c["d"], c["cx"], c["cy"]) if c else _open_core(fw, fd, lat)
         core = (cx - w / 2, cy - d / 2, cx + w / 2, cy + d / 2)
+        if not c:
+            x, y, long = _open_stair2(fw, fd, d, side)
+            stair2 = (x - 1.3, y - long / 2, x + 1.3, y + long / 2)
     if body.frame and not narrow:
         t = lat["wall_mm"] / 2000
         layout = frame_layout.plan_frame(fw, fd, plans, bay=body.bay_m, side=side) if plans else frame_layout.grid_frame(
@@ -541,7 +544,7 @@ def add_foundation(metrics: dict, plans: list | None, rec: dict, body: MassingIn
         columns = layout["columns"]
     found = foundation_layout.design(
         fw=fw, fd=fd, floors=metrics["floors"], f2f=float(metrics["floor_to_floor"]), slab_m=rec["members_mm"]["slab"] / 1000,
-        plan=plans[0] if plans else None, columns=columns, column_m=side, core=core, core_wall=lat["wall_mm"] / 1000,
+        plan=plans[0] if plans else None, columns=columns, column_m=side, core=core, core_wall=lat["wall_mm"] / 1000, stair2=stair2,
         room={"side": body.side_setback, "front": body.front_setback, "rear": body.rear_setback}, soil_tsf=body.soil_tsf)
     if found is None:
         raise HTTPException(422, "A foundation needs something standing on it. Turn on the structural frame or the service core.")

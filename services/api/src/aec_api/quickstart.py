@@ -236,6 +236,10 @@ def options(base: dict, want: dict, rent_psf: float) -> list[dict[str, Any]]:
     pool = [*found.values(), *_walkups(base, want, size, rent_psf), *_compacts(base, want, size, rent_psf)]
     if not pool:
         return []
+    from .routers.generate import add_foundation
+    for c in pool:                                         # before the filter, which also asks whether the soil can carry it
+        c["body"] = c["body"].model_copy(update={"foundation": True})
+        add_foundation(c["metrics"], c["plans"], c["rec"], c["body"])
     # a building that fails a New York code check is offered only when nothing on this lot passes them all
     pool = [c for c in pool if not (c["metrics"].get("code_screen") or {"counts": {"fail": 0}})["counts"]["fail"]] or pool
 
@@ -269,11 +273,6 @@ def options(base: dict, want: dict, rent_psf: float) -> list[dict[str, Any]]:
             out.append({"id": "larger", "title": "Larger apartments", "_c": roomy})
         elif small["metrics"]["buildable_gfa_m2"] < min(o["_c"]["metrics"]["buildable_gfa_m2"] for o in out):
             out.append({"id": "smaller", "title": "A smaller building", "_c": small})
-    from .routers.generate import add_foundation
-    for o in out:                                          # only what is shown gets a foundation: it is the slowest step
-        c = o["_c"]
-        c["body"] = c["body"].model_copy(update={"foundation": True})
-        add_foundation(c["metrics"], c["plans"], c["rec"], c["body"])
     more = base["lot_depth"] - base["front_setback"] - base["rear_setback"] > MAX_BAR_M + 0.5
     return [_public(o["id"], o["title"], o["_c"], more and o["_c"]["metrics"]["plate_d"] > MAX_BAR_M - 0.05)
             for o in out]
@@ -478,16 +477,18 @@ def package(body: Any, name: str) -> bytes:
     from aec_data.massing import compute_massing  # type: ignore
 
     from . import scope_docx, trade_scopes
-    from .routers.generate import _proforma_seed, _structure_and_units, _write_ifc
+    from .routers.generate import _proforma_seed, _structure_and_units, _write_ifc, add_foundation
 
     metrics = compute_massing(body.model_dump())
     walkup, compact = body.unit_layout == "walkup", body.unit_layout == "compact"
     if not metrics["units"] and not walkup and not compact:
         raise ValueError("no apartments fit")
-    rec = _structure_and_units(metrics, body)
+    # the foundation waits until the building is known to fit: a request that does not should cost little
+    rec = _structure_and_units(metrics, body.model_copy(update={"foundation": False}))
     plans = _plans(metrics, rec, body)
     if not _fits(plans):
         raise ValueError("no apartments fit")
+    add_foundation(metrics, plans, rec, body)
     pf = _proforma_seed(body, metrics)
     with tempfile.TemporaryDirectory() as tmp:
         path = str(Path(tmp) / "model.ifc")

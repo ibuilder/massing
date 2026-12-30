@@ -35,7 +35,7 @@ STRAP_W, STRAP_D, STRAP_EVERY = 0.45, 0.6, 5.0
 SHEAR = 0.75 * 0.33 * math.sqrt(28.0) * 1000        # kPa, punching strength of 4,000 psi concrete with no ties
 FACTOR = 1.5                  # service to factored load, near enough for dead and live together
 PARAPET, BULKHEAD, ROOFING = 1.07, 2.75, 0.13
-CELL = 0.25
+CELL, MOST_CELLS = 0.25, 40_000      # the floor is shared out in squares this size, larger on a very big floor
 
 
 def _up(x: float, step: float = 0.05) -> float:
@@ -90,7 +90,8 @@ def supports(fw: float, fd: float, plan: dict | None, columns: list[tuple[float,
 
 def share_loads(fw: float, fd: float, sups: list[dict], floor_kpa: float, edge_kn_m: float, party: bool) -> np.ndarray:
     """Load in kN on each support: every cell of the plate, and every step along a hung facade, to the nearest one."""
-    nx, ny = max(1, round(fw / CELL)), max(1, round(fd / CELL))
+    cell = max(CELL, math.sqrt(fw * fd / MOST_CELLS))
+    nx, ny = max(1, round(fw / cell)), max(1, round(fd / cell))
     xs, ys = (np.arange(nx) + 0.5) * fw / nx - fw / 2, (np.arange(ny) + 0.5) * fd / ny - fd / 2
     gx, gy = np.meshgrid(xs, ys)
     pts = [np.stack([gx.ravel(), gy.ravel(), np.full(nx * ny, floor_kpa * fw * fd / (nx * ny))], 1)]
@@ -99,14 +100,16 @@ def share_loads(fw: float, fd: float, sups: list[dict], floor_kpa: float, edge_k
         if not party:
             pts.append(np.stack([np.full(ny, s * fw / 2), ys, np.full(ny, edge_kn_m * fd / ny)], 1))
     p = np.concatenate(pts)
-    far = []
-    for s in sups:
+    near, who = np.full(len(p), np.inf), np.zeros(len(p), dtype=int)      # one running answer: a big floor has hundreds of columns
+    for i, s in enumerate(sups):
         a, b = np.array(s["a"], float), np.array(s["b"], float)
         run = b - a
         long = float(run @ run)
         t = np.clip(((p[:, :2] - a) @ run) / long, 0, 1) if long else np.zeros(len(p))
-        far.append(np.hypot(*(p[:, :2] - a - t[:, None] * run).T))
-    return np.bincount(np.argmin(np.stack(far), 0), weights=p[:, 2], minlength=len(sups))
+        off = np.hypot(*(p[:, :2] - a - t[:, None] * run).T)
+        closer = off < near
+        near[closer], who[closer] = off[closer], i
+    return np.bincount(who, weights=p[:, 2], minlength=len(sups))
 
 
 def _thick(rect: Rect, load: float, foot: Rect) -> float:
@@ -179,10 +182,14 @@ def _spread(sups: list[dict], loads: np.ndarray, room: Rect, soil: float, side: 
         foot = (max(foot[0], inner[0]), foot[1], min(foot[2], inner[2]), foot[3])      # a wall that ends on a side wall
         rect, t = _size(float(p), foot, soil, inner, MIN_PAD if s["kind"] == "column" else MIN_STRIP)
         made.append({"kind": "pad", "rect": rect, "t": t, "load": float(p), "foot": foot})
-    for _ in range(200):                                   # join what touches, until nothing does
-        pair = next(((i, j) for i in range(len(made)) for j in range(i) if _meet(made[i]["rect"], made[j]["rect"], 0.15)), None)
-        if not pair:
+    if sum(_area(f["rect"]) for f in made + strips) > MAT_SHARE * fw * fd:      # joining only makes them larger
+        return None
+    while len(made) > 1:                                   # join what touches, until nothing does
+        r = np.array([f["rect"] for f in made])
+        touch = np.triu((np.minimum(r[:, None, 2:], r[None, :, 2:]) - np.maximum(r[:, None, :2], r[None, :, :2]) > -0.15).all(-1), 1)
+        if not touch.any():
             break
+        pair = sorted((int(v) for v in np.argwhere(touch)[0]), reverse=True)
         one, two = made.pop(pair[0]), made.pop(pair[1])
         load, foot = one["load"] + two["load"], _around(one["foot"], two["foot"])
         rect, t = _size(load, foot, soil, inner, MIN_PAD)
@@ -239,8 +246,8 @@ def _straps(made: list[dict], lot: Rect) -> list[Rect]:
     return out
 
 
-def shafts(plan: dict | None, core: Rect | None) -> dict[str, list[Rect]]:
-    """The stairs and the lift, as rectangles."""
+def shafts(plan: dict | None, core: Rect | None, stair2: Rect | None = None) -> dict[str, list[Rect]]:
+    """The stairs and the lift, as rectangles. `stair2` is the second stair of a core on a floor with no plan."""
     if plan and plan.get("compact"):
         return {"stairs": [_box(s) for s in plan["stairs"]], "lift": [_box(plan["lift"])]}
     if plan and plan.get("walkup"):
@@ -249,13 +256,13 @@ def shafts(plan: dict | None, core: Rect | None) -> dict[str, list[Rect]]:
         return {"stairs": [], "lift": []}
     c = {"cx": (core[0] + core[2]) / 2, "cy": (core[1] + core[3]) / 2, "w": core[2] - core[0], "d": core[3] - core[1]}
     parts = core_parts(c["cx"], c["cy"], c["w"], c["d"], plan["core"]["stair_dx"] if plan else None)
-    second = [_box(plan["stair2"])] if plan and plan.get("stair2") else []
+    second = [_box(plan["stair2"])] if plan and plan.get("stair2") else [stair2] if stair2 else []
     return {"stairs": [_box(parts["stair1"]), *second], "lift": [_box(parts["lift"])]}
 
 
-def bulkheads(plan: dict | None, core: Rect | None) -> list[Rect]:
+def bulkheads(plan: dict | None, core: Rect | None, stair2: Rect | None = None) -> list[Rect]:
     """The little buildings on the roof over the stairs and the lift. Neighbours share one, with the hall between."""
-    s = shafts(plan, core)
+    s = shafts(plan, core, stair2)
     rs = [(r[0] - 0.1, r[1] - 0.1, r[2] + 0.1, r[3] + 0.1) for r in s["stairs"] + s["lift"]]
     while pair := next(((i, j) for i in range(len(rs)) for j in range(i) if _meet(rs[i], rs[j], 1.9)), None):
         one, two = rs.pop(pair[0]), rs.pop(pair[1])
@@ -265,6 +272,7 @@ def bulkheads(plan: dict | None, core: Rect | None) -> list[Rect]:
 
 def design(*, fw: float, fd: float, floors: int, f2f: float, slab_m: float, plan: dict | None = None,
            columns: list[tuple[float, float]] | None = None, column_m: float = 0.6, core: Rect | None = None, core_wall: float = 0.2,
+           stair2: Rect | None = None,
            room: dict[str, float] | None = None, soil_tsf: float = SOIL_TSF) -> dict[str, Any] | None:
     """The foundation of a building, or None when nothing in it carries weight (a massing with no frame or walls).
 
@@ -304,13 +312,21 @@ def design(*, fw: float, fd: float, floors: int, f2f: float, slab_m: float, plan
         made = [{"kind": "mat", "rect": rect, "t": t, "load": total, "foot": rect}]
         system = "Mat"
     else:
-        straps = _straps(made, lot)
         # the outside walls that carry nothing still need a strip below the frost, between the footings already there
         e = MIN_STRIP / 2
         runs = [(1, s * (fd / 2)) for s in (-1, 1)] + ([] if party else [(0, s * (fw / 2)) for s in (-1, 1)])
+        bands = [(axis, min(lot[axis + 2] - e, max(lot[axis] + e, at))) for axis, at in runs]      # axis 1: along x at y = c
+        for (axis, at), (_, c) in zip(runs, bands, strict=True):      # a footing that reaches into a strip's place carries that wall too
+            for f in made:
+                r = list(f["rect"])
+                if at > 0 and c - e < r[axis + 2] < c + e:
+                    r[axis + 2] = c + e
+                elif at < 0 and c - e < r[axis] < c + e:
+                    r[axis] = c - e
+                f["rect"] = tuple(r)
+        straps = _straps(made, lot)
         light: list[dict] = []
-        for axis, at in runs:                              # axis 1: runs along x at y = at
-            c = min(lot[axis + 2] - e, max(lot[axis] + e, at))
+        for axis, c in bands:
             lo, hi = (-fw / 2, fw / 2) if axis == 1 else (-fd / 2 + e, fd / 2 - e)
             others = [f["rect"] for f in made + light]
             hit = [r for r in others if r[axis] < c + e - 1e-6 and r[axis + 2] > c - e + 1e-6]
@@ -364,7 +380,7 @@ def design(*, fw: float, fd: float, floors: int, f2f: float, slab_m: float, plan
             a, b = ((max(-x_out, min(x_out, x)), max(-y_front, min(y_back, y))) for x, y in (s["a"], s["b"]))
             if math.dist(a, b) > 0.1:
                 lines.append((a, b))
-    for lift in sh["lift"] if party else ():               # close the pit on the sides no bearing wall does
+    for lift in sh["lift"]:                                # close the pit on the sides no bearing wall does
         a0, b0, a1, b1 = lift[0] - 0.05, lift[1] - 0.05, lift[2] + 0.05, lift[3] + 0.05
         for a, b in (((a0, b0), (a1, b0)), ((a0, b1), (a1, b1)), ((a0, b0), (a0, b1)), ((a1, b0), (a1, b1))):
             axis = 0 if a[1] == b[1] else 1
@@ -397,4 +413,4 @@ def design(*, fw: float, fd: float, floors: int, f2f: float, slab_m: float, plan
             "least_width_m": round(min(MIN_STRIP if f["kind"] == "edge" else min(f["rect"][2] - f["rect"][0], f["rect"][3] - f["rect"][1]) for f in footings), 3),
             "borings": borings(fw * fd), "concrete_m3": round(volume, 1), "at_lot_line": bool(party and room["side"] < 0.5),
             "footings": footings, "walls": walls, "wall_t": WALL_T, "piers": piers, "pier_m": column_m, "straps": beams,
-            "bulkheads": bulkheads(plan, core)}
+            "bulkheads": bulkheads(plan, core, stair2)}
