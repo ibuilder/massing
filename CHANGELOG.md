@@ -6,6 +6,11 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### Four dependency updates
+
+boto3 1.43.97, anthropic 1.6.0 and lxml 6.2.1 in the API, and tauri-plugin-shell 2.4.0 in the desktop
+shell. No behaviour change.
+
 ### LOT-LIVE, START-LINK, PAGES-GUARD, EDGE-INSET — four fixes after the merge
 
 **Fixed: well-known New York addresses found no lot.** The city files each lot under one address, so "350 5th Ave" (the
