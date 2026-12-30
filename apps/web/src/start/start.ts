@@ -152,7 +152,7 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
     [...picks.children].forEach((c, i) => c.setAttribute("aria-pressed", String(shown[i] === o)));
     drawView();
     const facts = el("dl", "st-facts");
-    const mix = Object.entries(o.mix).map(([k, n]) => `${n} ${k === "Studio" ? (n === 1 ? "studio" : "studios") : `${({ 1: "one", 2: "two", 3: "three" } as Record<string, string>)[k.replace("BR", "")] ?? k}-bedroom`}`);
+    const mix = Object.entries(o.mix).map(([k, n]) => `${n} ${k === "Open" ? "left open" : k === "Studio" ? (n === 1 ? "studio" : "studios") : `${({ 1: "one", 2: "two", 3: "three" } as Record<string, string>)[k.replace("BR", "")] ?? k}-bedroom`}`);
     for (const [k, v] of [["Apartments", String(o.units)], ["Floors", `${o.floors} (${o.height_ft} ft)`],
       ["Average apartment", `${o.avg_unit_sf.toLocaleString()} sq ft`], ["Whole building", `${o.gross_sf.toLocaleString()} sq ft`],
       ["Total cost", cash(o.cost)], ["Rent a year", cash(o.rent_year)], ["Yield on cost", pct(o.yield_on_cost)],
@@ -192,7 +192,7 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
       }
     };
     acts.append(pack, save);
-    result.replaceChildren(el("p", "st-verdict", verdict), facts, el("p", "st-hint", `Sized as ${list(mix)}.`), el("h2", "", "Check before relying on this"), checks, acts, heard);
+    result.replaceChildren(el("p", "st-verdict", verdict), facts, el("p", "st-hint", `Laid out as ${list(mix)}.`), el("h2", "", "Check before relying on this"), checks, acts, heard);
     result.hidden = false;
   }
 

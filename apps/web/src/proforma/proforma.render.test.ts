@@ -59,7 +59,7 @@ describe("renderMassing (characterization)", () => {
     expect(nums.length).toBe(14);
     expect(nums[0]?.value).toBe("50");                       // lot width (m)
     expect(nums.map((i) => i.value)).toContain("225");       // hard $/sf default
-    expect(host.querySelectorAll("input[type=checkbox]").length).toBe(6); // dome/frame/units/envelope/core/corridor
+    expect(host.querySelectorAll("input[type=checkbox]").length).toBe(7); // dome/frame/units/envelope/core/corridor/rooms
     expect(btn(host, "Estimate yield")).toBeTruthy();
     expect(btn(host, "Generate IFC model + apply")).toBeTruthy();
   });

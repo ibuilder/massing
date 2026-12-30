@@ -6,6 +6,22 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### UNIT-ROOMS — apartments have rooms
+
+**Added: bedrooms, living rooms, kitchens, baths and storage.** Apartments on the start page were empty shells, and
+the bedroom count was a guess from their size. Each one is now laid out: bedrooms and the living room on the windows,
+baths and storage on the inside, every room reachable from the entry door. The bedroom mix counts what was drawn. The
+plan and 3D view show it, and the IFC model carries the partitions, doors, tubs, showers, toilets, basins and kitchen counters.
+Rooms are laid out around the building's columns, so none stands in a tub, a counter or a doorway; a bath a column
+leaves too small for a tub gets a shower. An apartment too tight to lay out stays open and is reported that way.
+
+**Added: `rooms` on the massing generator**, and a checkbox for it in the massing panel. It is off by default, so
+existing requests make the same building. Each apartment's space lists its rooms in `Massing_Apartment`; they are not
+written as more spaces, which would count the floor twice.
+
+**Changed: the New York screen measures rooms when there are rooms.** Daylight, room size and room width used to be
+taken over the whole apartment, which could hide a dark room. Walk-ups on the start page now get taller windows to pass.
+
 ### The home page shows the start page
 
 **Added — a section on the project home page** (`docs/index.html`) for the start page: what a visitor types, what

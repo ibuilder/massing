@@ -174,6 +174,11 @@ def plan_frame(fw: float, fd: float, plans: list[dict[str, Any]], *, bay: float,
     return {"columns": columns, "beams": beams, "max_span_m": _span(beams)}
 
 
+def column_boxes(frame: dict[str, Any], side: float) -> list[Rect]:
+    """The columns as plan rectangles, for laying rooms out around them."""
+    return [(x - side / 2, y - side / 2, x + side / 2, y + side / 2) for x, y in frame["columns"]]
+
+
 def shafts(plan: dict[str, Any]) -> list[Rect]:
     """The stairs and lift of a planned, cored floor as rectangles."""
     c = plan["core"]
