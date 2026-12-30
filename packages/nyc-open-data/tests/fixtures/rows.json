@@ -1,0 +1,144 @@
+{
+ "64uk-42ks": [
+  {
+   "borough": "BX",
+   "block": "3334",
+   "lot": "42",
+   "zipcode": "10467",
+   "address": "3055 PERRY AVENUE",
+   "zonedist1": "R6B",
+   "splitzone": false,
+   "bldgclass": "V0",
+   "lotarea": "7500",
+   "bldgarea": "0",
+   "unitsres": "0",
+   "lotfront": "75.0000000",
+   "lotdepth": "100.0000000",
+   "irrlotcode": false,
+   "lottype": "5",
+   "yearbuilt": "0",
+   "builtfar": "0.00000000000",
+   "residfar": "2.00000000000",
+   "commfar": "0.00000000000",
+   "facilfar": "2.00000000000",
+   "affresfar": "2.40000000000",
+   "bbl": "2033340042.00000000",
+   "latitude": "40.8727749",
+   "longitude": "-73.8797160",
+   "version": "26v3",
+   "transitzone": "Outer Transit Zone"
+  }
+ ],
+ "fdkv-4t4z": [
+  {
+   "borough_code": "2",
+   "tax_block": "3334",
+   "tax_lot": "42",
+   "bbl": "2033340042",
+   "zoning_district_1": "R6B",
+   "zoning_map_number": "1D"
+  }
+ ],
+ "inkn-q76z": [
+  {
+   "physicalid": "50998",
+   "full_street_name": "BAINBRIDGE AVE",
+   "streetwidth": "42",
+   "trafdir": "TW",
+   "l_low_hn": "3057",
+   "l_high_hn": "3099",
+   "r_low_hn": "3052",
+   "r_high_hn": "3098"
+  },
+  {
+   "physicalid": "50999",
+   "full_street_name": "BAINBRIDGE AVE",
+   "streetwidth": "42",
+   "trafdir": "TW",
+   "l_low_hn": "3031",
+   "l_high_hn": "3055",
+   "r_low_hn": "3030",
+   "r_high_hn": "3050"
+  },
+  {
+   "physicalid": "52740",
+   "full_street_name": "PERRY AVE",
+   "streetwidth": "30",
+   "trafdir": "FT",
+   "l_low_hn": "3031",
+   "l_high_hn": "3113",
+   "r_low_hn": "3030",
+   "r_high_hn": "3114"
+  },
+  {
+   "physicalid": "71554",
+   "full_street_name": "ROCHAMBEAU AVE",
+   "streetwidth": "30",
+   "trafdir": "TF",
+   "l_low_hn": "3101",
+   "l_high_hn": "3159",
+   "r_low_hn": "3100",
+   "r_high_hn": "3158"
+  }
+ ],
+ "5zhs-2jue": [
+  {
+   "bin": "2017978",
+   "mappluto_bbl": "2033340046",
+   "base_bbl": "2033340046",
+   "height_roof": "37.31",
+   "ground_elevation": "96",
+   "construction_year": "1915",
+   "feature_code": "2100",
+   "last_status_type": "Constructed"
+  }
+ ],
+ "w9ak-ipjd": [
+  {
+   "job_filing_number": "X01229470-I1",
+   "job_type": "New Building",
+   "filing_status": "Permit Entire",
+   "house_no": "3057",
+   "street_name": "PERRY AVENUE",
+   "borough": "Bronx",
+   "bbl": "2033340042",
+   "bin": "2131438",
+   "proposed_no_of_stories": "4",
+   "proposed_height": "35",
+   "proposed_dwelling_units": "26",
+   "total_construction_floor_area": "21709.5",
+   "initial_cost": "0",
+   "filing_date": "2025-05-21T00:00:00.000",
+   "approved_date": "2026-08-20T15:41:06.000",
+   "first_permit_date": "2026-08-31T00:00:00.000",
+   "job_description": "PROPOSED NEW 26 UNIT APARTMENT BUILDING",
+   "latitude": "40.872473",
+   "longitude": "-73.879792"
+  }
+ ],
+ "usep-8jbt": [
+  {
+   "borough": "2",
+   "neighborhood": "WILLIAMSBRIDGE",
+   "building_class_category": "05 TAX CLASS 1 VACANT LAND",
+   "block": "4649",
+   "lot": "26",
+   "address": "N/A BRONX BOULEVARD",
+   "zip_code": "10467",
+   "land_square_feet": "3,325",
+   "gross_square_feet": "0",
+   "sale_price": "995000",
+   "sale_date": "2026-11-09T00:00:00.000"
+  }
+ ],
+ "ncre-qhxs": [
+  {
+   "bbl": "1003410026",
+   "lp_number": "LP-02694",
+   "lm_name": "Church of Saint Mary",
+   "lm_type": "Individual Landmark",
+   "status": "DESIGNATED",
+   "desdate": "2026-04-07T00:00:00.000"
+  }
+ ]
+}

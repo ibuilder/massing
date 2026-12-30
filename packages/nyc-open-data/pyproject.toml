@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "massing-nyc-open-data"
+version = "0.1.0"
+description = "Look up a New York City lot by address: zoning, streets, buildings, permits, sales and landmarks, from NYC Open Data."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Matthew M. Emma" }]
+keywords = ["nyc", "open-data", "zoning", "pluto", "real-estate", "construction", "socrata"]
+dependencies = []
+
+[project.scripts]
+nyc-open-data = "nyc_open_data.cli:main"
+
+[project.urls]
+Homepage = "https://massing.build"
+Source = "https://github.com/ibuilder/massing/tree/main/packages/nyc-open-data"
+
+[tool.setuptools.packages.find]
+where = ["src"]
