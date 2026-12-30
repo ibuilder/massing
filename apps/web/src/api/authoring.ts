@@ -572,6 +572,8 @@ export interface MassingParams {
   /** "nyc" adds `metrics.code_screen`. */
   jurisdiction?: "" | "nyc";
   land_cost?: number; hard_cost_psf?: number; rent_per_unit_month?: number; rent_psf_year?: number;
+  /** Monthly rent by drawn bedrooms ("Studio", "1BR", "2BR", "3BR", "Open"), used with `rooms`. */
+  rent_by_beds?: Record<string, number>;
   exit_cap?: number; ltc?: number; rate?: number;
 }
 /** An early-design check of the generated floor against cited NYC code sections. */

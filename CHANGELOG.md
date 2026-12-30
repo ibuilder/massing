@@ -6,6 +6,15 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### RENT-BY-BEDS — rent for each number of bedrooms
+
+**Added: rent by bedrooms on the start page.** One rent per square foot made a studio and a three-bedroom earn the same
+per foot. A monthly rent can now be entered for each size, and "Best return" compares buildings on it. A size left blank
+still uses the rent per square foot, so nothing changes until a rent is entered. The page shows a table of apartments,
+sizes and rents, and the package's workbook gains a Rent sheet that adds up to the yearly figure.
+
+**Added: `rent_by_beds` on the massing generator**, a monthly rent by drawn bedrooms, used when `rooms` is on.
+
 ### FOUNDATION — buildings stand on something and have a roof
 
 **Added: foundations.** A generated building used to start at the first floor. It now gets footings, foundation walls,

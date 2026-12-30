@@ -8,7 +8,7 @@ the IFC, set it as the project's source of truth, publish (convert→.frag + rei
 and solve a starter acquisition proforma seeded from the generated program."""
 from __future__ import annotations
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
@@ -73,6 +73,9 @@ class MassingIn(BaseModel):
     soft_cost_pct: float = Field(default=0.15, ge=0)          # of hard
     contingency_pct: float = Field(default=0.05, ge=0)        # of hard
     rent_per_unit_month: float = Field(default=3000.0, ge=0)  # residential
+    #: monthly rent by drawn bedrooms, used when `rooms` lays the apartments out. "Open" is one left without
+    #: rooms. A kind that is missing earns `rent_per_unit_month`.
+    rent_by_beds: dict[Literal["Studio", "1BR", "2BR", "3BR", "Open"], Annotated[float, Field(ge=0, le=1e6)]] = Field(default_factory=dict)
     rent_psf_year: float = Field(default=38.0, ge=0)          # commercial $/sf/yr
     opex_ratio: float = Field(default=0.35, ge=0, le=1)       # of effective gross income
     exit_cap: float = Field(default=0.05, gt=0)
@@ -89,7 +92,9 @@ def _proforma_seed(p: MassingIn, m: dict) -> dict:
         net_lsf = m["net_sellable_m2"] * M2_TO_SF
         pgi = net_lsf * p.rent_psf_year
     else:
-        pgi = m["units"] * p.rent_per_unit_month * 12
+        mix = p.rent_by_beds and m.get("mix")
+        month = sum(n * p.rent_by_beds.get(k, p.rent_per_unit_month) for k, n in mix.items()) if mix else m["units"] * p.rent_per_unit_month
+        pgi = month * 12
     assumptions = {
         "timing": {"construction_months": 18, "leaseup_months": 6, "hold_years": 5},
         "cost_lines": [

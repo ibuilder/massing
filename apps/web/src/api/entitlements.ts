@@ -21,6 +21,8 @@ export interface StartRequest {
   front_setback: number; rear_setback: number; side_setback: number; height_limit?: number;
   units?: number; floors?: number; avg_unit_m2?: number; jurisdiction?: "" | "nyc";
   land_cost: number; hard_cost_psf: number; rent_psf_month: number; exit_cap: number;
+  /** Monthly rent for the sizes somebody has a figure for. The others earn `rent_psf_month` on their area. */
+  rent_by_beds?: Partial<Record<"Studio" | "1BR" | "2BR" | "3BR", number>>;
 }
 type Point = [number, number];
 /** A wall centre line in metres, `t` thick, with the doors in it. */
@@ -50,6 +52,8 @@ export interface StartOption {
   yield_on_cost: number | null; irr: number | null; equity_multiple: number | null;
   /** `boxes` are [x0, y0, x1, y1, bottom, top] in metres, the ground at 0; `bulkheads` are plan rectangles on the roof. */
   foundation?: { system: string; soil_tsf: number; depth_ft: number; borings: number; boxes: number[][]; bulkheads: number[][] };
+  /** What each kind of apartment in `mix` earns. `given` is false where it came from the rent per square foot. */
+  rents: { kind: string; units: number; avg_sf: number; rent_month: number; given: boolean }[];
   request: MassingParams; walkup: boolean; compact?: boolean; stairs?: number;
 }
 

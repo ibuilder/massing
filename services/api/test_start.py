@@ -86,6 +86,36 @@ with TestClient(app) as c:
                 assert min(lift[0], stair[0]) >= plan["core"][0] and max(lift[2], stair[2]) <= plan["core"][2]
                 assert lift[2] <= stair[0] and sum(len(wl["doors"]) for wl in plan["walls"]) == len(plan["units"]) + 3
 
+    # --- rent follows the bedrooms: a size with its own figure earns that, the rest earn their area
+    def roll(o):
+        return {r["kind"]: r for r in o["rents"]}
+    plain = c.post("/start/options", json=LOT).json()["options"]
+    for o in plain:
+        assert {k: r["units"] for k, r in roll(o).items()} == o["mix"] and not any(r["given"] for r in o["rents"])
+        assert all(abs(r["rent_month"] - 4.5 * r["avg_sf"]) < 3 for r in o["rents"]), o["rents"]
+        assert o["rent_year"] == sum(r["units"] * r["rent_month"] for r in o["rents"]) * 12
+        assert abs(o["rent_year"] / (o["units"] * o["avg_unit_sf"] * 54) - 1) < 0.002      # the same as one rent per sq ft
+    ask = {"Studio": 2900, "2BR": 4300, "3BR": 5200}
+    priced = c.post("/start/options", json={**LOT, "rent_by_beds": ask}).json()["options"]
+    kinds = set()
+    for o in priced:
+        for k, r in roll(o).items():
+            assert r["given"] is (k in ask) and (r["rent_month"] == ask[k] if k in ask else abs(r["rent_month"] - 4.5 * r["avg_sf"]) < 3), r
+            kinds.add(k)
+        assert o["rent_year"] == sum(r["units"] * r["rent_month"] for r in o["rents"]) * 12
+    assert "1BR" in kinds and kinds & set(ask), kinds            # one left to its area, and one priced
+    best = max(o["yield_on_cost"] for o in priced)
+    assert roll(max(plain, key=lambda o: o["yield_on_cost"])).keys() != roll(next(o for o in priced if o["yield_on_cost"] == best)).keys()
+    for bad in ({"4BR": 1}, {"Studio": 0}, {"Studio": 1e9}, {"Open": 5}):
+        assert c.post("/start/options", json={**LOT, "rent_by_beds": bad}).status_code == 422, bad
+    # the workbook and a saved project price it the same way
+    o = next(o for o in priced if len(o["rents"]) > 1)
+    z = zipfile.ZipFile(io.BytesIO(c.post("/start/package", json={"request": o["request"]}).content))
+    book = load_workbook(io.BytesIO(z.read("pro-forma.xlsx")))
+    rows = [r for r in book["Rent"].iter_rows(min_row=2, values_only=True) if r[0] != "Total"]
+    assert [(r[1], r[2], r[3]) for r in rows] == [(r["units"], r["avg_sf"], r["rent_month"]) for r in o["rents"]], rows
+    assert sum(r[1] * r[3] for r in rows) * 12 == book["Summary"]["B7"].value == o["rent_year"]
+
     # some of these buildings must have floors that differ, or the per-floor check above proves nothing
     big = c.post("/start/options", json={**LOT, "lot_width": 60, "lot_depth": 40, "side_setback": 3}).json()["options"]
     mixed = next(o for o in big if len(o["layouts"]) > 1)
