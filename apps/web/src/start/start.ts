@@ -227,7 +227,7 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
       if (mine !== lookups) return false;
       if (r.lot) { useLot(r.lot, text); return true; }
       // several lots, or only near misses: the person chooses, because the wrong lot prices the wrong building
-      tell(found, [[r.candidates.length ? "Which of these lots?" : "No lot found at that address. Try the lot's main address or its BBL.", !r.candidates.length]]);
+      tell(found, [[r.candidates.length ? (r.near ? "The city has no lot under that exact address. It may be part of one of these nearby lots." : "Which of these lots?") : "No lot found at that address. Try the lot's main address or its BBL.", !r.candidates.length]]);
       const choices = el("div", "st-found");
       for (const c of r.candidates) {
         const b = el("button", "", `${c.address ?? "Lot"}, ${c.borough ?? ""} ${c.zip ?? ""} (BBL ${c.bbl})`); b.type = "button";

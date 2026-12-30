@@ -78,7 +78,12 @@ const DIST = join(DIST_ROOT, "assets");
 // `modulepreload`, which load as eagerly as the entry, and this script never counted them. That was 2.9 KB of
 // small shared chunks until the start page became a second entry: the API client is now a chunk both pages
 // share, so 24 KB of shell would have left the count without leaving the page. The same 2.9 KB is added here.
-const BUDGET_KB = Number(process.env.BUNDLE_BUDGET_KB || 228);
+const APP_KB = 228;
+// The public demo (VITE_PAGES=1) carries its sample data in the entry chunk: 115 KB, plus 6 for the data reaching the
+// ceiling test_file_sizes.py allows it. Kept as a sum so the two budgets cannot drift apart: they did, and every
+// deploy of the public site failed for months.
+const DEMO_DATA_KB = 121;
+const BUDGET_KB = Number(process.env.BUNDLE_BUDGET_KB || (process.env.VITE_PAGES === "1" ? APP_KB + DEMO_DATA_KB : APP_KB));
 
 // The eager shell = exactly what index.html loads up front: the entry chunk + its CSS, plus the split
 // first-party `app-*` chunk the entry statically imports. Everything else is a lazy chunk that doesn't

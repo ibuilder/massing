@@ -115,8 +115,30 @@ def _normalize(row: dict, use_type: str) -> dict[str, Any]:
             "source": f"NYC PLUTO {row.get('version') or ''}".strip()}
 
 
+def _neighbours(line: str, extra: str) -> list[dict]:
+    """Lots that may contain a house number the file does not list. PLUTO gives each lot ONE address, so
+    350 5 AVENUE (the Empire State Building) is filed as 338. Same street, same side, the lot that starts
+    at or before the number first, then the closest others."""
+    m = re.match(r"^((?:\d+-)?)(\d+)[A-Z]? (.+)$", line)
+    if not m:
+        return []
+    block, digits, street = m.groups()
+    n = int(digits)
+    wild = (digits[:-2] + "__") if len(digits) > 2 else "_" * len(digits)
+    where = f"address like '{block}{wild} {street[:40].replace(chr(39), chr(39) * 2)}'{extra}"
+    found: list[tuple[int, dict]] = []
+    for r in opendata._fetch(DOMAIN, DATASET, where, None, "address", 200):
+        h = re.match(r"^(?:\d+-)?(\d+) ", str(r.get("address") or ""))
+        if h and int(h[1]) % 2 == n % 2 and _num(r, "lotarea"):
+            found.append((int(h[1]) - n, r))
+    found.sort(key=lambda f: abs(f[0]))
+    first = next((f for f in found if f[0] < 0), None)
+    ranked = ([first] if first else []) + [f for f in found if f is not first]
+    return [r for _, r in ranked[:4]]
+
+
 def lookup(address: str | None = None, bbl: str | None = None, use_type: str = "residential") -> dict[str, Any]:
-    """`{lot, candidates}`. `lot` is set only when exactly one tax lot matches; otherwise the
+    """`{lot, candidates, near}`. `near` marks candidates filed under a different number. `lot` is set only when exactly one tax lot matches; otherwise the
     possibilities are listed and nothing is chosen — a wrong lot prices a building that isn't there.
     ValueError for unusable input; OpendataError when the city feed cannot be reached."""
     if bbl:
@@ -135,6 +157,8 @@ def lookup(address: str | None = None, bbl: str | None = None, use_type: str = "
         if not rows:                                     # near misses are offered, never selected
             near = opendata._fetch(DOMAIN, DATASET, f"address like '{prefix}%'{extra}", None, "address",
                                    MAX_CANDIDATES)
-            return {"lot": None, "candidates": [_normalize(r, use_type) for r in near]}
+            near = near or _neighbours(line, extra)
+            return {"lot": None, "candidates": [_normalize(r, use_type) for r in near], "near": bool(near)}
+        rows = [r for r in rows if _num(r, "lotarea")] or rows      # air-rights and placeholder rows have no land
     lots = [_normalize(r, use_type) for r in rows]
-    return {"lot": lots[0] if len(lots) == 1 else None, "candidates": lots if len(lots) > 1 else []}
+    return {"lot": lots[0] if len(lots) == 1 else None, "candidates": lots if len(lots) > 1 else [], "near": False}

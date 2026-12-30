@@ -1,15 +1,15 @@
 """Where a generated building's columns and beams stand, so the frame fits the floors it carries.
 
 Pure plan geometry in metres (origin at the plate centre, +y = rear), no IFC, like `floor_layout`. Columns run
-the full height, so one layout has to suit every floor's plan. On a planned apartment floor they stand on the
-facade and against the corridor walls, in line with the walls between apartments where the floors allow it. The
+the full height, so one layout has to suit every floor's plan. Edge columns stand just inside the facade wall, so
+nothing reaches past the plate. On a planned apartment floor the rest stand against the corridor walls, in line with the walls between apartments where the floors allow it. The
 service core and the second stair are never crossed: their walls carry the floor beside them.
 """
 from __future__ import annotations
 
 from typing import Any
 
-from .floor_layout import DOOR_W, PARTITION, core_parts
+from .floor_layout import DOOR_W, EXT_WALL, PARTITION, core_parts
 
 Rect = tuple[float, float, float, float]
 STRETCH = 1.35            # a bay may run this much past the asked-for spacing to reach a better line
@@ -24,6 +24,11 @@ def gridlines(extent: float, bay: float) -> list[float]:
     n = max(1, round(extent / max(0.5, bay)))
     step = extent / n
     return [round(-extent / 2 + i * step, 3) for i in range(n + 1)]
+
+
+def edge(extent: float, side: float) -> float:
+    """Centre line of the edge columns, from the plate's centre: their outer face on the facade wall's inner one."""
+    return max(0.0, round(extent / 2 - EXT_WALL / 2 - side / 2, 3))
 
 
 def _rect(r: dict, grow: float = 0.0) -> Rect:
@@ -124,7 +129,7 @@ def _span(beams: list[tuple[float, float, float, float]]) -> float:
 def grid_frame(fw: float, fd: float, bay: float, side: float, core: Rect | None = None) -> dict[str, Any]:
     """An even grid for floors with no plan of their own, left out where the service core stands."""
     blocks = [core] if core else []
-    columns = [(x, y) for x in gridlines(fw, bay) for y in gridlines(fd, bay)]
+    columns = [(x, y) for x in gridlines(2 * edge(fw, side), bay) for y in gridlines(2 * edge(fd, side), bay)]
     kept = [c for c in columns if not any(_hits(c[0], c[1], side / 2, b) for b in blocks)]
     beams = _beams(kept, blocks, [c for c in columns if c not in kept])
     return {"columns": kept, "beams": beams, "max_span_m": _span(beams)}
@@ -135,7 +140,7 @@ def plan_frame(fw: float, fd: float, plans: list[dict[str, Any]], *, bay: float,
     `side` is the largest column in the stack, so what clears a door at the base clears it above."""
     p0 = plans[0]
     plans = list({len(p["units"]): p for p in plans}.values())      # floors with the same count have the same plan
-    hw, hd, cw = fw / 2, fd / 2, p0["corridor_w"]
+    hw, hd, cw = edge(fw, side), edge(fd, side), p0["corridor_w"]
     row = cw / 2 + side / 2                               # corridor face flush with the corridor wall
     blocks: list[Rect] = []
     if p0["core"]:
@@ -147,7 +152,7 @@ def plan_frame(fw: float, fd: float, plans: list[dict[str, Any]], *, bay: float,
         return next((ln for k in (STRETCH, 1.6) if (ln := _lines(hw, bay, fit, bay * k))), None)
     # one set of lines across the building; where the doors leave no room for that, one for each side of the corridor
     both = lines(1, -1)
-    at = {s: both or lines(s) or gridlines(fw, bay) for s in (-1, 1)}
+    at = {s: both or lines(s) or gridlines(2 * hw, bay) for s in (-1, 1)}
 
     columns: list[tuple[float, float]] = []
     ties: list[tuple[float, float]] = []

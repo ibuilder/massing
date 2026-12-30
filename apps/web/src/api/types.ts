@@ -166,8 +166,9 @@ export interface ConnectionItem {
   status?: { ok: boolean; detail: string };
 }
 
-/** `/opendata/nyc-lot`: one match in `lot`, or several in `candidates` with `lot` null. */
-export interface NycLotLookup { lot: NycLot | null; candidates: NycLot[] }
+/** `/opendata/nyc-lot`: one match in `lot`, or several in `candidates` with `lot` null.
+ *  `near`: those candidates are filed under a different house number than the one asked for. */
+export interface NycLotLookup { lot: NycLot | null; candidates: NycLot[]; near?: boolean }
 /** A New York City tax lot with the inputs it settles for the massing form (metres). */
 export interface NycLot {
   bbl: string; address: string | null; borough: string | null; zip: string | null;

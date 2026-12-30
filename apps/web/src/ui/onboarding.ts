@@ -113,6 +113,13 @@ export function showWelcome(ctx: OnboardCtx): void {
     card.append(note);
   }
 
+  if (ctx.connected) {        // never true in the public demo, which does not ship the page
+    const start = document.createElement("a");
+    start.href = "/start.html"; start.className = "ob-start"; start.style.cssText = "margin-top:12px;font-size:13px;color:var(--accent,#4a8cff)";
+    start.textContent = "Just have a lot or a New York address? See what could be built on it →";
+    card.append(start);
+  }
+
   const foot = document.createElement("div");
   foot.style.cssText = "display:flex;gap:10px;justify-content:flex-end;align-items:center;margin-top:18px";
   const guides = document.createElement("a");
