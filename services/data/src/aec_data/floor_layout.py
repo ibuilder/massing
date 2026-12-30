@@ -16,6 +16,7 @@ DOOR_W, DOOR_H = 0.915, 2.1
 MIN_UNIT_W = 3.0          # narrowest frontage drawn as an apartment
 MIN_AREA_SHARE = 0.85     # a drawn unit may be this much smaller than the program average, no more
 DOOR_SET = 0.65           # unit door edge in from the wall beside it: room for a column on that wall
+END_SET = 1.25            # the same beside a facade, where the whole column stands inside
 STAIR_W = 2.6             # egress stair 2, clear plan width
 STAIR1_DX = 1.6           # egress stair 1's usual offset from the core centre
 MAX_DEAD_END = 12.0       # corridor beyond the last exit; under NYC's 40 ft and the IBC's sprinklered 50 ft
@@ -120,7 +121,7 @@ def plan_floor(fw: float, fd: float, n: int, *, core: bool = False, lat_core: di
             right = EXT_WALL / 2 if abs(b - hw) < 0.01 else PARTITION / 2
             units.append({"cx": (a + left + b - right) / 2, "cy": cy,
                           "w": (b - right) - (a + left), "d": net_d})
-            doors.append({"wall": wall_i, "x": a + left + DOOR_SET + DOOR_W / 2, "y": y_corr, "unit": len(units)})
+            doors.append({"wall": wall_i, "x": a + left + (END_SET if a <= -hw else DOOR_SET) + DOOR_W / 2, "y": y_corr, "unit": len(units)})
     if stair is not None:                                # enclose the second stair, with its own door
         walls.append((-hw, -(corridor_w / 2 + PARTITION / 2), stair["x1"], -(corridor_w / 2 + PARTITION / 2)))
         doors.append({"wall": len(walls) - 1, "x": stair["cx"], "y": -(corridor_w / 2 + PARTITION / 2),

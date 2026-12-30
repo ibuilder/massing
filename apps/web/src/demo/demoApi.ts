@@ -6,12 +6,18 @@
  * GC portal, Budget/GMP, Schedule and Finance panels render with real sample data offline. Writes
  * are rejected with a friendly message — the demo is look-but-don't-touch.
  */
+import type { PinsEnvelope } from "../api/types";
 import demoData from "./demoData.json";
 
 const MAP = demoData as Record<string, unknown>;
 
 /** True in the viewer-only Pages/demo build. */
 export const IS_DEMO = !!import.meta.env.VITE_PAGES;
+
+/** The demo project has no model, so it has nowhere to stand a pin. */
+const NO_PINS: PinsEnvelope = {
+  pins: [], shown: 0, total: 0, total_counts_candidates: false, truncated: false, unlocated: 0, model_available: false,
+};
 
 const READONLY_MSG =
   "This is the read-only viewer demo — changes aren't saved here. Get the free app to edit live data.";
@@ -39,6 +45,8 @@ export function demoJson<T>(path: string, init?: RequestInit): T {
     const base = MAP[`GET ${path.slice(0, q)}`];
     if (base !== undefined) return base as T;
   }
+  // An envelope, not a list: the `[]` below made the viewer report "pins did not load" on every demo visit.
+  if (/^\/projects\/[^/]+\/pins\/all$/.test(path)) return NO_PINS as unknown as T;
   if (import.meta.env.DEV) console.warn("[demo] no fixture for", path);
   return [] as unknown as T;
 }

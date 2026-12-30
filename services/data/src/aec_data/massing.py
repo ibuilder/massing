@@ -442,7 +442,7 @@ def _floor_envelope(fac: _ElementFactory, storey, elev, fw, fd, wwr):
             pass
 
 
-def _floor_core(fac: _ElementFactory, storey, elev, i, fw, fd, bay, lat_core, core_wall, plan=None):
+def _floor_core(fac: _ElementFactory, storey, elev, i, fw, fd, bay, lat_core, core_wall, plan=None, end_col=0.6):
     """Service core for one floor: core walls (thickened to shear walls when `core_wall` is set),
     elevator, TWO code-separated egress stairs (IBC 1007.1.1 remoteness), MEP risers + ceiling
     mains + diffusers on a ~bay grid. `lat_core` (structure.lateral_core) sizes the core plan. On a
@@ -496,7 +496,7 @@ def _floor_core(fac: _ElementFactory, storey, elev, i, fw, fd, bay, lat_core, co
                         predefined="AIRTERMINAL", name="Diffuser")
     # A2 — a SECOND means of egress, placed at the opposite corner from the rear core so the
     # two stairs are remote (≥⅓-diagonal separation, IBC 1007.1.1) — two code-positioned exits.
-    esx, esy = -fw / 2 + 1.3 + max(0.3, fac.col / 2), -(fd / 2 - cd / 2 - 1.0)   # clear of the end columns
+    esx, esy = -fw / 2 + 1.3 + 0.1 + max(0.6, end_col), -(fd / 2 - cd / 2 - 1.0)   # clear of the end columns
     esd = min(4.0, fd * 0.45)
     if plan is not None:
         esx, esy, esd = plan["stair2"]["cx"], plan["stair2"]["cy"], plan["stair2"]["d"]
@@ -609,7 +609,7 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
         if envelope:
             _floor_envelope(fac, storey, elev, fw, fd, wwr)
         if core:
-            _floor_core(fac, storey, elev, i, fw, fd, bay, lat_core, core_wall, plans[i])
+            _floor_core(fac, storey, elev, i, fw, fd, bay, lat_core, core_wall, plans[i], max(col_schedule, default=fac.col))
     if parking:
         _parking_storey(model, fac, building, fw, fd, int(parking), parcel_polygon)
     from . import material_layers, materials

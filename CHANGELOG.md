@@ -6,51 +6,65 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
-### PAGES-GUARD — the public build is measured before the merge, and its budget cannot drift
+### Four dependency updates
 
-The public site deployed nothing between **2026-09-01 and 2026-12-29**. Every run that reached the
-budget step failed, and nothing about the site was broken — the budget was simply below the artefact
+boto3 1.43.97, anthropic 1.6.0 and lxml 6.2.1 in the API, and tauri-plugin-shell 2.4.0 in the desktop
+shell. No behaviour change.
+
+### LOT-LIVE, START-LINK, PAGES-GUARD, EDGE-INSET — four fixes after the merge
+
+**Fixed: well-known New York addresses found no lot.** The city files each lot under one address, so "350 5th Ave" (the
+Empire State Building, filed as 338) found nothing. The lookup now offers the lots it may be part of, on the same side
+of the street, and says they are not exact matches. It never picks one. A second record with no land, as at 319 5
+Avenue, no longer makes an address ambiguous. Checked against rows from the city's current file (26v3).
+
+**Added: the welcome dialog links to the start page.** Nothing in the app led there. The public demo, which does not
+ship the page, leaves the link out.
+
+**Fixed: a broken public site was only found after a merge.** Pull requests now build the demo and check its size, and
+its budget is worked out from the app's in `bundle-budget.mjs`, so raising one raises both.
+
+**Fixed: edge columns reached past the facade.** They now stand inside the facade wall, on floors with and without an
+apartment plan, and the second stair and the end apartment's door make room. Existing projects change when regenerated.
+
+### The public demo stops reporting two failures that are not failures, and pyarrow is patched
+
+**Security: pyarrow 25.0.0 to 26.0.1** (CVE-2026-111497, critical: an out-of-bounds write in its bundled Brotli
+decoder). The container scan on `main` was failing on it.
+
+**Fixed: opening an IFC in the public demo ended in "couldn't add to project: upload -> 405".** The demo has no
+server. It now shows the model and says the file stayed on your computer.
+
+**Fixed: the demo said "pins did not load" on every visit.** That request had no demo data, and the empty list it got
+back was the wrong shape.
+
+### PAGES-GUARD — the public build is measured before the merge, not after it
+
+The public site deployed nothing between **2026-09-01 and 2026-12-29**: every run that reached the
+budget step failed, and nothing about the site was broken — the budget simply sat below the artefact
 it gated.
 
-**Two failures, and the second is why the first lasted four months.** The only thing that ever built
-the public configuration was a push to `main`, so the audience for the failure was `main` itself, and
-a red `main` from a site nobody watches is a red nobody reads. *A check that runs only after the merge
-reports a defect to the one person who can no longer prevent it.* `pages.yml` builds and measures the
-public configuration on **pull requests** now, and publishes nothing from one.
+**The budget half of that was fixed by another lane first**, in `7bec1fb2`, and this merge keeps that
+fix rather than the one drafted here: `bundle-budget.mjs` derives the public budget from `VITE_PAGES`,
+which the build already sets, so no override has to be written in the workflow at all. That is a
+better repair than the relative allowance this branch had built — *the coupling is removed rather than
+re-expressed* — and the two were measured to the same number independently, 228 + 121 = 349.
 
-**The wrong budget was one number written down twice.** `apps/web/scripts/bundle-budget.mjs` held the
-default and `pages.yml` an absolute override, coupled by a comment reading *"when the default budget
-moves, move this by the same amount"*. That is a rule held as prose, and it is the rule that failed:
-the default moved 220 → 225 and the override did not follow. The override is a **relative allowance**
-now — `BUNDLE_BUDGET_KB: "+121"`, the price of the inlined demo corpus — so a change to the default
-carries to the public build by construction and the two cannot disagree.
+**What that fix does not change is WHEN the check runs, and that is this entry.** The only thing that
+ever built the public configuration was a push to `main`, so the audience for a failure was `main`
+itself — and a red `main` from a site nobody watches is a red nobody reads. *A check that runs only
+after the merge reports a defect to the one person who can no longer prevent it.* `pages.yml` builds
+and measures the public configuration on **pull requests** now, and publishes nothing from one:
+`configure-pages`, `upload-pages-artifact` and the whole `deploy` job are skipped for that event.
 
-**It is the same limit, not a new one.** Re-derived on this commit rather than carried over:
+**A second defect fell out of reading the trigger rather than from any failure.** One `concurrency`
+group for every event with `cancel-in-progress: true` — which is right for deploys, and argued for at
+length beside it — would have let a push to any open pull request cancel a live deploy of `main`. The
+group is per-event now. A pull-request run publishes nothing, so it has nothing to protect.
 
-| build | shell (Brotli) | budget |
-|---|---|---|
-| default (`ci.yml`) | 226.7 KB | 228 |
-| public (`pages.yml`, `VITE_PAGES=1`) | 340.0 KB | 349 = 228 + 121 |
-
-so the corpus costs **113.3 KB**, and 113.3 × (1,500,000 ÷ 1,406,827) = **120.8 → 121**. Scaling to
-`DEMO_MAX_BYTES` is what keeps the two ratchets over this one artefact satisfiable: a corpus change
-that passes its own size gate must not be guaranteed to fail this one.
-
-**A second defect, found by reading the trigger rather than from a failure.** One `concurrency` group
-for every event with `cancel-in-progress: true` — which is right for deploys, and deliberately so —
-would have let **a push to any open pull request cancel a live deploy of `main`**. The group splits by
-event: one superseding slot for deploys, one per branch for PR builds. The root lockfile is in the
-pull-request filter and in neither deploy filter, because a dependency bump is shell bytes and
-triggers no deploy of its own.
-
-Gated by `apps/web/src/tooling/pagesBudget.test.ts`, **13 mutations** — and one of them must stay
-**GREEN**: moving the default while the allowance stays put is exactly the drift that broke this, so
-the gate has to prove the relative form follows it without complaining. It asserts no **floor** on the
-allowance, deliberately and with the measurement to justify the omission: on the real public dist
-`"+121"` passes at 340.0 of 349 KB and `"+100"` fails with *"shell 340.0 KB exceeds 328 KB"*, so the
-gate owns the budget's shape and the check's reach, and the build owns the number. `bundle-budget.mjs`
-also **refuses** a `BUNDLE_BUDGET_KB` it cannot parse instead of falling back to the default — a budget
-that quietly becomes the wrong one, under a green step, is this whole class of defect in miniature.
+`bundle-budget.mjs` also **refuses** an unparseable `BUNDLE_BUDGET_KB` instead of coercing it:
+`Number("abc")` is `NaN` and `total > NaN` is false, so a typo in that variable turned the gate into a
+no-op that still printed OK — the same class of defect as the budget that drifted below its artefact.
 
 ### FACADE-SCOPE — the exterior wall and the stairs are somebody's work now
 
@@ -110,84 +124,6 @@ that seed satisfies two), and `finding_count == 0` was clean only because three 
 every arm. `047200` Cast Stone keeps its catalog `default: False`: a wall system is not a licence to turn
 on everything its division can sell.
 
-### EDGE-INSET — edge columns no longer stand over the lot line
-
-`frame_layout.plan_frame` ran its column lines from one plate edge to the other and its outer row to
-the plate front and back, so a column was CENTRED on the facade line and reached half its width past
-it. A plate edge is the buildable envelope after setbacks, so on a lot with no side setback it is the
-lot line: **74 of 111 columns** on four ordinary plates stood over it, every one by exactly `side/2`.
-`hw`/`hd` are now the column ENVELOPE — where a centre may stand — inset half a column so the outer
-face lands on the facade, which is exactly what `row` already did against the corridor wall.
-
-Three things the roadmap item did not name, all measured:
-
-* **The second stair never moved.** The item predicted it would; nothing lands in `stair2` before or
-  after, because its left face already sits inside the wall centreline. What actually couples is the
-  **first apartment door** — *a blocker recorded as a property of one element turned out to be a
-  property of another, and the entry sent the reader at the wrong one.*
-* **`grid_frame` carried the identical defect** — 12 of 15 columns on a 30 × 18.
-* **So did the ceiling air terminals**, found by following the frame's callers rather than by reading
-  the item: a 0.4 m diffuser centred on the plate edge hangs half of itself outside the building,
-  22 of 36 on a 60 × 20. Fixed in `services/data/src/aec_data/massing.py`.
-
-**The inset was not safe on its own, which is the real lesson.** `_lines` priced its two end lines
-`0.0` *without calling `cost` at all*, so the door check never ran there. That was sound while the
-ends sat on the plate edge, where an end wall carries no apartment door, and false the moment they
-moved inboard: with a 0.9 m column the inset end fouled the first door on **61 of 180** buildings
-(and never at 0.5 m, which insets half as far). *An exemption is sound only for as long as the
-premise it was granted under holds, and nothing restates the premise.* Fixing the obvious spelling
-left the other half intact — the START line is the same exemption written as an unconditional `best`
-seed that reads no price at all — so *two ends, two mechanisms, one premise.*
-
-An end line is mandatory, but its POSITION is not: it stands at the outermost spot a door allows,
-which is the envelope edge on 133 of 180 buildings and up to 1.8 m inboard on the other 47. Shifting
-beats dropping the column, because a tie at a doorway would claim the corridor wall carries the line
-exactly where the wall has its opening.
-
-Gated in `services/data/test_floor_layout.py`, nine mutations red. The gate asserts the 133/47
-**split**, not only the bound: "every column is inside the plate" is satisfiable by pulling every end
-line inboard, which a bound-only check waves through. It also checks the written IFC end to end,
-against the **slab** rather than `plate_w`/`plate_d` — the model may be written at real-world
-coordinates, and comparing to the metrics would re-check the plan numbers instead of the model.
-
-One thing deliberately not changed: the per-side fallback grid still puts columns in doorways (44 on
-the input measured, 64 before this change). It fires precisely when no door-clear set of lines
-exists, so there is no door-clear answer for it to find. The envelope is a different kind of
-constraint, and the distinction is the point — *a column in a doorway is a design compromise, a
-column over the lot line is somebody else's land.* The fallback may accept the first and never the
-second, and it is now asserted not to take the second.
-
-### LOT-LIVE — the city lot lookup met the real service for the first time
-
-`nyc_lots.py` reads NYC PLUTO through the Socrata client, and had only ever been exercised against
-recorded fixtures because the networks it was built on blocked `data.cityofnewyork.us`. Looked up
-against the live service: `120 Broadway, Manhattan` → one lot (bbl 1000477501, C5-5, special district
-LM, 49,614 sf, 167.92 × 310.08 ft, FAR 10/15/15, built 30.07, INDIVIDUAL LANDMARK); `100 Broadway` →
-two candidates, Brooklyn and Manhattan, nothing chosen; bbl `4087790057` → one lot, Queens, R2A.
-
-**Zero field-name differences.** PLUTO 26v3 serves all 27 columns the module reads, and the
-`BROADWAY` fixture in `services/api/test_nyc_lots.py` matches the live row field for field — the
-recorded answers were right, so there was nothing to fix. *What was missing was any way to ask the
-question again*, which is the same state the item existed to end. `NYC_LOT_LIVE=1` now runs a live
-probe: it checks every column the module reads, **derived from its source by AST** so a field added
-tomorrow is probed without anyone remembering to list it, and re-runs the three lookups. It stays out
-of the suite, which must not depend on a city server being up; what no offline suite can catch is an
-upstream rename, and that limit is written beside the probe rather than left implied. Three mutations
-red, including a column the module reads that PLUTO does not serve.
-
-**The first draft of the ambiguous case was not ambiguous** — PLUTO has no `100 MAIN STREET`, so the
-case the item named was measured against a row that does not exist, and a nonexistent address returns
-the same empty candidate list as a typo.
-
-### START-LINK — the start page had no way in from the app
-
-`/start.html` takes an idea, a lot size or a New York address and returns up to three buildings and a
-package — the one entry point needing neither a project nor an account. It was named in `README.md`,
-the user guide and the CHANGELOG, and nowhere in `apps/web/src`, so the only way to reach it was to
-type the URL. The welcome dialog now offers it, beside Guides rather than as a fourth tile, because
-the three tiles run a callback and stay in the app while this navigates away. Hidden when
-`VITE_PAGES` is set: `vite.config.ts` omits the `start` input in that build, so the page is not built
-and a link there would 404 for every first-run visitor of the public demo.
 
 ### Opening an IFC in the browser, and the viewer with its side panel closed
 

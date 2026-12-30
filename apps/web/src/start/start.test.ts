@@ -123,6 +123,13 @@ describe("start page", () => {
     expect(api.startOptions.mock.lastCall![0]).not.toHaveProperty("lot_area");
   });
 
+  it("says so when the lots offered are neighbours of the address, not matches for it", async () => {
+    const { root, api, press } = mount({ nycLot: vi.fn().mockResolvedValue({ lot: null, candidates: [lot()], near: true }) });
+    root.querySelector<HTMLInputElement>("input[placeholder^='645']")!.value = "643 Madison St"; press("Find lot");
+    await vi.waitFor(() => expect(root.textContent).toContain("no lot under that exact address"));
+    expect(root.querySelectorAll(".st-found button")).toHaveLength(1); expect(api.startOptions).not.toHaveBeenCalled();
+  });
+
   it("never picks between lots, and clears the last lot's figures when a new one lacks them", async () => {
     const bare = lot({ address: "647 MADISON STREET", massing_inputs: { lot_width: 7.62, lot_depth: 30.48 }, notes: [] });
     const { root, api, input, press, send } = mount({ nycLot: vi.fn().mockResolvedValue({ lot: null, candidates: [lot(), bare] }) });

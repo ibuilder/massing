@@ -84,6 +84,16 @@ export function installFileIO(d: FileIODeps) {
   const enterProject = (id: string) => { window.location.search = `?project=${id}`; };
 
   async function openIfc(file: File) {
+    // The public demo answers reads from a snapshot, so it looks connected with a project open, but it has
+    // no server to upload to. Show the model and say so, instead of failing with "upload -> 405".
+    if (import.meta.env.VITE_PAGES) {
+      await withLoading(d.container, `loading ${file.name}`, async () => {
+        await d.loader.loadIfc(new Uint8Array(await file.arrayBuffer()), d.nextId(file.name));
+        await d.fitToModels();
+      });
+      d.notify(`loaded ${file.name} — view only in this demo; the file stayed on your computer`, "success");
+      return;
+    }
     let pid = d.projectId();
     let created = false;
     const big = file.size > CLIENT_IFC_MAX;

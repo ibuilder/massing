@@ -117,6 +117,19 @@ export function showWelcome(ctx: OnboardCtx): void {
     card.append(note);
   }
 
+  // START-LINK: `ctx.connected` was carrying this alone, with a comment reading "never true in the
+  // public demo, which does not ship the page" — which is a PROXY for the condition, not the
+  // condition. `vite.config.ts` omits the `start` rollup input when `VITE_PAGES` is set, so the page
+  // is not BUILT there; a server being down is a different fact, and keying on it alone hides a page
+  // that exists and works whenever the API is merely unreachable. Both are required: the build flag
+  // because the page may not exist, and `connected` because the page needs the API to answer.
+  if (ctx.connected && !IS_DEMO) {
+    const start = document.createElement("a");
+    start.href = "/start.html"; start.className = "ob-start"; start.style.cssText = "margin-top:12px;font-size:13px;color:var(--accent,#4a8cff)";
+    start.textContent = "Just have a lot or a New York address? See what could be built on it →";
+    card.append(start);
+  }
+
   const foot = document.createElement("div");
   foot.style.cssText = "display:flex;gap:10px;justify-content:flex-end;align-items:center;margin-top:18px";
   const guides = document.createElement("a");
@@ -129,27 +142,7 @@ export function showWelcome(ctx: OnboardCtx): void {
   const tour = document.createElement("button");
   tour.className = "file-btn"; tour.textContent = "Take a 60-second tour";
   tour.onclick = () => { ov.remove(); startTour(); };
-  foot.append(guides);
-  // START-LINK — the start page shipped with no way into it from the app. Only README, the user
-  // guide and the CHANGELOG named it, so the one entry point that needs neither a project nor an
-  // account was reachable solely by typing the URL.
-  //
-  // It sits BESIDE the guides link rather than in the tile grid above, because the three tiles are
-  // in-app actions that run a callback and leave you in the app, and this navigates away to another
-  // page. A tile that behaved unlike its three neighbours would be the louder mistake.
-  //
-  // Hidden in the GitHub Pages build, and that is not a style choice: `vite.config.ts` omits the
-  // `start` input entirely when `VITE_PAGES` is set, so the page is NOT BUILT there and the link
-  // would 404. `ui/empty.ts` reads the same flag the same way.
-  if (!IS_DEMO) {
-    const start = document.createElement("a");
-    start.href = `${import.meta.env.BASE_URL}start.html`;
-    start.className = "tool-btn"; start.textContent = "✨ Start from an idea";
-    start.style.cssText = "text-decoration:none";
-    start.title = "Describe a building or give a lot size or New York address — no project or account needed";
-    foot.append(start);
-  }
-  foot.append(skip, tour);
+  foot.append(guides, skip, tour);
   card.append(foot);
 
   ov.append(card);

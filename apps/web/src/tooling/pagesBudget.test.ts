@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync } from "node:fs";
+import { mkdtempSync, mkdirSync, statSync, writeFileSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -20,7 +20,7 @@ import { describe, expect, it } from "vitest";
  * runs only after the merge reports a defect to the one person who can no longer prevent it.*
  *
  * So this gate rules on both halves:
- *   - the override is the RELATIVE form (`"+121"`), because a relative allowance cannot drift from the
+ *   - the public budget is DERIVED (`APP_KB + DEMO_DATA_KB`, keyed on `VITE_PAGES`), never a second
  *     number it is relative to — an absolute here is the defect that shipped, by construction;
  *   - a pull request builds the public configuration and runs the budget on it, publishing nothing.
  *
@@ -35,7 +35,7 @@ import { describe, expect, it } from "vitest";
  *
  * **Nor does it assert a FLOOR on the allowance, and that omission is deliberate and measured.** An
  * allowance set too low is caught by the pull-request build itself, which is the half this item adds:
- * verified 2026-12-30 on the real public dist — `"+121"` passes at 340.0 of 349 KB, `"+100"` fails
+ * verified 2026-12-30 on the real public dist — the derived 349 KB passes at 340.0 KB, and a budget
  * with *"shell 340.0 KB exceeds 328 KB"*. Asserting it here as well would need the marginal corpus
  * cost, which needs a build, which is the thing the build already does. *An absent assertion that
  * reads as an oversight costs more than one that is explained*, so: the gate owns the SHAPE of the
@@ -74,8 +74,6 @@ const STEPS = BUILD_JOB.split(/^ {6}- /m).slice(1);
 const stepWith = (needle: string) => STEPS.find((t) => t.includes(needle));
 const ifOf = (step: string) => /^\s*if:\s*(.+)$/m.exec(step)?.[1] ?? "";
 
-const budgetStep = stepWith("npm run budget");
-const budgetValue = budgetStep ? /^\s*BUNDLE_BUDGET_KB:\s*"([^"]+)"/m.exec(budgetStep)?.[1] ?? "" : "";
 
 describe("PAGES-GUARD: the workflow parsed at all", () => {
   it("found every block the assertions below are about", () => {
@@ -88,49 +86,58 @@ describe("PAGES-GUARD: the workflow parsed at all", () => {
   });
 });
 
-describe("PAGES-GUARD: the public budget is one number, not two", () => {
-  it("finds the step it rules on — without this every assertion below is vacuous", () => {
-    // `pages.yml` ran NO size check of any kind until 2026-08-06, so "the step is missing" is a state
-    // this file has to be able to tell apart from "the step passes".
-    expect(budgetStep, "pages.yml no longer runs `npm run budget` — the public build is unmeasured again")
-      .toBeDefined();
-    expect(budgetValue, "the budget step sets no BUNDLE_BUDGET_KB").not.toBe("");
+describe("PAGES-GUARD: the public budget is derived, never written down twice", () => {
+  // The budget half of this item was fixed on main first (7bec1fb2) and this branch kept THAT repair
+  // rather than its own: the public budget is `APP_KB + DEMO_DATA_KB`, selected by the `VITE_PAGES`
+  // the build already sets, so the workflow carries no override at all. That is strictly better than
+  // the relative allowance drafted here — the coupling is REMOVED rather than re-expressed — and this
+  // describe now rules on the shape that shipped. What this file still owns alone is the describe
+  // below: WHEN the check runs.
+  it("declares each half of the public budget exactly once", () => {
+    const app = [...SCRIPT.matchAll(/^const APP_KB = (\d+);/gm)];
+    const demo = [...SCRIPT.matchAll(/^const DEMO_DATA_KB = (\d+);/gm)];
+    expect(app.length, "APP_KB is not declared exactly once in scripts/bundle-budget.mjs").toBe(1);
+    expect(demo.length, "DEMO_DATA_KB is not declared exactly once").toBe(1);
+    expect(Number(app[0]?.[1]), "APP_KB parsed as zero").toBeGreaterThan(0);
+    expect(Number(demo[0]?.[1]), "DEMO_DATA_KB parsed as zero").toBeGreaterThan(0);
   });
 
-  it("sets the public budget as a RELATIVE allowance, never an absolute", () => {
-    const v = budgetValue.trim();
-    expect(v, `BUNDLE_BUDGET_KB=${JSON.stringify(v)} is an absolute budget. That is the defect that `
-      + "cost four months of failed deploys: a second copy of the shell budget, coupled to the first "
-      + "only by a comment. Write it as \"+N\" — the allowance for the inlined demo corpus — so a "
-      + "change to the default carries here by construction.").toMatch(/^\+\s*\d+(\.\d+)?$/);
+  it("computes the public budget as their sum, rather than restating it", () => {
+    const expr = /^const BUDGET_KB = (.+);$/m.exec(SCRIPT)?.[1] ?? "";
+    expect(expr, "BUDGET_KB is no longer a single declaration in bundle-budget.mjs").not.toBe("");
+    // A literal here instead of the sum is the exact defect: two numbers, coupled only by a comment.
+    expect(expr, "the public budget is no longer APP_KB + DEMO_DATA_KB, so it can drift from the "
+      + "default again — which is the four-month failure").toMatch(/APP_KB \+ DEMO_DATA_KB/);
+    expect(expr, "the public budget is no longer selected by VITE_PAGES, so nothing ties it to the "
+      + "configuration it is the budget for").toMatch(/VITE_PAGES/);
   });
 
-  it("keeps the default budget in exactly one place", () => {
-    // The relative form is only single-source if nothing ELSE overrides it. `ci.yml` measures the
-    // default build and must take the script's own number; an override there would reintroduce the
-    // same two-copies problem one file over.
-    expect(/^\s*const DEFAULT_BUDGET_KB = (\d+)/m.exec(SCRIPT)?.[1],
-      "scripts/bundle-budget.mjs no longer declares a single DEFAULT_BUDGET_KB").toBeDefined();
-    // Anchored to a real key, not a mention: a comment in ci.yml naming the variable is not an override.
-    expect(CI, "ci.yml now overrides BUNDLE_BUDGET_KB, so the shell budget is written down twice again")
+  it("is overridden by no workflow, which is the whole point of deriving it", () => {
+    expect(PAGES, "pages.yml sets BUNDLE_BUDGET_KB again. That re-creates the second number this "
+      + "item exists to delete: the override and the default drifted, and the public site deployed "
+      + "nothing for four months as a result").not.toMatch(/^\s*BUNDLE_BUDGET_KB:/m);
+    expect(CI, "ci.yml now overrides BUNDLE_BUDGET_KB, so the shell budget is written down twice")
       .not.toMatch(/^\s*BUNDLE_BUDGET_KB:/m);
   });
 
   it("was derived against the demo-corpus ceiling that is still in force", () => {
-    // The allowance is `in-shell cost now x (ceiling / corpus now)`, so the corpus GROWING is covered
-    // by construction — the product does not move. Only a change to the ceiling invalidates it, and
-    // that is the one thing this can check without building.
-    const DERIVED_AGAINST = 1_500_000;              // DEMO_MAX_BYTES when +121 was derived, 2026-12-30
+    // DEMO_DATA_KB is the price of the inlined corpus, so it is only sound while the corpus is still
+    // bounded by the ceiling it was measured against. This is provenance, not a floor: asserting
+    // "allowance >= standalone compressed cost" was measured and REDS a correct tree — brotli of the
+    // corpus alone is 121.1 KB against a marginal in-bundle 113.3 KB, so it would demand +129.
+    const DERIVED_AGAINST = 1_500_000;              // DEMO_MAX_BYTES when 121 was derived, 2026-12-30
     const ceiling = Number(/^DEMO_MAX_BYTES = ([\d_]+)/m.exec(SIZES)?.[1]?.replace(/_/g, ""));
     expect(ceiling, "DEMO_MAX_BYTES was not found in services/api/test_file_sizes.py").toBeGreaterThan(0);
     expect(ceiling, `DEMO_MAX_BYTES moved ${DERIVED_AGAINST} -> ${ceiling}, so the public allowance `
-      + "no longer covers the corpus reaching its ceiling and the two ratchets over this one artefact "
-      + "may now be unsatisfiable. Re-derive it: build with VITE_PAGES=1 and VITE_BASE=/app/, measure "
-      + "both shells, and update the allowance in pages.yml and the constant here together.")
+      + "was derived against a bound that no longer holds and DEMO_DATA_KB needs re-measuring")
       .toBe(DERIVED_AGAINST);
-    // ...and the derivation's own precondition: the corpus is UNDER that ceiling. Scaling to a ceiling
-    // the corpus has already passed would under-provision rather than over-provision.
-    const corpus = readFileSync(join(WEB, "src", "demo", "demoData.json")).length;
+    // The corpus path is DERIVED from the gate that owns the ceiling, not retyped here: a second
+    // copy of a path is a second thing to drift, and `statSync` on a wrong one throws rather than
+    // reporting a clean tree — but it blames the corpus for what is a stale literal in this file.
+    const parts = [...(/^DEMO_SNAPSHOT = os\.path\.join\(ROOT, (.+)\)$/m.exec(SIZES)?.[1] ?? "")
+      .matchAll(/"([^"]+)"/g)].map((m) => m[1] ?? "");
+    expect(parts.length, "DEMO_SNAPSHOT's path did not parse out of test_file_sizes.py").toBeGreaterThan(1);
+    const corpus = statSync(join(ROOT, ...parts)).size;
     expect(corpus, "the demo corpus is past DEMO_MAX_BYTES; the allowance's derivation does not hold")
       .toBeLessThanOrEqual(ceiling);
   });
@@ -179,7 +186,7 @@ describe("PAGES-GUARD: a pull request measures the public build and publishes no
   });
 });
 
-describe("PAGES-GUARD: the script resolves the relative form", () => {
+describe("PAGES-GUARD: the script resolves the public budget it is handed", () => {
   // Behaviour, not source: the assertions above are all about files, and a `+N` that the script does
   // not understand would satisfy every one of them while failing the build with exit 2.
   const fixture = () => {
@@ -205,24 +212,28 @@ describe("PAGES-GUARD: the script resolves the relative form", () => {
       return { out: `${err.stdout ?? ""}${err.stderr ?? ""}`, code: err.status };
     }
   };
-  const DEFAULT_KB = Number(/^\s*const DEFAULT_BUDGET_KB = (\d+)/m.exec(SCRIPT)![1]);
+  const APP = Number(/^const APP_KB = (\d+);/m.exec(SCRIPT)![1]);
+  const DEMO = Number(/^const DEMO_DATA_KB = (\d+);/m.exec(SCRIPT)![1]);
 
-  it("adds a +N allowance to its own default, and says so", () => {
-    const { out, code } = run({ BUNDLE_BUDGET_KB: "+121" });
-    expect(code, out).toBe(0);
-    expect(out).toContain(`budget ${DEFAULT_KB + 121} KB = ${DEFAULT_KB} + 121`);
+  it("adds the corpus allowance when VITE_PAGES is set, and not otherwise", () => {
+    // This is the mutation that must stay GREEN: move APP_KB and the public budget follows it, because
+    // it is a sum rather than a copy. That is the whole repair — the two numbers cannot disagree.
+    const pages = run({ VITE_PAGES: "1" });
+    expect(pages.code, pages.out).toBe(0);
+    expect(pages.out).toContain(`budget ${APP + DEMO} KB`);
+    const plain = run({ VITE_PAGES: "" });
+    expect(plain.out).toContain(`budget ${APP} KB`);
   });
 
-  it("still takes an absolute budget, and uses its default with none set", () => {
+  it("still takes an explicit absolute budget", () => {
     expect(run({ BUNDLE_BUDGET_KB: "349" }).out).toContain("budget 349 KB");
-    expect(run({ BUNDLE_BUDGET_KB: "" }).out).toContain(`budget ${DEFAULT_KB} KB`);
   });
 
-  it("refuses a value it cannot parse instead of falling back to the default", () => {
-    // Falling back would be the whole defect class in miniature: a budget that quietly becomes the
-    // wrong one, with a green step over it.
+  it("refuses a value it cannot parse instead of coercing it to NaN", () => {
+    // `Number("abc")` is NaN and `total > NaN` is false, so without this the gate would print OK while
+    // checking nothing — a check that quietly stops checking, which is this defect class in miniature.
     const { out, code } = run({ BUNDLE_BUDGET_KB: "349 KB" });
     expect(code, out).toBe(2);
-    expect(out).toContain("neither a number");
+    expect(out).toContain("is not a number");
   });
 });

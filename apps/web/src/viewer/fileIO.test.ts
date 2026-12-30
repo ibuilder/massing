@@ -66,4 +66,12 @@ describe("opening a model yields a project, not a loose mesh", () => {
     expect(body, "entered only when we made it — never yanking the user out of their own project")
       .toMatch(/created\s*&&|if \(created\)/);
   });
+
+  it("never tries to upload from the public demo, which has no server", async () => {
+    const body = await openIfcBody();
+    const demo = body.indexOf("import.meta.env.VITE_PAGES");
+    expect(demo).toBeGreaterThan(-1);
+    expect(demo).toBeLessThan(body.indexOf("uploadSourceIfc("));
+    expect(body.slice(demo, body.indexOf("let pid"))).toMatch(/return;/);
+  });
 });
