@@ -124,6 +124,11 @@ for tsf in (3.0, 60.0):
 peak, took = tracemalloc.get_traced_memory()[1] / 2**20, time.perf_counter() - t0
 tracemalloc.stop()
 assert peak < 200 and took < 60, (peak, took)
+try:
+    fn.design(fw=200, fd=200, floors=1, f2f=3, slab_m=0.2, columns=[(x * 2.0, y * 2.0) for x in range(100) for y in range(100)])
+    raise SystemExit("ten thousand columns were accepted")
+except ValueError as e:
+    assert "wider column spacing" in str(e), e
 
 # --- the written model is the design
 s = ifcopenshell.geom.settings()

@@ -35,6 +35,7 @@ STRAP_W, STRAP_D, STRAP_EVERY = 0.45, 0.6, 5.0
 SHEAR = 0.75 * 0.33 * math.sqrt(28.0) * 1000        # kPa, punching strength of 4,000 psi concrete with no ties
 FACTOR = 1.5                  # service to factored load, near enough for dead and live together
 PARAPET, BULKHEAD, ROOFING = 1.07, 2.75, 0.13
+MOST_SUPPORTS = 1500          # columns and walls in one design; footings are compared in pairs, so this bounds the memory
 CELL, MOST_CELLS = 0.25, 40_000      # the floor is shared out in squares this size, larger on a very big floor
 
 
@@ -283,6 +284,9 @@ def design(*, fw: float, fd: float, floors: int, f2f: float, slab_m: float, plan
     sups, party = supports(fw, fd, plan, posts or (plan or {}).get("columns") or [], core, core_wall)
     if not sups:
         return None
+    if len(sups) > MOST_SUPPORTS:
+        raise ValueError(f"A foundation can be sized for up to {MOST_SUPPORTS:,} columns and walls; this building has {len(sups):,}. "
+                         "Use a wider column spacing or a smaller lot.")
     has_frame = bool(posts)
     posts = [s["a"] for s in sups if s["kind"] == "column"]
     room = {k: max(0.0, float((room or {}).get(k) or 0.0)) for k in ("side", "front", "rear")}

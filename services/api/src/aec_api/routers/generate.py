@@ -542,10 +542,13 @@ def add_foundation(metrics: dict, plans: list | None, rec: dict, body: MassingIn
         layout = frame_layout.plan_frame(fw, fd, plans, bay=body.bay_m, side=side) if plans else frame_layout.grid_frame(
             fw, fd, body.bay_m, side, (core[0] - t, core[1] - t, core[2] + t, core[3] + t) if core else None)
         columns = layout["columns"]
-    found = foundation_layout.design(
-        fw=fw, fd=fd, floors=metrics["floors"], f2f=float(metrics["floor_to_floor"]), slab_m=rec["members_mm"]["slab"] / 1000,
-        plan=plans[0] if plans else None, columns=columns, column_m=side, core=core, core_wall=lat["wall_mm"] / 1000, stair2=stair2,
-        room={"side": body.side_setback, "front": body.front_setback, "rear": body.rear_setback}, soil_tsf=body.soil_tsf)
+    try:
+        found = foundation_layout.design(
+            fw=fw, fd=fd, floors=metrics["floors"], f2f=float(metrics["floor_to_floor"]), slab_m=rec["members_mm"]["slab"] / 1000,
+            plan=plans[0] if plans else None, columns=columns, column_m=side, core=core, core_wall=lat["wall_mm"] / 1000, stair2=stair2,
+            room={"side": body.side_setback, "front": body.front_setback, "rear": body.rear_setback}, soil_tsf=body.soil_tsf)
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
     if found is None:
         raise HTTPException(422, "A foundation needs something standing on it. Turn on the structural frame or the service core.")
     metrics["foundation"] = found
