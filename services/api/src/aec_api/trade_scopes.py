@@ -104,6 +104,7 @@ def building_facts(model: Any) -> dict[str, Any]:
     levels = sorted(float(s.Elevation or 0) * scale for s in of("IfcBuildingStorey"))
     frame, stairs = materials("IfcColumn", "IfcBeam"), materials("IfcStair")
     return {"counts": {k: v for k, v in counts.items() if v}, "units": units, "parking": parking,
+            "mat": any(s.ObjectType == "MAT" for s in of("IfcSlab")),
             "steel_frame": "steel" in frame, "steel_stairs": "steel" in stairs,
             "stairs": counts["IfcStair"], "elevators": counts["IfcTransportElement"],
             "top_floor_m": round(levels[-1] - min(0.0, levels[0]), 2) if levels else 0.0,
@@ -187,7 +188,8 @@ def decisions(facts: dict) -> list[str]:
             f"Wall behind the {'masonry' if wall == 'masonry' else 'panels'}: studs and sheathing, or block. "
             "No package names it yet.")
     out = [*([first] if first else []),
-           "Foundations: earthwork assumes ordinary excavation. Piles or piers need the geotechnical report.",
+           "Foundations: earthwork assumes ordinary excavation. Piles or piers need the geotechnical report."
+           + (" The footings in the model are sized for assumed soil." if facts["counts"].get("IfcFooting") or facts.get("mat") else ""),
            "Fire pump: depends on the hydrant flow test. If one is needed, add it to Fire Protection and Electrical.",
            "Existing structures: if the lot has a building, add a demolition and abatement package."]
     if not facts.get("stairs_by") and not facts["steel_stairs"] and facts["stairs"]:

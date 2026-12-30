@@ -85,7 +85,7 @@ def start_package(body: PackageIn):
             or (r.lot_area or 0) > 22_500 or r.far > 15 or not 0 < (r.height_limit or 1e9) <= 80 \
             or r.floor_to_floor < 2.5 or r.bay_m < 5 or not 25 <= r.avg_unit_m2 <= 200:
         raise HTTPException(422, "Ask for a package with one of the options this page offered.")
-    r = r.model_copy(update={"units": True, "core": True, "envelope": True, "rooms": True, "frame": r.unit_layout not in ("walkup", "compact"),
+    r = r.model_copy(update={"units": True, "core": True, "envelope": True, "rooms": True, "foundation": True, "frame": r.unit_layout not in ("walkup", "compact"),
                              "unit_layout": r.unit_layout if r.unit_layout in ("walkup", "compact") else "corridor", "parking": 0})
     if r.unit_layout == "compact" and r.jurisdiction != "nyc":
         raise HTTPException(422, "Ask for a package with one of the options this page offered.")

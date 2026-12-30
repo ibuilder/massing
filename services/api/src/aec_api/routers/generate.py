@@ -63,6 +63,8 @@ class MassingIn(BaseModel):
     core: bool = Field(default=False)                         # service core: shafts + stair + MEP risers
     unit_layout: str = Field(default="grid")                  # "grid" | "corridor" (double-loaded) | "walkup" (one stair) | "compact" (NYC, core mid-floor)
     rooms: bool = Field(default=False)                        # lay out rooms in each corridor, walk-up or compact apartment
+    foundation: bool = Field(default=False)                   # footings, foundation walls, elevator pit, roof, parapet, bulkheads
+    soil_tsf: float = Field(default=3.0, ge=0.5, le=60)       # assumed soil bearing, tons per sq ft (3 = medium sand, NYC BC Table 1806.1)
     parking: int = Field(default=0, ge=0, le=2000)            # surface parking stalls as real IfcSpaces (A2)
     jurisdiction: Literal["", "nyc"] = ""                     # "nyc" adds metrics.code_screen (cited checks)
     # --- acquisition proforma seed ---
@@ -513,6 +515,43 @@ def massing_option_recipes(body: MassingRecipesIn):
 
 
 def _structure_and_units(metrics: dict, body: MassingIn) -> dict:
+    """The structure and the unit count, and the foundation under them when it was asked for."""
+    rec, plans = _structure(metrics, body)
+    if body.foundation:
+        add_foundation(metrics, plans, rec, body)
+    return rec
+
+
+def add_foundation(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -> None:
+    """Size the foundation the building stands on and put it in `metrics`, where the model writer reads it."""
+    from aec_data import foundation_layout, frame_layout  # type: ignore
+    from aec_data.massing import _open_core  # type: ignore
+    fw, fd, lat = float(metrics["plate_w"]), float(metrics["plate_d"]), rec["lateral_core"]
+    side = max(s["side_mm"] for s in rec["column_schedule"]) / 1000
+    narrow = bool(plans and (plans[0].get("walkup") or plans[0].get("compact")))
+    core, columns = None, []
+    if body.core and not narrow:
+        c = plans[0]["core"] if plans else None
+        w, d, cx, cy = (c["w"], c["d"], c["cx"], c["cy"]) if c else _open_core(fw, fd, lat)
+        core = (cx - w / 2, cy - d / 2, cx + w / 2, cy + d / 2)
+    if body.frame and not narrow:
+        t = lat["wall_mm"] / 2000
+        layout = frame_layout.plan_frame(fw, fd, plans, bay=body.bay_m, side=side) if plans else frame_layout.grid_frame(
+            fw, fd, body.bay_m, side, (core[0] - t, core[1] - t, core[2] + t, core[3] + t) if core else None)
+        columns = layout["columns"]
+    found = foundation_layout.design(
+        fw=fw, fd=fd, floors=metrics["floors"], f2f=float(metrics["floor_to_floor"]), slab_m=rec["members_mm"]["slab"] / 1000,
+        plan=plans[0] if plans else None, columns=columns, column_m=side, core=core, core_wall=lat["wall_mm"] / 1000,
+        room={"side": body.side_setback, "front": body.front_setback, "rear": body.rear_setback}, soil_tsf=body.soil_tsf)
+    if found is None:
+        raise HTTPException(422, "A foundation needs something standing on it. Turn on the structural frame or the service core.")
+    metrics["foundation"] = found
+    if screen := metrics.get("code_screen"):
+        from .. import nyc_code_screen
+        nyc_code_screen.add_foundation(screen, found)
+
+
+def _structure(metrics: dict, body: MassingIn) -> tuple[dict, list | None]:
     """R3 structural system for the building's scale, then the unit count the floor plans can hold.
     One function for both doors: the core size decides how much frontage is left for apartments, so a
     preview that skipped it would quote more units than the generated model draws."""
@@ -548,7 +587,7 @@ def _structure_and_units(metrics: dict, body: MassingIn) -> dict:
             rec = {**st.recommend(metrics["building_height_m"], metrics["floors"], frame["max_span_m"], body.use_type),
                    "lateral_core": rec["lateral_core"]}
     _screen(metrics, plans, rec, body)
-    return rec
+    return rec, plans
 
 
 def _with_rooms(metrics: dict, plans: list, rec: dict, body: MassingIn) -> list:
@@ -576,7 +615,7 @@ def _screen(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -> No
             slab_m=rec["members_mm"]["slab"] / 1000)
 
 
-def _walkup(metrics: dict, body: MassingIn) -> dict:
+def _walkup(metrics: dict, body: MassingIn) -> tuple[dict, list]:
     """The one-stair walk-up's structure and units. Its side walls carry floors that span the full width, so it
     has no columns or central core whatever `frame` and `core` say."""
     from aec_data import floor_layout, walkup_layout  # type: ignore
@@ -593,11 +632,12 @@ def _walkup(metrics: dict, body: MassingIn) -> dict:
     rec.update(system="Bearing walls", lateral_system="Side walls and stair walls", flags=[],
                rationale="A narrow building: concrete floors span between the side walls, with no columns.",
                load_path="Gravity: floors → side walls → foundation. Lateral: side walls and stair walls → foundation.")
-    _screen(metrics, floor_layout.plan_floors({**metrics, "units": metrics["units_program"]}, walkup=True), rec, body)
-    return rec
+    plans = floor_layout.plan_floors({**metrics, "units": metrics["units_program"]}, walkup=True)
+    _screen(metrics, plans, rec, body)
+    return rec, plans
 
 
-def _compact(metrics: dict, body: MassingIn) -> dict:
+def _compact(metrics: dict, body: MassingIn) -> tuple[dict, list]:
     """A compact elevator building's structure and units. Side walls and the stair and lift shafts carry the floors,
     with a few columns where apartments meet. New York only: it relies on that city's rules for one stair and for
     two interlocking ones."""
@@ -620,7 +660,7 @@ def _compact(metrics: dict, body: MassingIn) -> dict:
                rationale="A narrow building: concrete floors span between the side walls and the stair and elevator shafts.",
                load_path="Gravity: floors → side walls, shafts and columns → foundation. Lateral: side walls and shafts → foundation.")
     _screen(metrics, plans, rec, body)
-    return rec
+    return rec, plans
 
 
 def _write_ifc(metrics: dict, rec: dict, body: MassingIn, path: str, name: str) -> None:
@@ -634,7 +674,7 @@ def _write_ifc(metrics: dict, rec: dict, body: MassingIn, path: str, name: str) 
                "lateral_core": rec["lateral_core"]}
     generate_ifc(metrics, path, name=name, frame=body.frame, bay=body.bay_m, units=body.units,
                  envelope=body.envelope, wwr=body.wwr, core=body.core, unit_layout=body.unit_layout,
-                 members=members, rooms=body.rooms, parking=body.parking, parcel_polygon=metrics.get("buildable_polygon"))
+                 members=members, rooms=body.rooms, foundation=metrics.get("foundation"), parking=body.parking, parcel_polygon=metrics.get("buildable_polygon"))
 
 
 def compute_massing_only(body: MassingIn) -> dict:

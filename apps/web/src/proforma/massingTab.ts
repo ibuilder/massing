@@ -191,6 +191,10 @@ export function renderMassingTab(root: HTMLElement, ctx: MassingTabCtx): void {
   const roomChk = document.createElement("input"); roomChk.type = "checkbox";
   roomWrap.append(roomChk, document.createTextNode("Lay out rooms in each apartment (uses the corridor layout)"));
   host.appendChild(roomWrap);
+  const baseWrap = corrWrap.cloneNode(false) as HTMLLabelElement;
+  const baseChk = document.createElement("input"); baseChk.type = "checkbox";
+  baseWrap.append(baseChk, document.createTextNode("Foundation and roof (soil is assumed; turns on the frame)"));
+  host.appendChild(baseWrap);
   const pkWrap = document.createElement("label");
   pkWrap.style.cssText = "display:flex;align-items:center;gap:6px;margin:4px 0;font-size:13px";
   const pkInput = document.createElement("input");
@@ -211,6 +215,7 @@ export function renderMassingTab(root: HTMLElement, ctx: MassingTabCtx): void {
     p.envelope = envChk.checked;
     p.core = coreChk.checked;
     p.rooms = roomChk.checked;
+    if (baseChk.checked) { p.foundation = true; p.frame = true; }
     if (corrChk.checked || p.rooms) { p.units = true; p.unit_layout = "corridor"; }
     const pk = parseInt(pkInput.value, 10); if (pk > 0) p.parking = pk;
     if (domeChk.checked) { p.shape = "dome"; p.dome_radius = parseFloat(domeR.value) || 8; }

@@ -157,7 +157,7 @@ with TestClient(app) as c:
     facts = building_facts(row)
     assert (facts["units"], facts["elevators"], facts["stairs"]) == (walk["units"], 0, walk["floors"]), facts
     assert not row.by_type("IfcColumn") and not any("Elevator" in n for n in z.namelist())
-    assert len(PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages) == 1 + len(walk["layouts"])
+    assert len(PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages) == 2 + len(walk["layouts"])
     assert "no elevator" in z.read("decide-first.txt").decode()
     for bad in ({"height_limit": 15.6}, {"lot_width": 14.0}, {"lot_width": 5.0}):      # five floors, too wide, too narrow
         got = c.post("/start/package", json={"request": {**walk["request"], "far": 9, "side_setback": 0, **bad}})
@@ -177,7 +177,15 @@ with TestClient(app) as c:
     assert len(model.by_type("IfcBuildingStorey")) >= o["floors"]
     assert building_facts(model)["units"] == o["units"]             # the model holds the apartments that were priced
     pages = PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages
-    assert len(pages) == 2 and "A-101" in pages[0].extract_text() and "A-201" in pages[1].extract_text()
+    assert [n in p.extract_text() for n, p in zip(("A-101", "A-201", "S-101"), pages, strict=True)] == [True] * 3
+    # what it stands on: the page draws the footings the model and the schedule hold, and says the soil is a guess
+    under = o["foundation"]
+    assert under["soil_tsf"] == 3 and under["boxes"] and under["bulkheads"] and all(b[4] < b[5] <= 0 for b in under["boxes"])
+    assert any("guess until somebody drills" in n for n in o["notes"])
+    marks = [ln.split(",")[0] for ln in z.read("footings.csv").decode().splitlines() if ln.startswith("F") and ln[1].isdigit()]
+    footed = [e.Name.split()[0] for e in [*model.by_type("IfcFooting"), *model.by_type("IfcSlab")] if e.Name[0] == "F" and e.Name[1].isdigit()]
+    assert marks and sorted(marks) == sorted(footed), (marks, footed)
+    assert "sized for assumed soil" in z.read("decide-first.txt").decode() and any(n.startswith("trade-scopes/07") for n in names)
     from aec_data import drawings
     plain, shown = (len(drawings._view_for_spec(drawings.bake(model), {"kind": "plan", "fixtures": f})[0]) for f in (False, True))
     laid = o["layouts"][0]["units"]
@@ -208,7 +216,7 @@ with TestClient(app) as c:
     # a building whose floors differ gets a plan of each, and the same count in the model
     r = c.post("/start/package", json={"request": mixed["request"]})
     z = zipfile.ZipFile(io.BytesIO(r.content))
-    assert len(PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages) == 1 + len(mixed["layouts"])
+    assert len(PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages) == 2 + len(mixed["layouts"])
     assert building_facts(ifcopenshell.file.from_string(z.read("model.ifc").decode()))["units"] == mixed["units"]
 
     # --- only what the page can offer, so the route is not a way to order an enormous model

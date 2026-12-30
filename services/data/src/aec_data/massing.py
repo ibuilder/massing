@@ -309,18 +309,19 @@ class _ElementFactory:
         ifcopenshell.api.run("pset.edit_pset", self.model, pset=ps, properties={"Reference": reference})
         return sp
 
-    def add_slab(self, storey, elev, name, w, d, t):
+    def add_slab(self, storey, elev, name, w, d, t, kind="FLOOR"):
         """The renderable floor plate (IfcSlab FLOOR) that makes the massing visible in the viewer."""
         import ifcopenshell.api
         import numpy as np
         slab = ifcopenshell.api.run("root.create_entity", self.model, ifc_class="IfcSlab",
-                                    name=name, predefined_type="FLOOR")
+                                    name=name, predefined_type=kind)
         m = np.eye(4); m[2, 3] = elev
         self._represent(slab, storey, m, rect_profile(self.model, w, d), t)
         return slab
 
-    def add_box(self, cls, storey, elev, cx, cy, w, d, h, predefined=None, name=None):
-        """A vertical box element (cx,cy plan centre, extruded up by h) — for cores/MEP stubs."""
+    def add_box(self, cls, storey, elev, cx, cy, w, d, h, predefined=None, name=None, hole=None):
+        """A vertical box element (cx,cy plan centre, extruded up by h) — for cores/MEP stubs. `hole` is a plan
+        rectangle left out of it."""
         import ifcopenshell.api
         import numpy as np
         kw = {"predefined_type": predefined} if predefined else {}
@@ -331,7 +332,14 @@ class _ElementFactory:
             el = ifcopenshell.api.run("root.create_entity", self.model, ifc_class=cls,
                                       name=name or cls.replace("Ifc", ""))
         m = np.eye(4); m[0, 3] = cx; m[1, 3] = cy; m[2, 3] = elev
-        self._represent(el, storey, m, rect_profile(self.model, w, d), h)
+        shape = rect_profile(self.model, w, d)
+        if hole:
+            def ring(x0, y0, x1, y1):
+                pts = [self.model.create_entity("IfcCartesianPoint", (float(x), float(y))) for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))]
+                return self.model.create_entity("IfcPolyline", Points=[*pts, pts[0]])
+            shape = self.model.create_entity("IfcArbitraryProfileDefWithVoids", ProfileType="AREA", OuterCurve=ring(-w / 2, -d / 2, w / 2, d / 2),
+                                             InnerCurves=[ring(hole[0] - cx, hole[1] - cy, hole[2] - cx, hole[3] - cy)])
+        self._represent(el, storey, m, shape, h)
         return el
 
     def add_planar(self, cls, storey, elev, x1, y1, x2, y2, length_frac, depth, height, psets=None):
@@ -451,12 +459,61 @@ def _floor_spaces(fac: _ElementFactory, storey, elev, i, fw, fd, n_units, plan):
                        0.0, 0.0, fw, fd, "PLATE")
 
 
-def _floor_frame(fac: _ElementFactory, storey, elev, layout, col_side):
+def _foundation(fac: _ElementFactory, storey, f, fw, fd):
+    """Footings, foundation walls, column piers, tie beams and the slab on the ground, from `foundation_layout`."""
+    fac.add_slab(storey, 0.0, "Slab on grade", fw, fd, 0.15, kind="BASESLAB")
+    names = {"mat": "Mat foundation", "pit": "Elevator pit slab", "strip": "Wall footing", "edge": "Outside wall footing",
+             "combined": "Combined footing", "pad": "Column footing"}
+    for g in f["footings"]:
+        x0, y0, x1, y1 = g["rect"]
+        thick = g["kind"] in ("mat", "pit")
+        el = fac.add_box("IfcSlab" if thick else "IfcFooting", storey, g["top"] - g["t"], (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0,
+                         g["t"], predefined="BASESLAB" if thick else "STRIP_FOOTING" if g["kind"] in ("strip", "edge") else "PAD_FOOTING",
+                         name=f"{g['mark']} {names[g['kind']]}", hole=g["hole"])
+        if thick:
+            el.ObjectType = "MAT"
+    for b in f["straps"]:
+        x0, y0, x1, y1 = b["rect"]
+        fac.add_box("IfcFooting", storey, b["top"] - b["t"], (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0, y1 - y0, b["t"],
+                    predefined="FOOTING_BEAM", name="Tie beam")
+    for w in f["walls"]:
+        el = fac.add_planar("IfcWall", storey, w["bottom"], *w["a"], *w["b"], 1.0, f["wall_t"], -w["bottom"],
+                            psets={"Pset_WallCommon": {"IsExternal": False, "LoadBearing": True}})
+        el.Name, el.ObjectType = "Foundation wall", "FOUNDATIONWALL"
+    for p in f["piers"]:
+        fac.add_box("IfcColumn", storey, p["bottom"], *p["at"], f["pier_m"], f["pier_m"], -p["bottom"], predefined="COLUMN", name="Column pier")
+
+
+def _roof(fac: _ElementFactory, storey, z, fw, fd, slab_t, f):
+    """The roof slab and its covering, a parapet, and a bulkhead over each stair and lift."""
+    from . import foundation_layout as fnd
+    deck = fac.add_slab(storey, z, "Roof slab", fw, fd, slab_t, kind="ROOF")
+    deck.ObjectType = "ROOFDECK"
+    top = z + slab_t + fnd.ROOFING
+    fac.add_box("IfcRoof", storey, z + slab_t, 0.0, 0.0, fw, fd, fnd.ROOFING, predefined="FLAT_ROOF", name="Roofing and insulation")
+    ext = {"Pset_WallCommon": {"IsExternal": True, "LoadBearing": False}}
+
+    def ring(x0, y0, x1, y1, base, high):
+        return [fac.add_planar("IfcWall", storey, base, *e, 1.0, 0.2, high, psets=ext)
+                for e in ((x0, y0, x1, y0), (x1, y1, x0, y1), (x1, y0, x1, y1), (x0, y1, x0, y0))]
+    for w in ring(-fw / 2, -fd / 2, fw / 2, fd / 2, z, top + fnd.PARAPET - z):
+        w.Name, w.PredefinedType = "Parapet", "PARAPET"
+    for x0, y0, x1, y1 in f["bulkheads"]:
+        walls = ring(x0, y0, x1, y1, top, fnd.BULKHEAD)
+        for w in walls:
+            w.Name, w.ObjectType = "Bulkhead wall", "BULKHEAD"
+        near = 0 if y0 + y1 > 0 else 1                     # its door faces the larger part of the roof
+        fac.add_door(walls[near], top, (x0 + x1) / 2, (y0, y1)[near], "Roof door", wall_t=0.2)
+        fac.add_box("IfcRoof", storey, top + fnd.BULKHEAD, (x0 + x1) / 2, (y0 + y1) / 2, x1 - x0 + 0.2, y1 - y0 + 0.2, 0.2,
+                    predefined="FLAT_ROOF", name="Bulkhead roof")
+
+
+def _floor_frame(fac: _ElementFactory, storey, elev, layout, col_side, beams=True):
     """Concrete frame for one floor from `frame_layout`. `col_side` is this storey's tapered column
     section (metres) from the R3 schedule, or None for the default."""
     for x, y in layout["columns"]:
         fac.add_column(storey, elev, x, y, side=col_side)
-    for x1, y1, x2, y2 in layout["beams"]:
+    for x1, y1, x2, y2 in layout["beams"] if beams else ():
         fac.add_beam(storey, elev, x1, y1, x2, y2)
 
 
@@ -639,7 +696,8 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
                  frame: bool = False, bay: float = 7.5, units: bool = False,
                  envelope: bool = False, wwr: float = 0.4, core: bool = False,
                  unit_layout: str = "grid", members: dict | None = None,
-                 parking: int = 0, parcel_polygon: list | None = None, rooms: bool = False) -> str:
+                 parking: int = 0, parcel_polygon: list | None = None, rooms: bool = False,
+                 foundation: dict | None = None) -> str:
     """Write an IFC4 model: site → building → one storey + slab per level. Each floor gets either a
     single floor-plate space, or — with `units=True` — the floor subdivided into per-unit IfcSpaces
     (the proforma's unit count), so areas/COBie/rent are grounded in real apartments. With
@@ -647,6 +705,8 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
     `envelope=True`, wrap each floor in perimeter facade walls + ribbon windows at the given
     window-to-wall ratio `wwr`. With `core=True`, add the service core (shafts, stairs, MEP).
     `rooms=True` lays out each planned apartment (`room_layout`): partitions, doors, baths and a kitchen counter.
+    `foundation` is a `foundation_layout.design`: its footings, walls and pit go on the first level, a roof, parapet
+    and bulkheads on the last, so the number of storeys stays the number of floors.
     `parking` stalls go on a Site Parking storey, packed into `parcel_polygon` when given.
 
     This function only orchestrates: each feature block lives in its own `_floor_*` helper over a
@@ -714,12 +774,16 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
         ifcopenshell.api.run("aggregate.assign_object", model, products=[storey], relating_object=building)
         _floor_spaces(fac, storey, elev, i, fw, fd, grid[i], plans[i])
         # renderable floor plate (IfcSlab) so the massing is visible in the viewer
-        fac.add_slab(storey, elev, f"Level {i + 1} plate", fw, fd, slab_t)
+        if i or not foundation:
+            fac.add_slab(storey, elev, f"Level {i + 1} plate", fw, fd, slab_t)
+        else:
+            _foundation(fac, storey, foundation, fw, fd)
         if frame:
             # taper: pick this storey's column side from the schedule (base floor = index 0), clamp
             # to the last entry for any floors beyond the schedule length
             col_side = col_schedule[min(i, len(col_schedule) - 1)] if col_schedule else None
-            _floor_frame(fac, storey, elev, layout, col_side)
+            # on a foundation the first floor is a slab on the ground: no beams there, and a set under the roof instead
+            _floor_frame(fac, storey, elev, layout, col_side, beams=bool(i or not foundation))
         if envelope:
             _floor_envelope(fac, storey, elev, fw, fd, wwr, plans[i])
         if walkup:
@@ -728,6 +792,10 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
             _floor_compact(fac, storey, elev, i, fd, plans[i], col_schedule[min(i, len(col_schedule) - 1)] if col_schedule else None)
         if core:
             _floor_core(fac, storey, elev, i, fw, fd, bay, lat_core, core_wall, plans[i], max(col_schedule, default=fac.col))
+    if foundation:
+        for beam in layout["beams"] if frame else ():
+            fac.add_beam(storey, floors * f2f, *beam)
+        _roof(fac, storey, floors * f2f, fw, fd, slab_t, foundation)
     if parking:
         _parking_storey(model, fac, building, fw, fd, int(parking), parcel_polygon)
     from . import material_layers, materials
