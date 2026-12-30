@@ -42,6 +42,7 @@ taken over the whole apartment, which could hide a dark room. Walk-ups on the st
 
 **Added — a section on the project home page** (`docs/index.html`) for the start page: what a visitor types, what
 comes back, two pictures of a building it drew, and its limits. It says plainly that the browser demo does not include it.
+The pictures show the rooms inside each apartment.
 
 ### The MCP server works with a current SDK, and checks what an agent sends it
 
