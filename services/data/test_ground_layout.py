@@ -9,6 +9,7 @@ What this proves, and what each mutation would have let through:
   6. the model carries the taller storey, the shopfront and both street doors
 Run: PYTHONPATH=src ./.venv/bin/python test_ground_layout.py"""
 import copy
+import os
 import tempfile
 import warnings
 
@@ -120,7 +121,9 @@ assert b["units"] < a["units"], "a shop must cost programmed apartments, not com
 # --- 6. the model: the taller storey, the shopfront, both street doors, the three rooms -----------
 mm = massing.compute_massing({**lot, "height_limit": 30.0, "ground_use": "retail"})
 fl.reconcile_units(mm, units=True, unit_layout="corridor", core=True, ground_use="retail")
-out = tempfile.mktemp(suffix=".ifc")
+# mkdtemp, not mktemp: mktemp hands back a name without creating it, and CodeQL rightly flags
+# the create-after-name race (py/insecure-temporary-file). A private directory has no window.
+out = os.path.join(tempfile.mkdtemp(prefix="ground_use_"), "ground_use.ifc")
 massing.generate_ifc(mm, out, "Ground use", frame=True, units=True, envelope=True, core=True,
                      unit_layout="corridor", ground_use="retail")
 s = ifcopenshell.open(out)

@@ -6,6 +6,28 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### NO-MKTEMP — a temp path asked for without being created
+
+CodeQL raised a HIGH on `services/data/test_ground_layout.py`: `tempfile.mktemp` returns a name and
+creates nothing, so anything may take that name before the open (`py/insecure-temporary-file`). Fixed
+to `os.path.join(tempfile.mkdtemp(prefix=...), ...)`, which creates a private directory first and
+leaves no window.
+
+**The finding is that the prose version of this rule had already failed.** Three files in the tree
+carried a comment saying to use `mkdtemp` and why — `services/api/src/aec_api/routers/bim.py`,
+`services/api/test_lod_proxy.py` and `services/api/test_stair_ramp.py`, two of them naming the CodeQL
+rule id — and the fourth file was written with `mktemp` anyway. A warning sitting beside the three
+places that got it right is invisible at the only place it was needed. Nothing went red locally
+either: `mktemp` works, the test passed, and the alert arrived a day later as a review comment.
+
+So it is a gate now: `services/api/test_no_mktemp.py` walks every tracked `.py` by AST rather than by
+grep, so the four comments that *mention* `mktemp` do not trip it and a `from tempfile import mktemp`
+spelling cannot slip past. Both spellings are proved caught, and the prose-comment shape proved clean,
+before it may report. 1,474 of 1,482 tracked files parse (the 8 are IronPython 2.7 under
+`integrations/pyrevit/`, which no CI here executes); 0 call `mktemp`. Verified by reinstating the
+shipped defect: the gate exits 1 and names the line, and 0 once fixed.
+
+
 ### WIDE-COLUMN — no column stands in a doorway
 
 **Fixed: in a very tall building of small apartments, a column could land in a doorway.** Columns run the full height
