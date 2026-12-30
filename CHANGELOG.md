@@ -6,6 +6,30 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### FOUND-EXACT — an exact float comparison on a value that is not reproducible
+
+`services/data/test_foundation_layout.py:173` asserted that adding a foundation changes nothing in the
+heated envelope, comparing two geometry-derived areas: `wall` with a 2% tolerance, but `window` and
+`door` with exact `==`. Those areas are summed from tessellated vertices, and `geomconf.geom_workers()`
+scales the tessellation worker count by how many geometry passes are running at that moment, so the
+same model does not give the same number twice. Measured over 8 worker counts on one unchanged
+20-floor model: `wall` comes back 24874.400000000165 at 1 worker and 24874.40000000017 at 2. `window`
+and `door` now get a `rel_tol` of 1e-9 -- four orders looser than the worst drift seen and seven
+tighter than the smallest real change the assert must catch.
+
+**The scope is stated honestly in the comment, because the measurement did not support the first
+explanation.** The same 8-count sweep left `window` and `door` byte-identical, so worker drift is a
+demonstrated hazard of the expression those two sit in, and *not* a demonstrated cause of the one real
+failure seen (under full-suite contention, never reproduced in eight standalone runs). That failure's
+cause remains unidentified. *A fix that removes a fragility class is worth having; a comment claiming
+it explains a run it cannot is the misdiagnosis these notes keep warning about.*
+
+The assert's message is the other half. It printed `(layout, a.wall, b.wall)` -- and `wall` was the one
+value that agreed, so the failure pointed at the wrong number and cost two wrong hypotheses before
+anyone looked at the right one. It now prints all three pairs. Teeth verified by mutation: dropping
+the bulkhead/parapet exclusion from `energy.envelope_areas` reds it with door 23.058 against 24.980.
+
+
 ### NO-MKTEMP — a temp path asked for without being created
 
 CodeQL raised a HIGH on `services/data/test_ground_layout.py`: `tempfile.mktemp` returns a name and
