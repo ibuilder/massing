@@ -34,7 +34,7 @@ Claude Desktop (`claude_desktop_config.json`):
 ```
 
 If the API sets `IFC_DIR` or `STORAGE_DIR`, give the MCP server the same values, and run it where it can read
-those folders. Otherwise it reports that projects have no source IFC.
+those folders. Otherwise it reports that projects have no source IFC. `run_recipe` also needs to write to both.
 
 Set `AEC_MCP_USER` to the acting identity when `AEC_RBAC=1` (the server refuses to start without it): reads are then scoped to that user's member
 projects and write tools require **editor** role — the agent can never do what the person couldn't.
