@@ -50,7 +50,7 @@ export class LogisticsOverlay {
         new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.95, depthTest: false }));
       g.add(line);
     } else if (r.position) {
-      const [e, , n] = r.position;
+      const [e, n] = r.position;                 // [east, north, up]
       const box = new THREE.Mesh(new THREE.BoxGeometry(1.2, 2.4, 1.2),
         new THREE.MeshBasicMaterial({ color, transparent: true, opacity: 0.5, depthTest: false }));
       box.position.set(e, 1.2, -n);

@@ -13,7 +13,7 @@ from typing import Any
 
 from .floor_layout import DOOR_W, EXT_WALL, MIN_AREA_SHARE, PARTITION, STAIR_W
 
-MIN_W, MAX_W = 5.4, 10.1      # plate width: room beside the stair, and as far as a floor spans wall to wall
+MIN_W, MAX_W = 5.25, 10.1     # plate width: room beside the stair, and as far as a floor spans wall to wall
 STAIR_D, HALL_D = 4.0, 1.5
 ENTRY_W = 1.5                 # the way in from the street, clear width
 MAX_FLOORS = 4                # five storeys need an elevator (NYC BC 3002.4)

@@ -14,6 +14,7 @@ if os.path.exists("./test_start.db"):
     os.remove("./test_start.db")
 
 import ifcopenshell  # noqa: E402
+import ifcopenshell.geom  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 from openpyxl import load_workbook  # noqa: E402
 from pypdf import PdfReader  # noqa: E402
@@ -38,6 +39,8 @@ assert read_brief("a hotel")["other_use"] == "hotel" and read_brief("20 apartmen
 
 LOT = {"lot_width": 30.48, "lot_depth": 30.48, "far": 3.0, "coverage_max": 0.6, "front_setback": 0, "rear_setback": 9.14,
        "side_setback": 0, "land_cost": 2.5e6, "hard_cost_psf": 400, "rent_psf_month": 4.5, "exit_cap": 0.05}
+world = ifcopenshell.geom.settings()
+world.set("use-world-coords", True)
 with TestClient(app) as c:
     before = c.get("/projects").status_code
     assert before in (401, 403), before              # sign-in really is on, so the 200s below mean something
@@ -87,7 +90,7 @@ with TestClient(app) as c:
                 assert lift[2] <= stair[0] and sum(len(wl["doors"]) for wl in plan["walls"]) == len(plan["units"]) + 3
 
     # some of these buildings must have floors that differ, or the per-floor check above proves nothing
-    big = c.post("/start/options", json={**LOT, "lot_width": 60, "lot_depth": 40, "side_setback": 3}).json()["options"]
+    big = c.post("/start/options", json={**LOT, "lot_width": 60, "lot_depth": 40}).json()["options"]
     mixed = next(o for o in big if len(o["layouts"]) > 1)
 
     # --- a New York lot carries its code screen, and only what fails is spelled out
@@ -157,7 +160,7 @@ with TestClient(app) as c:
     facts = building_facts(row)
     assert (facts["units"], facts["elevators"], facts["stairs"]) == (walk["units"], 0, walk["floors"]), facts
     assert not row.by_type("IfcColumn") and not any("Elevator" in n for n in z.namelist())
-    assert len(PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages) == 2 + len(walk["layouts"])
+    assert len(PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages) == 3 + len(walk["layouts"])
     assert "no elevator" in z.read("decide-first.txt").decode()
     for bad in ({"height_limit": 15.6}, {"lot_width": 14.0}, {"lot_width": 5.0}):      # five floors, too wide, too narrow
         got = c.post("/start/package", json={"request": {**walk["request"], "far": 9, "side_setback": 0, **bad}})
@@ -177,7 +180,7 @@ with TestClient(app) as c:
     assert len(model.by_type("IfcBuildingStorey")) >= o["floors"]
     assert building_facts(model)["units"] == o["units"]             # the model holds the apartments that were priced
     pages = PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages
-    assert [n in p.extract_text() for n, p in zip(("A-101", "A-201", "S-101"), pages, strict=True)] == [True] * 3
+    assert [n in p.extract_text() for n, p in zip(("A-101", "A-201", "S-101", "L-101"), pages, strict=True)] == [True] * 4
     # what it stands on: the page draws the footings the model and the schedule hold, and says the soil is a guess
     under = o["foundation"]
     assert under["soil_tsf"] == 3 and under["boxes"] and under["bulkheads"] and all(b[4] < b[5] <= 0 for b in under["boxes"])
@@ -186,6 +189,18 @@ with TestClient(app) as c:
     footed = [e.Name.split()[0] for e in [*model.by_type("IfcFooting"), *model.by_type("IfcSlab")] if e.Name[0] == "F" and e.Name[1].isdigit()]
     assert marks and sorted(marks) == sorted(footed), (marks, footed)
     assert "Confirm what soil" in z.read("decide-first.txt").decode() and any(n.startswith("trade-scopes/07") for n in names)
+    # outside walls stay on the lot, and the site plan puts the same building on it
+    site = {s["kind"]: s for s in o["site"]["shapes"]}
+    lot_box, wall_box = site["lot"]["rect"], site["building"]["rect"]
+    assert abs(lot_box[2] - lot_box[0] - LOT["lot_width"]) < 0.02 and abs(lot_box[3] - lot_box[1] - LOT["lot_depth"]) < 0.02, lot_box
+    for wall in model.by_type("IfcWall"):
+        shape = ifcopenshell.geom.create_shape(world, wall)
+        v = list(shape.geometry.verts)
+        assert min(v[0::3]) >= lot_box[0] - 0.011 and max(v[0::3]) <= lot_box[2] + 0.011 and min(v[1::3]) >= lot_box[1] - 0.011, (wall.Name, lot_box)
+    assert wall_box[0] >= lot_box[0] - 0.011 and wall_box[1] >= lot_box[1] - 0.011
+    said = z.read("site-logistics.txt").decode()
+    assert all(n in said for n in (*o["site"]["notes"], *o["site"]["needs"], *o["site"]["unknown"])), said
+    assert any("Concrete pump" in n for n in o["site"]["notes"]) and any("street is assumed" in n for n in o["site"]["unknown"])
     from aec_data import drawings
     plain, shown = (len(drawings._view_for_spec(drawings.bake(model), {"kind": "plan", "fixtures": f})[0]) for f in (False, True))
     laid = o["layouts"][0]["units"]
@@ -216,7 +231,7 @@ with TestClient(app) as c:
     # a building whose floors differ gets a plan of each, and the same count in the model
     r = c.post("/start/package", json={"request": mixed["request"]})
     z = zipfile.ZipFile(io.BytesIO(r.content))
-    assert len(PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages) == 2 + len(mixed["layouts"])
+    assert len(PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages) == 3 + len(mixed["layouts"])
     assert building_facts(ifcopenshell.file.from_string(z.read("model.ifc").decode()))["units"] == mixed["units"]
 
     # --- only what the page can offer, so the route is not a way to order an enormous model
@@ -230,6 +245,12 @@ with TestClient(app) as c:
     assert 429 in codes, codes          # a package is seconds of CPU, so one caller cannot ask without end
 
 # --- a name that looks like a formula stays text, whoever calls the workbook writer
+# a candidate too thin to stand between its own outside walls is passed over, not an error
+from aec_api.quickstart import options  # noqa: E402
+
+assert options({"lot_width": 10, "lot_depth": 30, "far": 1, "coverage_max": 0.6, "front_setback": 0, "rear_setback": 0, "side_setback": 4.45,
+                "height_limit": 12, "floor_to_floor": 3.1}, {}, 5.0) == []
+
 from aec_api.quickstart import _workbook  # noqa: E402
 from aec_api.routers.generate import MassingIn, _proforma_seed, compute_massing_only  # noqa: E402
 

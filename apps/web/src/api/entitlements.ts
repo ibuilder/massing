@@ -50,8 +50,13 @@ export interface StartOption {
   yield_on_cost: number | null; irr: number | null; equity_multiple: number | null;
   /** `boxes` are [x0, y0, x1, y1, bottom, top] in metres, the ground at 0; `bulkheads` are plan rectangles on the roof. */
   foundation?: { system: string; soil_tsf: number; depth_ft: number; borings: number; boxes: number[][]; bulkheads: number[][] };
+  /** How it goes up: plan shapes in metres (street along the bottom), and what the plan works out in sentences. */
+  site?: { shapes: SiteShape[]; notes: string[]; needs: string[]; unknown: string[] };
   request: MassingParams; walkup: boolean; compact?: boolean; stairs?: number;
 }
+
+/** One thing on the site plan: a rectangle [x0, y0, x1, y1], a line [x0, y0, x1, y1] or a circle [x, y, radius]. */
+export interface SiteShape { kind: string; label: string; rect?: number[]; line?: number[]; circle?: number[] }
 
 /** The buildings offered, or none and why. */
 export interface StartOptions { options: StartOption[]; reason: string | null }

@@ -567,6 +567,10 @@ export interface MassingParams {
   rooms?: boolean;
   /** Footings, foundation walls, elevator pit, roof, parapet and bulkheads, on soil assumed to carry `soil_tsf` tons per sq ft. */
   foundation?: boolean; soil_tsf?: number;
+  /** Fence, sidewalk shed, concrete pump and crane. Needs a rectangular lot. */
+  logistics?: boolean;
+  /** Setbacks run to the outside walls' outer face, not their centre line. */
+  walls_inside_lot?: boolean;
   unit_layout?: "grid" | "corridor" | "walkup" | "compact"; parking?: number;
   shape?: "box" | "dome"; dome_radius?: number;
   /** "nyc" adds `metrics.code_screen`. */

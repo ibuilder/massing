@@ -130,7 +130,10 @@ def _candidate(base: dict, avg_m2: float, rent_psf: float) -> dict[str, Any] | N
 
     from .routers.generate import MassingIn, _proforma_seed, _structure_and_units
     body = MassingIn(**{**base, "avg_unit_m2": avg_m2})
-    metrics = compute_massing(body.model_dump())
+    try:
+        metrics = compute_massing(body.model_dump())
+    except ValueError:                                     # too thin to stand between its own outside walls
+        return None
     if body.unit_layout == "walkup":
         from aec_data.walkup_layout import problem  # type: ignore
         if problem(metrics["plate_w"], metrics["plate_d"], metrics["floors"]):
@@ -187,8 +190,9 @@ def _walkups(base: dict, want: dict, size: float, rent_psf: float) -> list[dict]
     """One-stair walk-ups for a narrow lot. New York allows four floors; elsewhere the model code most places
     start from stops at three."""
     from aec_data import walkup_layout  # type: ignore
+    from aec_data.floor_layout import EXT_WALL  # type: ignore
     top = min(int(base["height_limit"] // base["floor_to_floor"]), walkup_layout.MAX_FLOORS if base.get("jurisdiction") == "nyc" else 3)
-    if top < 1 or base["lot_width"] - 2 * base["side_setback"] > walkup_layout.MAX_W:
+    if top < 1 or base["lot_width"] - 2 * base["side_setback"] - EXT_WALL > walkup_layout.MAX_W:
         return []
     found: dict[tuple, dict] = {}
     for shape in _shapes(base, min(top, want.get("floors") or top), want.get("floors"), 0.0):
@@ -204,7 +208,8 @@ def _walkups(base: dict, want: dict, size: float, rent_psf: float) -> list[dict]
 def _compacts(base: dict, want: dict, size: float, rent_psf: float) -> list[dict]:
     """Elevator buildings with the stair and lift mid-floor, for a New York lot too narrow for a good corridor."""
     from aec_data import compact_layout  # type: ignore
-    wide = base["lot_width"] - 2 * base["side_setback"]
+    from aec_data.floor_layout import EXT_WALL  # type: ignore
+    wide = base["lot_width"] - 2 * base["side_setback"] - EXT_WALL
     top = min(int(base["height_limit"] // base["floor_to_floor"]), compact_layout.MAX_FLOORS)
     if base.get("jurisdiction") != "nyc" or top < 1 or not compact_layout.MIN_W <= wide <= compact_layout.MAX_W:
         return []
@@ -222,12 +227,12 @@ def _compacts(base: dict, want: dict, size: float, rent_psf: float) -> list[dict
 def options(base: dict, want: dict, rent_psf: float) -> list[dict[str, Any]]:
     """Up to three buildings that differ in something a person can see. Fewer when the lot allows fewer."""
     base = {**base, "use_type": "residential", "units": True, "core": True, "envelope": True, "frame": True,
-            "rooms": True, "unit_layout": "corridor"}
+            "rooms": True, "unit_layout": "corridor", "walls_inside_lot": True}
     allowed = int(base["height_limit"] // base["floor_to_floor"])
     size = want.get("avg_unit_m2") or 70.0
     found: dict[tuple, dict] = {}
     for shape in _shapes(base, min(allowed, want.get("floors") or allowed), want.get("floors")):
-        for avg in sorted({size, 45.0, 60.0, 75.0, 90.0, 110.0}):
+        for avg in sorted({size, 40.0, 45.0, 52.0, 60.0, 64.0, 75.0, 90.0, 110.0}):
             c = _candidate(shape, avg, rent_psf)
             if c:
                 m = c["metrics"]
@@ -236,7 +241,7 @@ def options(base: dict, want: dict, rent_psf: float) -> list[dict[str, Any]]:
     pool = [*found.values(), *_walkups(base, want, size, rent_psf), *_compacts(base, want, size, rent_psf)]
     if not pool:
         return []
-    from .routers.generate import add_foundation
+    from .routers.generate import add_foundation, add_logistics
     for c in pool:                                         # before the filter, which also asks whether the soil can carry it
         c["body"] = c["body"].model_copy(update={"foundation": True})
         add_foundation(c["metrics"], c["plans"], c["rec"], c["body"])
@@ -273,6 +278,10 @@ def options(base: dict, want: dict, rent_psf: float) -> list[dict[str, Any]]:
             out.append({"id": "larger", "title": "Larger apartments", "_c": roomy})
         elif small["metrics"]["buildable_gfa_m2"] < min(o["_c"]["metrics"]["buildable_gfa_m2"] for o in out):
             out.append({"id": "smaller", "title": "A smaller building", "_c": small})
+    for o in out:
+        c = o["_c"]
+        c["body"] = c["body"].model_copy(update={"logistics": True})
+        add_logistics(c["metrics"], c["plans"], c["rec"], c["body"])
     more = base["lot_depth"] - base["front_setback"] - base["rear_setback"] > MAX_BAR_M + 0.5
     return [_public(o["id"], o["title"], o["_c"], more and o["_c"]["metrics"]["plate_d"] > MAX_BAR_M - 0.05)
             for o in out]
@@ -346,6 +355,8 @@ def _below(f: dict) -> dict[str, Any]:
 def _public(key: str, title: str, c: dict, kept_shallow: bool) -> dict[str, Any]:
     from aec_data import room_layout  # type: ignore
     from aec_data.floor_layout import outline  # type: ignore
+
+    from . import site_sheet
     m, body = c["metrics"], c["body"]
     walkup, compact = body.unit_layout == "walkup", body.unit_layout == "compact"
     stairs = len(c["plans"][0]["stairs"]) if compact else 1 if walkup else 2
@@ -368,6 +379,8 @@ def _public(key: str, title: str, c: dict, kept_shallow: bool) -> dict[str, Any]
         "compact": compact, "stairs": stairs,
         "plate": [m["plate_w"], m["plate_d"]], "floor_height_m": m["floor_to_floor"],
         "layouts": layouts, "layout_of": layout_of, "foundation": _below(m["foundation"]),
+        "site": {"shapes": m["logistics"]["shapes"], "notes": site_sheet.notes(m["logistics"]), "needs": m["logistics"]["needs"],
+                 "unknown": site_sheet.assumptions(m["logistics"])},
         "cost": _plain(su.get("total_uses")), "equity": _plain(su.get("equity")), "rent_year": a["operations"]["potential_rent_annual"],
         # worth more than it costs only when the income beats the cap rate a buyer would pay
         "pencils": bool((r.get("yield_on_cost") or 0) > body.exit_cap), "exit_cap": body.exit_cap,
@@ -382,8 +395,10 @@ READ_ME = """{name}
 
 What is in here
   model.ifc            The 3D building. Opens in Massing and other BIM software.
-  drawings.pdf         A plan of each different floor, two elevations, and the foundation in plan and section.
+  drawings.pdf         A plan of each different floor, two elevations, the foundation in plan and
+                       section, and the site logistics plan.
   pro-forma.xlsx       Costs, income and returns, with every assumption listed.
+  site-logistics.txt   How it goes up: fence, sidewalk shed, concrete pump, crane, and the permits to get.
   footings.csv         Size, depth and load of each footing, for soil nobody has tested yet.
   trade-scopes/        A draft scope of work for each trade.
   decide-first.txt     What nobody has decided yet, and what the model could not know.
@@ -476,19 +491,20 @@ def package(body: Any, name: str) -> bytes:
     from aec_data import drawings  # type: ignore
     from aec_data.massing import compute_massing  # type: ignore
 
-    from . import scope_docx, trade_scopes
-    from .routers.generate import _proforma_seed, _structure_and_units, _write_ifc, add_foundation
+    from . import scope_docx, site_sheet, trade_scopes
+    from .routers.generate import _proforma_seed, _structure_and_units, _write_ifc, add_foundation, add_logistics
 
     metrics = compute_massing(body.model_dump())
     walkup, compact = body.unit_layout == "walkup", body.unit_layout == "compact"
     if not metrics["units"] and not walkup and not compact:
         raise ValueError("no apartments fit")
     # the foundation waits until the building is known to fit: a request that does not should cost little
-    rec = _structure_and_units(metrics, body.model_copy(update={"foundation": False}))
+    rec = _structure_and_units(metrics, body.model_copy(update={"foundation": False, "logistics": False}))
     plans = _plans(metrics, rec, body)
     if not _fits(plans):
         raise ValueError("no apartments fit")
     add_foundation(metrics, plans, rec, body)
+    add_logistics(metrics, plans, rec, body)
     pf = _proforma_seed(body, metrics)
     with tempfile.TemporaryDirectory() as tmp:
         path = str(Path(tmp) / "model.ifc")
@@ -509,6 +525,7 @@ def package(body: Any, name: str) -> bytes:
         writer.append(io.BytesIO(drawings.sheet(model, specs, {
             "project": textwrap.shorten(name.upper(), 40, placeholder="..."), "sheet": number, "purpose": "FIRST STUDY", "revision": "",
             "date": "NOT FOR CONSTRUCTION", "drawn_by": "Massing"}, page="A3", cols=cols, fmt="pdf")))
+    writer.append(io.BytesIO(site_sheet.pdf(metrics["logistics"], name)))
     sheets = io.BytesIO()
     writer.write(sheets)
     facts = trade_scopes.building_facts(model)
@@ -518,6 +535,7 @@ def package(body: Any, name: str) -> bytes:
         z.writestr("README.txt", READ_ME.format(name=name))
         z.writestr("model.ifc", ifc)
         z.writestr("drawings.pdf", sheets.getvalue())
+        z.writestr("site-logistics.txt", site_sheet.text(metrics["logistics"]))
         z.writestr("footings.csv", _footings(metrics["foundation"]))
         if "returns" in pf:
             z.writestr("pro-forma.xlsx", _workbook(name, body, metrics, pf))
