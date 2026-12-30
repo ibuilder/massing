@@ -24,6 +24,17 @@ its budget is worked out from the app's in `bundle-budget.mjs`, so raising one r
 **Fixed: edge columns reached past the facade.** They now stand inside the facade wall, on floors with and without an
 apartment plan, and the second stair and the end apartment's door make room. Existing projects change when regenerated.
 
+### Opening an IFC in the browser, and the viewer with its side panel closed
+
+**Fixed: opening an IFC never finished.** On a cross-origin-isolated page, which is what both the Docker image and the
+public site serve, web-ifc chose its threaded build and tried to start threads from a script at `/undefined`. It
+waited for them forever, so the file stayed on "loading". The viewer now uses web-ifc's single-threaded build. A
+15 MB model opens in about 6 seconds in a headless browser with software rendering; it never opened before.
+
+**Fixed: closing the side panel blanked the 3D view.** The hidden panel left the grid and the viewer slid into its
+zero-width column. The viewer's column is now named. Embed mode (`?embed=1`) had the same fault and showed the
+viewer 150 px wide; it now fills the frame.
+
 ### Every pending line of work on one branch, dependencies current, docs re-measured
 
 Several finished branches and an outside dependency contribution were waiting unmerged. They are combined here, with
