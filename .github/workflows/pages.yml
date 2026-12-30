@@ -83,42 +83,9 @@ jobs:
       - name: Bundle-size budget + vendor split (public build)
         run: npm run budget --workspace apps/web
         env:
-          # A SEPARATE budget, because this is a different artefact — not a relaxation of the other.
-          #
-          # The static demo has no API to fetch from, so `VITE_PAGES=1` inlines the demo corpus
-          # (`apps/web/src/demo/demoData.json`, statically imported by `demoApi.ts`) into the ENTRY
-          # chunk. That is the demo working as designed, not a regression, so holding it to the
-          # default build's 220 would fail honestly-different content and teach everyone to ignore
-          # the step. Measured in CI 2026-08-06 at de980159, Brotli:
-          #
-          #     default (ci.yml)   index  90.2 KB + app 87.8 + css 9.3  =  187.3 KB   (budget 220)
-          #     pages   (here)     index 208.0    + app 87.8 + css 9.3  =  305.1 KB
-          #
-          # 320 is DERIVED, not observed, and that is the point. `services/api/test_file_sizes.py`
-          # already ratchets the same artefact from the other end: `DEMO_MAX_BYTES = 1_500_000`, and
-          # demoData.json is at 1,400,488 — 93.4% of a ceiling it is explicitly allowed to reach.
-          # Growing into that permitted headroom adds ~6 KB Brotli here, so any budget below ~311
-          # makes the two gates CONTRADICT each other: a demo-corpus change that passes its own
-          # size gate would be guaranteed to fail this one. Two ratchets over one artefact have to
-          # be consistent or the pair is unsatisfiable. 320 covers demoData reaching DEMO_MAX_BYTES
-          # with ~3% left for the shell itself; **lower it here whenever DEMO_MAX_BYTES comes down.**
-          #
-          # This number replaces a WRONG one, and the way it was wrong is the reusable part. The
-          # previous note claimed "300 is a RATCHET on today's real number (284.5)". 284.5 was real,
-          # but it was measured in a working tree sitting many releases behind the commit it was
-          # attributed to — a tree whose demoData.json was 1,097,315 bytes against 1,400,488 on
-          # main. The 303 KB of raw JSON in between is the entire 18.7 KB gap. The true shell at
-          # that commit was already ~305, so the budget was set BELOW the artefact it was gating and
-          # failed on its first real run. A local build is not a measurement of a commit unless the
-          # tree is at that commit; under the temp-index release pattern the working tree is
-          # routinely stale, so measure in CI or verify the tree first.
-          #
-          # 320 -> 349 on 2026-12-29. The default budget moved from 220 to 225 and the shell grew with it, but
-          # this number did not follow, so every deploy to the public site failed (last good one:
-          # 2026-09-01). Measured that day over the same chunks: default 225.4 KB, this build 340.0, so the corpus
-          # costs 114.6. Derived the same way as before: 228 (default) + 115 + 6 for the corpus reaching its
-          # ceiling. **When the default budget moves, move this by the same amount.**
-          BUNDLE_BUDGET_KB: "349"
+          # Selects the demo's budget in bundle-budget.mjs: the app's, plus the sample data this build inlines.
+          # ci.yml runs the same build and check on every pull request.
+          VITE_PAGES: "1"
 
       # assemble the Pages site: landing page at the root, viewer demo under /app/
       #

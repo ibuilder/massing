@@ -194,7 +194,8 @@ Highlights, all **built and verified** in this repo unless noted:
   sections — not a certified review; verify with the AHJ.
 - **New York City lots** — type an address or BBL and the zoning form fills from the city's tax-lot file: lot
   size, zoning district, base FAR and, where the district alone settles them, height, rear yard and coverage. An
-  ambiguous address lists the matching lots and picks none. Generated residential floors are then measured
+  ambiguous address lists the matching lots, one the city files under another number lists the lots it may be
+  part of, and neither is picked for you. Generated residential floors are then measured
   against cited NYC building, fire and energy code sections, reported as `ok`, `fail` or `verify`.
 - **Start page (`/start.html`)** — describe an apartment building, give a lot size or New York address, and see up to
   three that fit, each with 3D, floor plans, cost and return. Download one as an IFC model, drawings, pro forma

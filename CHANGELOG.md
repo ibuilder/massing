@@ -6,6 +6,22 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### LOT-LIVE, START-LINK, PAGES-GUARD, EDGE-INSET — four fixes after the merge
+
+**Fixed: well-known New York addresses found no lot.** The city files each lot under one address, so "350 5th Ave" (the
+Empire State Building, filed as 338) found nothing. The lookup now offers the lots it may be part of, on the same side
+of the street, and says they are not exact matches. It never picks one. A second record with no land, as at 319 5
+Avenue, no longer makes an address ambiguous. Checked against rows from the city's current file (26v3).
+
+**Added: the welcome dialog links to the start page.** Nothing in the app led there. The public demo, which does not
+ship the page, leaves the link out.
+
+**Fixed: a broken public site was only found after a merge.** Pull requests now build the demo and check its size, and
+its budget is worked out from the app's in `bundle-budget.mjs`, so raising one raises both.
+
+**Fixed: edge columns reached past the facade.** They now stand inside the facade wall, on floors with and without an
+apartment plan, and the second stair and the end apartment's door make room. Existing projects change when regenerated.
+
 ### The public demo stops reporting two failures that are not failures, and pyarrow is patched
 
 **Security: pyarrow 25.0.0 to 26.0.1** (CVE-2026-111497, critical: an out-of-bounds write in its bundled Brotli

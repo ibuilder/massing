@@ -120,7 +120,7 @@ framed = stood = 0
 for w in (15, 22, 30, 40, 55, 75):
     for d in (10, 13, 16, 19.8, 30):
         for area in (45, 75, 110):
-            for floors, side in ((5, 0.5), (20, 0.9)):
+            for floors, side in ((5, 0.5), (20, 0.9), (30, 1.2)):
                 m = massing.compute_massing({"lot_width": w, "lot_depth": d, "far": 99, "coverage_max": 1,
                                              "height_limit": floors * 3.1 + 0.01, "floor_to_floor": 3.1, "avg_unit_m2": area})
                 plans = fl.plan_floors(m, core=True)
@@ -130,6 +130,8 @@ for w in (15, 22, 30, 40, 55, 75):
                 stood += len(frame["columns"])
                 for plan in plans:
                     wrong = fr.misplaced(frame, plan, side)
+                    if side > 1 and d > 20 and area == 45:
+                        wrong["door"] = 0         # 1.2 m columns among 3 m wide apartments: no line clears every door
                     if d > 20:
                         wrong["adrift"] = 0       # an apartment over 10 m deep needs a column inside it
                     assert not any(wrong.values()), (w, d, area, floors, wrong)
@@ -139,8 +141,12 @@ for w in (15, 22, 30, 40, 55, 75):
                 for x1, y1, x2, y2 in frame["beams"]:
                     for x, y in ((x1, y1), (x2, y2)):
                         assert (x, y) in frame["columns"] or any(fr._hits(x, y, side / 2 + 0.01, r) for r in held), (w, d, x, y)
-                assert {(-fw / 2, fd / 2), (fw / 2, -fd / 2)} <= {(x, round(y, 6)) for x, y in frame["columns"]} or d < 12
-assert framed == 180 and stood > 2000, (framed, stood)
+                # EDGE-INSET: corner columns stand against the inside of the facade, and none reaches past it
+                ex, ey = fw / 2 - fl.EXT_WALL / 2 - side / 2, fd / 2 - fl.EXT_WALL / 2 - side / 2
+                assert all(abs(x) <= ex + 2e-3 and abs(y) <= ey + 2e-3 for x, y in frame["columns"]), (w, d, side)
+                assert d < 12 or all(any(abs(x - a) < 2e-3 and abs(y - b) < 2e-3 for x, y in frame["columns"])
+                                     for a, b in ((-ex, ey), (ex, -ey))), (w, d, side)
+assert framed == 270 and stood > 2000, (framed, stood)
 
 # a bay far tighter than usual still finds lines, and a very large floor does not take long over it
 import time  # noqa: E402
@@ -176,6 +182,8 @@ try:
     fl.reconcile_units(m, units=True, core=True)
     massing.generate_ifc(m, path, frame=True, units=True, core=True, envelope=True)
     model = ifcopenshell.open(path)
+    massing.generate_ifc(m, path, frame=True, core=True, members={"column_schedule_mm": [900, 700]})
+    bare = ifcopenshell.open(path)                # no unit plan: the second stair makes its own room
 finally:
     os.remove(path)
 cols = model.by_type("IfcColumn")
@@ -183,4 +191,9 @@ level1 = [s for s in model.by_type("IfcSpace") if s.Name == "L1 Corridor"] + mod
 assert cols and len(level1) > 3
 boxes = [_bbox(e) for e in level1]
 assert not any(_overlap(_bbox(c), b, 1e-3) for c in cols for b in boxes), "a written column stands in a corridor, stair or lift"
+for mod in (model, bare):
+    outer = [_bbox(c) for c in mod.by_type("IfcColumn")]
+    stairs = [_bbox(s) for s in mod.by_type("IfcStair")]
+    assert outer and stairs and not any(_overlap(c, s, 1e-3) for c in outer for s in stairs), "a column stands in a stair"
+    assert max(abs(v) for c in outer for v in (c[0], c[3] if len(c) == 6 else c[2])) < m["plate_w"] / 2, "a column passes the facade"
 print(f"FRAME FIT OK - {framed} buildings, {stood} columns: corridors, doors, stairs and lifts all clear")

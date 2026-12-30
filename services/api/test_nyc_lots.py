@@ -87,13 +87,29 @@ with TestClient(app) as c:
     assert r["lot"] is None and len(r["candidates"]) == 1, r
 
     # input cannot reach the query as syntax
-    answer[:] = [[], []]
-    c.get("/opendata/nyc-lot", params={"address": "1 O'Brien%_ St' or 1=1 --"})
-    assert all("%_" not in w and "1=1" not in w for w in calls[-2:]) and "O''BRIEN" in calls[-1], calls[-2:]
+    assert r["near"] is True, r
 
-    answer[:] = [[], []]
+    # the number is inside a lot filed under another one: 350 5 Avenue is on the lot the city calls 338
+    row = lambda no, bbl, area="9000": {**BROADWAY, "address": f"{no} 5 AVENUE", "bbl": bbl, "lotarea": area}   # noqa: E731
+    answer[:] = [[], [], [row(330, "1008340048"), row(338, "1008350041"), row(349, "1008630081"), row(352, "1", "0"),
+                          row(358, "1008360035")]]
+    r = c.get("/opendata/nyc-lot", params={"address": "350 5th Ave, Manhattan"}).json()
+    assert calls[-1] == "address like '3__ 5 AVENUE' and borough='MN'", calls[-1]
+    assert r["lot"] is None and r["near"] and [x["address"][:3] for x in r["candidates"]] == ["338", "358", "330"], r
+    answer[:] = [[], [], []]
+    r = c.get("/opendata/nyc-lot", params={"address": "83-28 268th St, Queens"}).json()
+    assert calls[-1] == "address like '83-__ 268 STREET' and borough='QN'" and not r["near"], (calls[-1], r)
+    # a second row with no land (319 5 Avenue has one) does not make the address ambiguous
+    answer[:] = [[row(319, "1008629001", "0"), row(319, "1008620001")]]
+    assert c.get("/opendata/nyc-lot", params={"address": "319 5 Avenue"}).json()["lot"]["bbl"] == "1008620001"
+
+    answer[:] = [[], [], []]
+    c.get("/opendata/nyc-lot", params={"address": "1 O'Brien%_ St' or 1=1 --"})
+    assert all("%_" not in w and "1=1" not in w for w in calls[-3:-1]) and "O''BRIEN" in calls[-1], calls[-3:]
+
+    answer[:] = [[], [], []]
     c.get("/opendata/nyc-lot", params={"address": "123 " + "A" * 35 + "'S STREET"})
-    assert calls[-1].count("'") % 2 == 0, ("unterminated literal", calls[-1])
+    assert all(w.count("'") % 2 == 0 for w in calls[-3:]), ("unterminated literal", calls[-1])
     # a lot split between two residence districts takes neither one's height or yards
     answer[:] = [[{**EAST19, "zonedist1": "R8A", "zonedist2": "R6B"}]]
     two = c.get("/opendata/nyc-lot", params={"bbl": "3051500041"}).json()["lot"]
