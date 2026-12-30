@@ -85,7 +85,7 @@ def start_package(body: PackageIn):
             or (r.lot_area or 0) > 22_500 or r.far > 15 or not 0 < (r.height_limit or 1e9) <= 80 \
             or r.floor_to_floor < 2.5 or r.bay_m < 5 or not 25 <= r.avg_unit_m2 <= 200:
         raise HTTPException(422, "Ask for a package with one of the options this page offered.")
-    r = r.model_copy(update={"units": True, "core": True, "envelope": True, "frame": r.unit_layout != "walkup",
+    r = r.model_copy(update={"units": True, "core": True, "envelope": True, "rooms": True, "frame": r.unit_layout != "walkup",
                              "unit_layout": "walkup" if r.unit_layout == "walkup" else "corridor", "parking": 0})
     name = " ".join(re.sub(r"[^\w .,&'-]", " ", body.name).split()).strip("-' ") or "First study"
     if not _BUILDING.acquire(timeout=20):

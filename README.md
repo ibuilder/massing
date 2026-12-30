@@ -198,7 +198,7 @@ Highlights, all **built and verified** in this repo unless noted:
   part of, and neither is picked for you. Generated residential floors are then measured
   against cited NYC building, fire and energy code sections, reported as `ok`, `fail` or `verify`.
 - **Start page (`/start.html`)** — describe an apartment building, give a lot size or New York address, and see up to
-  three that fit, each with 3D, floor plans, cost and return. Download one as an IFC model, drawings, pro forma
+  three that fit, each with 3D, room-by-room floor plans, cost and return. Download one as an IFC model, drawings, pro forma
   workbook and draft trade scopes, or save it as a project. Lots from
   about 18 ft wide get a one-stair walk-up. Open to anyone; nothing is stored unless a project is saved.
 - **LOD-500 / turnover (field-verified as-built)** — stamp elements **field-verified as-built**
