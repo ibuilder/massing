@@ -21,6 +21,19 @@ documented arguments was refused. It now uses the SDK's low-level server, which 
   every project. Set `AEC_MCP_USER=api-key` if full access is what you want.
 - An unexpected error reaches the agent as its type only. The detail goes to the server log.
 
+### SMALL-LOT — narrow lots get a building
+
+**Added: one-stair walk-ups.** The start page needed about 33 ft of width for two stairs and an elevator, so a
+typical 20 or 25 ft New York lot got nothing. Lots from about 18 to 33 ft now get walk-ups of up to four floors
+in New York and three elsewhere, with one or two apartments a floor. Where both kinds fit, both compete. The side
+walls carry the floors and have no windows. The price, 3D view, plans, IFC model and drawings share one layout.
+
+**Added: code checks for one stair.** The New York screen measures a walk-up on floors, floor area, apartments a
+floor, walking distance and the elevator rule. One stair is always reported as `verify`, never as `ok`: construction
+type and ground-floor access still need a professional.
+
+**Fixed: a deep building's plan said the street was at the bottom.** Those plans are drawn lying down, with the
+street at the left. The caption now says so, and apartment names sit in the middle of the room.
 ### Security: a project could be pointed at any file on the server
 
 **Fixed: arbitrary file read through `Project.source_ifc`** (CWE-73). Creating or patching a project stored whatever
@@ -33,6 +46,13 @@ another project's model. Reported privately by Ugur Celik ([@ucsurf](https://git
 - With RBAC on, the download, container, closeout and shared model readers refuse a bad path that is already stored.
 - With RBAC on, startup logs a `SECURITY` line naming projects whose stored path is not their own model. **After
   upgrading, check the log for it.** Some analysis routes read the stored path directly, so clear any row it names.
+
+### FACADE-SCOPE — the facade and the stairs get a trade
+
+**Added: choose the exterior wall and who builds the stairs.** No trade package carried either. The Trade scopes
+panel now asks, and updates only the packages the answer affects: curtain wall or windows in the glazing scope,
+wall panels in Division 07, or a new Masonry package; stairs with Metals or with Concrete. Other edits are kept.
+A package that is closed or has a bid is never rewritten.
 
 ### Four dependency updates
 

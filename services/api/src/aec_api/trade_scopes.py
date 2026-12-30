@@ -12,7 +12,8 @@ to the building itself. Three steps, each usable alone:
 **Every package says why it exists.** A model at this stage draws concrete and doors, not wiring, so a
 package is `model` when elements back it and `building type` when the trade is needed but not drawn.
 Choices the model cannot settle (facade system, fire pump, foundations) come back as `decisions`; they are
-never defaulted into somebody's contract. Coverage reports what the documents say. Buyout decides.
+never defaulted into somebody's contract. `choose` settles two of them, the exterior wall and the stairs,
+and rewrites only the lines that turn on the choice. Coverage reports what the documents say. Buyout decides.
 """
 from __future__ import annotations
 
@@ -22,8 +23,11 @@ from typing import Any
 from sqlalchemy.orm import Session
 
 from . import modules as me
+from . import scope_choices as sc
 from . import scope_library as sl
-from .scope_sections import SECTIONS
+from .scope_sections import SECTIONS as _CATALOG
+
+SECTIONS = sorted([*_CATALOG, *sc.SECTIONS], key=lambda s: s["code"])
 
 #: IBC high-rise: an occupied floor more than 75 ft above fire-department access.
 HIGH_RISE_M = 22.86
@@ -56,6 +60,9 @@ TRADES: list[tuple[str, str, str, str, str | None]] = [
     ("32", "Paving and Site Improvements", "Paving", "Civil", None),
     ("33", "Site Utilities", "Site Utilities", "Civil", None),
 ]
+
+#: Needed only when the exterior wall is masonry, which the model does not say.
+MASONRY = ("04", "Masonry", "Masonry", "Architectural", None)
 
 #: Which IFC classes are evidence for a trade. Anything absent here rests on the building type.
 _EVIDENCE: dict[str, tuple[str, ...]] = {
@@ -106,7 +113,8 @@ def building_facts(model: Any) -> dict[str, Any]:
 def needed(facts: dict) -> list[dict[str, Any]]:
     """The trades this building needs, each with its basis and the reason in words."""
     out = []
-    for div, name, trade, disc, code in TRADES:
+    trades = sorted([*TRADES, MASONRY]) if facts.get("wall_system") == "masonry" else TRADES
+    for div, name, trade, disc, code in trades:
         n = sum(facts["counts"].get(c, 0) for c in _EVIDENCE.get(div, ()))
         if (div == "14" and not facts["elevators"]) or (div == "11" and not facts["units"]):
             continue
@@ -124,10 +132,15 @@ def _rules(f: dict) -> dict[str, tuple[bool, str]]:
     tall = "over 75 ft to the top floor" if high else "top floor is under 75 ft"
     flat = "apartments" if home else "no apartments in the model"
     stair = "steel stairs in the model" if f["steel_stairs"] else "no steel stairs in the model"
+    wall, by = f.get("wall_system"), f.get("stairs_by")
+    metal_stairs = by == "metals" or (by is None and f["steel_stairs"])
+    said = f"exterior wall chosen: {wall}" if wall else "exterior wall not chosen"
     return {
         **dict.fromkeys(("051200", "052100", "053100", "078100"), (steel, frame)),
-        "055100": (f["steel_stairs"], stair), "055213": (bool(f["stairs"]), "stair railings"),
+        "055100": (metal_stairs, f"stairs by {by}" if by else stair), "055213": (bool(f["stairs"]), "stair railings"),
         **dict.fromkeys(("062023", "064116", "093013"), (home, flat)),
+        "074200": (wall == "panel", said), "084413": (wall == "curtain_wall", said),
+        "085113": (wall in ("masonry", "panel"), said),
         "071300": (bool(f["elevators"]), "elevator pit" if f["elevators"] else "no elevator"),
         "102113": (not home, "private bathrooms" if home else "shared toilet rooms"),
         "101400": (True, "room and exit signs"),
@@ -153,6 +166,7 @@ def clauses_for(division: str, facts: dict) -> list[str]:
     """Exhibit A clause ids for a trade: the library's defaults, adjusted to the building."""
     home, steel, high = bool(facts["units"]), facts["steel_frame"], facts["high_rise"]
     toggles = {
+        **sc.toggles(facts.get("wall_system"), facts.get("stairs_by")),
         "d05.incl.structural_steel": steel, "d05.incl.connection_design": steel,
         "d05.incl.erection_engineering": steel, "d05.excl.fireproofing": steel, "d07.incl.fireproofing": steel,
         "d09.incl.tile": home, "d10.incl.signage_permits": True, "d26.incl.generator": high,
@@ -166,11 +180,17 @@ def clauses_for(division: str, facts: dict) -> list[str]:
 
 def decisions(facts: dict) -> list[str]:
     """What the model cannot settle and somebody must, before these scopes go out."""
-    out = ["Exterior wall system: masonry, panel or curtain wall. No package carries the facade cladding yet.",
+    wall = facts.get("wall_system")
+    first = "Exterior wall system: masonry, panel or curtain wall. No package carries the facade cladding yet."
+    if wall:
+        first = "" if wall == "curtain_wall" else (
+            f"Wall behind the {'masonry' if wall == 'masonry' else 'panels'}: studs and sheathing, or block. "
+            "No package names it yet.")
+    out = [*([first] if first else []),
            "Foundations: earthwork assumes ordinary excavation. Piles or piers need the geotechnical report.",
            "Fire pump: depends on the hydrant flow test. If one is needed, add it to Fire Protection and Electrical.",
            "Existing structures: if the lot has a building, add a demolition and abatement package."]
-    if not facts["steel_stairs"] and facts["stairs"]:
+    if not facts.get("stairs_by") and not facts["steel_stairs"] and facts["stairs"]:
         out.append("Stairs: the model does not show steel stairs, so no package has a stair section, but the "
                    "Metals clause for miscellaneous metals still names stairs. Settle who builds them.")
     return out
@@ -226,18 +246,53 @@ def _packages(db: Session, pid: str) -> list[dict[str, Any]]:
         out.append({"id": r["id"], "ref": r.get("ref"), "name": d.get("name") or r.get("ref") or "package",
                     "trade": d.get("trade"), "division": _division(d), "sections": package_sections(d, numbers),
                     "clauses": [c for c in d.get("scope_clauses") or [] if isinstance(c, str)],
-                    "budget": d.get("budget"), "basis": d.get("scope_basis")})
+                    "budget": d.get("budget"), "basis": d.get("scope_basis"), "state": r.get("workflow_state"),
+                    "choice": {k: d[k] for k, options in sc.CARRIER.items() if d.get(k) in options}})
     return out
 
 
+def choices(pkgs: list[dict]) -> dict[str, str | None]:
+    """The choices made so far. Each is stored on the package that carries it, so deleting that package
+    reopens the question instead of leaving an answer nobody is contracted for."""
+    made: dict[str, str | None] = dict.fromkeys(sc.CARRIER)
+    for p in pkgs:
+        made |= p["choice"]
+    return made
+
+
+def _spec_row(db: Session, pid: str, code: str, div: str, package: str, by_code: dict[str, str], discipline: str,
+              actor: str, party: str | None) -> dict[str, str]:
+    """The package's line for a section, opening the specification record or claiming an unclaimed one."""
+    s = _BY_CODE[code]
+    own = s["division"] == div
+    if code not in by_code:
+        by_code[code] = me.create_record(db, "spec_section", pid, {"data": {
+            "section_number": section_number(code), "title": s["title"],
+            "division": f"{s['division']} — {sl.division_name(s['division'])}", "discipline": discipline,
+            **({"bid_package": package} if own else {})}}, actor, party, commit=False)["id"]
+    elif own:                                        # another trade cited it first; its owner claims it now
+        cur = me.get_record(db, "spec_section", pid, by_code[code])
+        if not (cur.get("data") or {}).get("bid_package"):
+            me.update_record(db, "spec_section", pid, by_code[code], {"bid_package": package}, actor, party,
+                             commit=False)
+    return {"spec_section": by_code[code], "note": s["title"] if own else f"{s['title']} (this trade's own work)"}
+
+
+def _by_code(db: Session, pid: str) -> dict[str, str]:
+    return {"".join(_codes(n)[:1]): i for i, n in _section_numbers(db, pid).items() if _codes(n)}
+
+
 def create(db: Session, pid: str, facts: dict, actor: str, party: str | None = "GC", *,
-           new_cost_codes: bool = False) -> dict[str, Any]:
+           new_cost_codes: bool = False, only: set[str] | None = None) -> dict[str, Any]:
     """Write a bid package for every needed trade that has none. Existing packages are never touched, so
     this is safe to run again after the model changes. The caller owns the commit.
 
     `new_cost_codes` also opens a cost code for a trade that has none, with no budget against it. Only a
-    freshly generated project asks for that: on a real job the chart of accounts is the user's."""
-    present = {p["division"] for p in _packages(db, pid)}
+    freshly generated project asks for that: on a real job the chart of accounts is the user's.
+    `only` limits it to those divisions."""
+    pkgs = _packages(db, pid)
+    present = {p["division"] for p in pkgs}
+    facts = {**choices(pkgs), **facts}
     codes = {str((r.get("data") or {}).get("code") or ""): r["id"]
              for r in me.list_records(db, "cost_code", pid, limit=100_000)} if "cost_code" in me.TABLES else {}
     budgets: dict[str, float] = {}
@@ -245,10 +300,11 @@ def create(db: Session, pid: str, facts: dict, actor: str, party: str | None = "
         for r in me.list_records(db, "budget", pid, limit=100_000):
             d = r.get("data") or {}
             budgets[str(d.get("cost_code") or "")] = float(d.get("revised") or 0)
-    by_code = {"".join(_codes(n)[:1]): i for i, n in _section_numbers(db, pid).items() if _codes(n)}
+    by_code = _by_code(db, pid)
     made, skipped = [], []
     todo = needed(facts)
     disc = {t["division"]: t["discipline"] for t in todo}
+    todo = [t for t in todo if only is None or t["division"] in only]
     for t in todo:
         div = t["division"]
         if div in present:
@@ -267,26 +323,94 @@ def create(db: Session, pid: str, facts: dict, actor: str, party: str | None = "
         if cc:
             data.update(cost_code=cc, budget=budgets.get(cc) or None)
         rec = me.create_record(db, "bid_package", pid, {"data": data}, actor, party, commit=False)
-        rows = []
-        for code in sections_for(div, facts):
-            s = _BY_CODE[code]
-            if code not in by_code:
-                by_code[code] = me.create_record(db, "spec_section", pid, {"data": {
-                    "section_number": section_number(code), "title": s["title"],
-                    "division": f"{s['division']} — {sl.division_name(s['division'])}",
-                    "discipline": disc.get(s["division"], t["discipline"]),
-                    **({"bid_package": rec["id"]} if s["division"] == div else {}),
-                }}, actor, party, commit=False)["id"]
-            elif s["division"] == div:               # another trade cited it first; its owner claims it now
-                cur = me.get_record(db, "spec_section", pid, by_code[code])
-                if not (cur.get("data") or {}).get("bid_package"):
-                    me.update_record(db, "spec_section", pid, by_code[code], {"bid_package": rec["id"]},
-                                     actor, party, commit=False)
-            rows.append({"spec_section": by_code[code],
-                         "note": s["title"] if s["division"] == div else f"{s['title']} (this trade's own work)"})
+        rows = [_spec_row(db, pid, code, div, rec["id"], by_code,
+                          disc.get(_BY_CODE[code]["division"], t["discipline"]), actor, party)
+                for code in sections_for(div, facts)]
         me.update_record(db, "bid_package", pid, rec["id"], {"spec_sections": rows}, actor, party, commit=False)
         made.append(t["name"])
     return {"created": made, "already_present": skipped, "decisions": decisions(facts)}
+
+
+class ScopesOut(Exception):
+    """The choice would rewrite a package bidders have already priced."""
+
+
+def choose(db: Session, pid: str, facts: dict, actor: str, party: str | None = "GC", *, wall_system: str | None = None,
+           stairs_by: str | None = None) -> dict[str, Any]:
+    """Record a choice and rewrite the packages it touches: only the sections and clauses that differ
+    between the old answer and the new one, so other edits to a package survive. The package that carries
+    the work is written if the project has none. Raises `ScopesOut`, before writing anything, when an
+    affected package is closed or has a bid. The caller owns the commit."""
+    pkgs = _packages(db, pid)
+    old = choices(pkgs)
+    new = old | {k: v for k, v in (("wall_system", wall_system), ("stairs_by", stairs_by)) if v}
+    moved = [k for k in new if new[k] != old[k]]
+    before, after = {**facts, **old}, {**facts, **new}
+    edits: list[tuple[dict, set[str], set[str], set[str], set[str]]] = []
+    carriers = {k: sc.CARRIER[k][str(new[k])] for k in moved}
+    first: dict[str, dict] = {}
+    for p in pkgs:
+        div = p["division"]
+        lead = bool(div) and first.setdefault(div, p) is p           # a second package never gains the work too
+        add_s = drop_s = add_c = drop_c = set()
+        if div and div != "04":                                      # a masonry package may hold other masonry
+            s0, s1 = set(sections_for(div, before)), set(sections_for(div, after))
+            c0, c1 = set(clauses_for(div, before)), set(clauses_for(div, after))
+            held = set(p["clauses"] or (c["id"] for c in sl.exhibit_clauses(None, p["trade"])))
+            drop_s, drop_c = (s0 - s1) & set(p["sections"]), (c0 - c1) & held
+            if lead:
+                add_s, add_c = s1 - s0 - set(p["sections"]), c1 - c0 - held
+        mark = any(k in p["choice"] or (lead and carriers[k] == div) for k in moved)
+        if add_s or drop_s or add_c or drop_c or mark:
+            edits.append((p, add_s, drop_s, add_c, drop_c))
+    bids = {str((r.get("data") or {}).get("package") or "") for r in
+            me.list_records(db, "bid_submission", pid, limit=100_000)} if "bid_submission" in me.TABLES else set()
+    if out := [p["name"] for p, *_ in edits if p["id"] in bids or p["state"] not in (None, "open")]:
+        raise ScopesOut(", ".join(out))
+
+    made = create(db, pid, after, actor, party, only=set(carriers.values()) - set(first))["created"]
+    by_code = _by_code(db, pid)
+    disc = {t["division"]: t["discipline"] for t in needed(after)}
+    for p, add_s, drop_s, add_c, drop_c in edits:
+        patch: dict[str, Any] = {k: None for k in moved if k in p["choice"]}
+        if add_s or drop_s:
+            raw = (me.get_record(db, "bid_package", pid, p["id"]).get("data") or {}).get("spec_sections")
+            rows = raw if isinstance(raw, list) else [{"note": str(raw)}] if raw else []
+            numbers = _section_numbers(db, pid)
+            keep = []
+            for row in rows:
+                held_codes = package_sections({"spec_sections": [row]}, numbers)
+                if not (held_codes and set(held_codes) <= drop_s):
+                    keep.append(row)
+            patch["spec_sections"] = keep + [_spec_row(db, pid, c, p["division"], p["id"], by_code,
+                                                       disc.get(p["division"], "Architectural"), actor, party)
+                                             for c in sorted(add_s)]
+            for c in drop_s & set(by_code):                          # the specification no longer has an owner
+                spec = me.get_record(db, "spec_section", pid, by_code[c])
+                if (spec.get("data") or {}).get("bid_package") == p["id"]:
+                    me.update_record(db, "spec_section", pid, by_code[c], {"bid_package": None}, actor, party,
+                                     commit=False)
+        if add_c or drop_c:
+            patch["scope_clauses"] = _reworded(p, add_c, drop_c)
+        me.update_record(db, "bid_package", pid, p["id"], patch, actor, party, commit=False)
+    now = {}
+    for p in _packages(db, pid):
+        now.setdefault(p["division"], p["id"])
+    for k, div in carriers.items():
+        me.update_record(db, "bid_package", pid, now[div], {k: new[k]}, actor, party, commit=False)
+    return {"changed": [p["name"] for p, *_ in edits], "created": made}
+
+
+def _reworded(p: dict, add: set[str], drop: set[str]) -> list[str]:
+    """The package's clauses with some swapped. A new clause joins the end of its own category, because the
+    exhibit numbers clauses by category in the order they come. A package that never chose clauses prints
+    its trade's defaults, so those are the starting point."""
+    ids = [i for i in p["clauses"] or [c["id"] for c in sl.exhibit_clauses(None, p["trade"])] if i not in drop]
+    kind = {c["id"]: c["category"] for c in sl.CLAUSES}
+    for i in [c["id"] for c in sl.CLAUSES if c["id"] in add]:
+        same = [n for n, x in enumerate(ids) if kind.get(x) == kind[i]]
+        ids.insert(same[-1] + 1 if same else (0 if kind[i] == "Scope" else len(ids)), i)
+    return ids
 
 
 # --- the check ---------------------------------------------------------------
@@ -310,6 +434,8 @@ def coverage(db: Session, pid: str, facts: dict | None) -> dict[str, Any]:
     the packages with each other, and says that it could not test for missing trades."""
     pkgs = _packages(db, pid)
     known = [p for p in pkgs if p["division"]]
+    made = choices(pkgs)
+    facts = {**made, **facts} if facts else None
     present = {p["division"] for p in known}
     claims: dict[str, list[str]] = {}
     for p in pkgs:
@@ -354,6 +480,10 @@ def coverage(db: Session, pid: str, facts: dict | None) -> dict[str, Any]:
                                  "text": c["body"]})
             if re.search(r"\bby others\b", c["body"]) and not handed_to(c["body"]):
                 unnamed.append({"package": p["name"], "text": c["body"]})
+    decide = decisions(facts) if facts else []
+    if made["wall_system"] not in (None, "masonry") and "04" in present:
+        decide.insert(0, "Masonry still has a package, but the exterior wall is no longer masonry. Delete it unless "
+                         "the building has other masonry.")
     found = len(missing) + len(gaps) + len(seam_gaps) + len(overlaps) + len(handoffs)
     return {
         "packages": [{k: p[k] for k in ("id", "ref", "name", "trade", "division", "budget", "basis")}
@@ -364,7 +494,7 @@ def coverage(db: Session, pid: str, facts: dict | None) -> dict[str, Any]:
         "same_division": [{"division": d, "packages": n} for d, n in sorted(twice.items()) if len(n) > 1],
         "unrecognised": [p["name"] for p in pkgs if not p["division"]],
         "unbudgeted": [p["name"] for p in pkgs if not p["budget"]],
-        "decisions": decisions(facts) if facts else [],
+        "decisions": decide, "choices": made,
         "note": "Advisory. It compares what the scopes say with the building and the section catalog; it does "
                 "not read drawings or specifications. A contractor or estimator should review every scope, and a "
                 "lawyer every contract, before it goes out.",

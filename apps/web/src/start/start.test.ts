@@ -6,7 +6,7 @@ import { HttpError } from "../api/httpCore";
 import type { NycLot } from "../api/types";
 
 vi.mock("./model3d", () => ({ mountModel: () => () => undefined }));
-import { drawFloor, drawLot } from "./draw";
+import { drawFloor, drawLot, lyingDown } from "./draw";
 import { mountStart } from "./start";
 
 const floor = (bedrooms: number): StartFloor => ({ units: [{ rect: [-14, 1, -4, 10], area_m2: 85, bedrooms }], corridor: [-14, -1, 14, 1],
@@ -17,7 +17,7 @@ const option = (over: Partial<StartOption> = {}): StartOption => ({
   avg_unit_sf: 823, far_used: 2.25, notes: ["<img src=x>"], plate: [28, 20], floor_height_m: 3.1,
   layouts: [floor(2), floor(1)], layout_of: [0, 0, 0, 1],
   cost: 12_774_705, equity: 5e6, rent_year: 880_000, pencils: false, exit_cap: 0.05, yield_on_cost: 0.0404, irr: 0, equity_multiple: 1,
-  request: { far: 2.25 }, ...over });
+  request: { far: 2.25 }, walkup: false, ...over });
 const brief = { units: 30, floors: null, avg_unit_m2: 85, heard: ["30 apartments"], not_drawn: ["a ground-floor shop or cafe"], other_use: null };
 
 const lot = (over: Partial<NycLot> = {}): NycLot => ({ bbl: "3018180001", address: "645 MADISON STREET", borough: "Brooklyn", zip: "11221",
@@ -158,5 +158,16 @@ describe("start page", () => {
     expect(drawFloor(option())!.textContent).toContain("2 bedroom");
     expect(drawFloor(option(), option().layouts[1])!.textContent).toContain("1 bedroom");
     expect(drawFloor(option({ layouts: [] }))).toBeNull();
+    // a walk-up: no elevator cross, a way in at the ground floor, and a label clear of the stair
+    const flat = floor(2), svg = drawFloor(option({ walkup: true, layouts: [{ ...flat, lift: null, stairs: [[-14, 1, -11, 5]], entry: [-14, -9, -12, 1],
+      units: [{ ...flat.units[0]!, poly: [[-4, 1], [-4, 10], [-14, 10], [-14, 5], [-11, 5], [-11, 1]] }] }] }))!;
+    expect(svg.getAttribute("aria-label")).toContain("one stair and no elevator");
+    expect(svg.querySelectorAll("rect")).toHaveLength(5);
+    expect(Number(svg.querySelector("text")!.getAttribute("x"))).toBeGreaterThan(-11);
+    // a deep plan lies down with the street at the left, and an empty room is labelled in its middle
+    const deep = option({ plate: [8, 20], layouts: [{ ...flat, walls: [], units: [{ rect: [-4, -10, 4, 0], area_m2: 80, bedrooms: 1 }] }] });
+    expect([lyingDown(deep), lyingDown(option())]).toEqual([true, false]);
+    const label = drawFloor(deep)!.querySelector("text")!;
+    expect([label.getAttribute("x"), label.getAttribute("y")].map(Number)).toEqual([-5, 0]);
   });
 });

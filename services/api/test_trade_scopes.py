@@ -17,8 +17,8 @@ from fastapi.testclient import TestClient  # noqa: E402
 from aec_api import scope_library as sl  # noqa: E402
 from aec_api import trade_scopes as ts  # noqa: E402
 from aec_api.main import app  # noqa: E402
-from aec_api.scope_sections import SECTIONS  # noqa: E402
 
+SECTIONS = ts.SECTIONS
 # --- the catalogs agree with each other
 assert len({s["code"] for s in SECTIONS}) == len(SECTIONS) > 100
 for div, name, trade, _disc, _cc in ts.TRADES:
@@ -26,7 +26,7 @@ for div, name, trade, _disc, _cc in ts.TRADES:
 flat = {"counts": {"IfcSlab": 5}, "units": 20, "parking": 0, "steel_frame": False, "steel_stairs": False,
         "stairs": 4, "elevators": 1, "top_floor_m": 12.0, "high_rise": False}
 ids = {c["id"] for c in sl.CLAUSES}
-for f in (flat, {**flat, "steel_frame": True, "high_rise": True, "parking": 9, "units": 0}):
+for f in (flat, {**flat, "wall_system": "masonry", "stairs_by": "concrete"}, {**flat, "steel_frame": True, "high_rise": True, "parking": 9, "units": 0}):
     assert all(c in ids for d, *_ in ts.TRADES for c in ts.clauses_for(d, f))
     assert set(ts._rules(f)) <= {s["code"] for s in SECTIONS}, "a rule names a section the catalog lacks"
 # the building changes the scope: no structural steel on a concrete frame, no garage paving without parking
@@ -91,6 +91,73 @@ with TestClient(app) as c:
 
     pk = {p["name"]: p for p in clean["packages"]}
 
+    # --- FACADE-SCOPE: the two choices the model cannot make
+    full = {x["id"]: x["body"] for x in sl.CLAUSES}
+
+    def data(name):
+        got = next(r for r in c.get(f"{M}/bid_package?limit=500").json() if r["data"]["name"] == name)
+        return got["data"]
+
+    def held(name):
+        nums = {s["id"]: s["data"]["section_number"] for s in c.get(f"{M}/spec_section?limit=500").json()}
+        return {nums[x["spec_section"]] for x in data(name)["spec_sections"]}
+
+    def pick(**kw):
+        r = c.post(f"{B}/scope-choices", json=kw)
+        assert r.status_code == 200, r.text
+        assert r.json()["coverage"]["finding_count"] == 0, (kw, said(r.json()["coverage"]))
+        return r.json()
+
+    DOORS, ROOF = "Doors, Windows and Glazing", "Roofing, Waterproofing and Firestopping"
+    assert clean["choices"] == {"wall_system": None, "stairs_by": None}
+    assert any("Exterior wall" in d for d in clean["decisions"]) and any("Stairs:" in d for d in clean["decisions"])
+    assert c.post(f"{B}/scope-choices", json={"wall_system": "straw"}).status_code == 422
+    assert c.post(f"{B}/scope-choices", json={"wall_sytem": "masonry"}).status_code == 422
+    start = {n: (held(n), data(n)["scope_clauses"]) for n in ("Concrete", "Metals", DOORS, ROOF)}
+    # an edit the user made must survive every choice below
+    own = data(DOORS)["scope_clauses"]
+    c.patch(f"{M}/bid_package/{pk[DOORS]['id']}", json={"scope_clauses": [i for i in own if i != "d08.incl.keying"]})
+
+    r = pick(wall_system="masonry")
+    assert r["created"] == ["Masonry"] and r["changed"] == [DOORS], r
+    assert "04 20 00" in held("Masonry") and "08 51 13" in held(DOORS) and "08 44 13" not in held(DOORS)
+    assert not any("curtain wall" in full[i] for i in data(DOORS)["scope_clauses"]), "glazing still buys a curtain wall"
+    assert r["coverage"]["choices"]["wall_system"] == "masonry"
+    assert not any("Exterior wall system" in d for d in r["coverage"]["decisions"])
+    assert any("Wall behind the masonry" in d for d in r["coverage"]["decisions"])
+
+    r = pick(wall_system="panel", stairs_by="concrete")
+    assert "07 42 00" in held(ROOF) and "05 51 00" not in held("Metals"), r
+    assert "d07.incl.wall_panels" in data(ROOF)["scope_clauses"]
+    assert "d03.incl.concrete_stairs" in data("Concrete")["scope_clauses"]
+    assert not any("stairs" in full[i].lower() for i in data("Metals")["scope_clauses"]
+                   if sl._BY_ID[i]["category"] == "Scope"), "two trades would price the stairs"
+    assert any("Masonry still has a package" in d for d in r["coverage"]["decisions"])   # never deleted for them
+    numbered = [x["number"] for x in sl.numbered(sl.exhibit_clauses(data("Metals")["scope_clauses"], "Metals"))]
+    assert len(set(numbered)) == len(numbered), numbered
+
+    r = pick(wall_system="curtain_wall", stairs_by="metals")
+    assert "08 44 13" in held(DOORS) and "08 51 13" not in held(DOORS) and "07 42 00" not in held(ROOF)
+    assert "05 51 00" in held("Metals") and "d03.incl.pan_fill" in data("Concrete")["scope_clauses"]
+    assert "d08.incl.keying" not in data(DOORS)["scope_clauses"], "the user's own edit was undone"
+    assert held(ROOF) == start[ROOF][0] and sorted(data(ROOF)["scope_clauses"]) == sorted(start[ROOF][1])
+    assert held("Metals") == start["Metals"][0] | {"05 51 00"}
+    assert pick(wall_system="curtain_wall")["changed"] == []                              # the same answer twice
+
+    # a priced package is not rewritten, and nothing else is either
+    was = {n: data(n) for n in ("Concrete", "Metals")}
+    b = c.post(f"{M}/bid_submission", json={"data": {"bidder": "Early Co", "package": pk["Metals"]["id"]}}).json()
+    no = c.post(f"{B}/scope-choices", json={"stairs_by": "concrete"})
+    assert no.status_code == 409 and "Metals" in no.text and was == {n: data(n) for n in was}, no.text
+    assert c.delete(f"{M}/bid_submission/{b['id']}").status_code < 300
+    # the answer lives on the package that carries it: no Metals package, no answer
+    assert c.delete(f"{M}/bid_package/{pk['Metals']['id']}").status_code < 300
+    assert cover()["choices"] == {"wall_system": "curtain_wall", "stairs_by": None}
+    assert pick(stairs_by="metals")["created"] == ["Metals"]
+    pk = {p["name"]: p for p in cover()["packages"]}
+    gone = next(p for p in cover()["packages"] if p["name"] == "Masonry")
+    assert c.delete(f"{M}/bid_package/{gone['id']}").status_code < 300
+
     # 1. drop the electrician: a missing trade, and every "by the Electrical Subcontractor" now points at nobody
     assert c.delete(f"{M}/bid_package/{pk['Electrical']['id']}").status_code < 300
     r = cover()
@@ -139,11 +206,11 @@ with TestClient(app) as c:
     sub = words("subcontract", won.json()["id"])
     assert body["d05.incl.structural_steel"] not in sub and "05 52 13" in sub, "the contract must match the bid"
     picked = c.get(f"/projects/{pid}/contracts/subcontract/{won.json()['id']}/exhibit").json()["clauses"]
-    assert picked == ts.clauses_for("05", flat), picked                      # what the composer opens on
+    assert picked == ts.clauses_for("05", {**flat, "stairs_by": "metals"}), picked                      # what the composer opens on
     loose = c.post(f"{M}/subcontract", json={"data": {"vendor": "Other", "trade": "Metals"}}).json()
     assert body["d05.incl.structural_steel"] in words("subcontract", loose["id"])    # the trade default still works
     for doc in ("agreement", "exhibit"):
         pdf = c.get(f"/projects/{pid}/contracts/subcontract/{won.json()['id']}/document.pdf?doc={doc}")
         assert pdf.status_code == 200 and pdf.content[:4] == b"%PDF", pdf.text[:200]
     print(f"TRADE-SCOPES OK - {len(ts.TRADES)} trades written from the model; missing trade, hand-off, gap, "
-          "dropped firestopping and double-buy each found; contract matches the bid package")
+          "dropped firestopping and double-buy each found; wall and stair choices rewrite only their lines; contract matches the bid package")

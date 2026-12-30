@@ -4,9 +4,14 @@
  *  claimed when the building was actually read: without a model a missing trade cannot be seen, and the
  *  panel says that instead of showing a clean result. */
 import type { ApiClient } from "../../api/client";
-import type { ScopeCoverage } from "../../api/procurement";
+import type { ScopeChoices, ScopeCoverage } from "../../api/procurement";
 
-type Api = Pick<ApiClient, "scopeCoverage" | "writeTradeScopes" | "exhibitDocxUrl">;
+type Api = Pick<ApiClient, "scopeCoverage" | "writeTradeScopes" | "setScopeChoices" | "exhibitDocxUrl">;
+
+const CHOICES: { key: keyof ScopeChoices; label: string; options: [string, string][] }[] = [
+  { key: "wall_system", label: "Exterior wall", options: [["masonry", "Masonry"], ["panel", "Wall panels"], ["curtain_wall", "Curtain wall"]] },
+  { key: "stairs_by", label: "Stairs", options: [["metals", "Metal, by Metals"], ["concrete", "Concrete, by Concrete"]] },
+];
 
 /** Every finding as one sentence, most costly first. */
 export function findings(c: ScopeCoverage): string[] {
@@ -45,12 +50,43 @@ export function renderTradeScopes(host: HTMLElement, api: Api, pid: string,
     d.appendChild(s); rows.forEach((r) => line(d, r)); body.appendChild(d);
   };
 
+  const note = (text: string, color = "") => {
+    const d = document.createElement("div"); d.className = "meta"; d.textContent = text;
+    if (color) d.style.color = color;
+    body.prepend(d);
+  };
+  const pickers = (c: ScopeCoverage) => {
+    const row = document.createElement("div"); row.style.cssText = "display:flex;gap:12px;flex-wrap:wrap;margin:4px 0";
+    for (const { key, label, options } of CHOICES) {
+      const wrap = document.createElement("label"); wrap.className = "meta"; wrap.textContent = `${label} `;
+      const sel = document.createElement("select"); sel.dataset.choice = key;
+      const now = c.choices[key] ?? "";
+      for (const [value, text] of now ? options : [["", "Not decided"], ...options]) {
+        const o = document.createElement("option"); o.value = value!; o.textContent = text!; sel.appendChild(o);
+      }
+      sel.value = now;
+      sel.onchange = async () => {
+        const all = [...row.querySelectorAll("select")]; all.forEach((s) => { s.disabled = true; });
+        try {
+          const r = await api.setScopeChoices(pid, { [key]: sel.value });
+          show(r.coverage);
+          const did = [r.created.length ? `Added: ${r.created.join(", ")}.` : "", r.changed.length ? `Updated: ${r.changed.join(", ")}.` : ""];
+          note(did.filter(Boolean).join(" ") || "Nothing needed to change.");
+          onChange();
+        } catch (e) { show(c); note((e as Error).message, "var(--status-crit)"); }
+      };
+      wrap.appendChild(sel); row.appendChild(wrap);
+    }
+    body.appendChild(row);
+  };
+
   const show = (c: ScopeCoverage) => {
     body.replaceChildren();
     if (!c.packages.length) {
       line(body, "No trade packages yet. Generate or upload a model, then write the scopes.");
       return;
     }
+    if (c.model_checked) pickers(c);
     const f = findings(c);
     if (f.length) f.forEach((t) => line(body, t, "var(--status-warn)"));
     else if (c.model_checked) line(body, `${c.packages.length} packages. No gaps or double-buys found.`, "var(--status-good)");
@@ -81,9 +117,7 @@ export function renderTradeScopes(host: HTMLElement, api: Api, pid: string,
     try {
       const r = await api.writeTradeScopes(pid);
       show(r.coverage);
-      const said = document.createElement("div"); said.className = "meta";
-      said.textContent = r.created.length ? `Added: ${r.created.join(", ")}.` : "Every trade already has a package. Nothing changed.";
-      body.prepend(said);
+      note(r.created.length ? `Added: ${r.created.join(", ")}.` : "Every trade already has a package. Nothing changed.");
       if (r.created.length) onChange();
     } catch (e) { fail(e); } finally { write.disabled = false; }
   };

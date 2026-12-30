@@ -212,6 +212,9 @@ export interface TradeScopesWritten {
   created: string[]; already_present: string[]; decisions: string[]; coverage: ScopeCoverage;
 }
 
+/** The two scope choices a model cannot settle. Null until somebody picks. */
+export interface ScopeChoices { wall_system: "masonry" | "panel" | "curtain_wall" | null; stairs_by: "metals" | "concrete" | null }
+
 interface SectionFinding { section: string; title: string; division: string; packages: string[] }
 /** What `/bidding/scope-coverage` found. `model_checked` false means missing trades could not be tested. */
 export interface ScopeCoverage {
@@ -224,8 +227,11 @@ export interface ScopeCoverage {
   handoffs: { package: string; division: string; division_name: string | null; text: string }[];
   by_others: { package: string; text: string }[];
   same_division: { division: string; packages: string[] }[];
-  unrecognised: string[]; unbudgeted: string[]; decisions: string[]; note: string;
+  unrecognised: string[]; unbudgeted: string[]; decisions: string[]; choices: ScopeChoices; note: string;
 }
+
+/** What a choice did: packages reworded, packages written, and the checked result. */
+export interface ScopeChoiceMade { changed: string[]; created: string[]; coverage: ScopeCoverage }
 
 export function withProcurement<TBase extends Ctor<HttpCore>>(Base: TBase) {
   return class Procurement extends Base {
@@ -456,6 +462,11 @@ export function withProcurement<TBase extends Ctor<HttpCore>>(Base: TBase) {
   writeTradeScopes(pid: string) {
     return this.json<TradeScopesWritten>(
       `/projects/${pid}/bidding/trade-scopes`, { method: "POST" });
+  }
+  /** setScopeChoices — pick the wall system or who builds the stairs; rewrites only the packages it touches. */
+  setScopeChoices(pid: string, choice: Partial<ScopeChoices>) {
+    return this.json<ScopeChoiceMade>(
+      `/projects/${pid}/bidding/scope-choices`, { method: "POST", body: JSON.stringify(choice) });
   }
   /** inviteBidders — record companies invited to bid on a package. */
   inviteBidders(pid: string, packageId: string, companies: string[]) {

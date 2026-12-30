@@ -43,9 +43,11 @@ export function drawLot(lot: Lot, plate?: [number, number]): SVGElement {
 }
 
 /** Where in a room a label sits clearest: the point farthest from any wall, sideways counting double because
- *  the text is wider than it is tall. The middle of an apartment is usually where its partitions meet. */
+ *  the text is wider than it is tall, and nearest the middle among equals. All in screen directions. */
 function openSpot([x0, y0, x1, y1]: [number, number, number, number], walls: { a: [number, number]; b: [number, number] }[]): [number, number] {
-  let best: [number, number] = [(x0 + x1) / 2, (y0 + y1) / 2], room = -1;
+  const mid: [number, number] = [(x0 + x1) / 2, (y0 + y1) / 2];
+  let best = mid, room = -1;
+  const off = (p: [number, number]) => Math.hypot(p[0] - mid[0], p[1] - mid[1]);
   for (let i = 1; i < 10; i++) for (let j = 1; j < 10; j++) {
     const p: [number, number] = [x0 + (x1 - x0) * i / 10, y0 + (y1 - y0) * j / 10];
     let near = Math.min(p[0] - x0, x1 - p[0], 2 * (p[1] - y0), 2 * (y1 - p[1]));
@@ -54,7 +56,7 @@ function openSpot([x0, y0, x1, y1]: [number, number, number, number], walls: { a
       const t = Math.max(0, Math.min(1, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / len));
       near = Math.min(near, Math.hypot(p[0] - a[0] - t * dx, 2 * (p[1] - a[1] - t * dy)));
     }
-    if (near > room + 1e-6) { room = near; best = p; }
+    if (near > room + 1e-6 || (near > room - 1e-6 && off(p) < off(best))) { room = near; best = p; }
   }
   return best;
 }
@@ -65,18 +67,20 @@ export function floorsOf(o: StartOption, i: number): string {
   return at.length > 1 ? `Floors ${at[0]} to ${at[at.length - 1]}` : `Floor ${at[0] ?? ""}`;
 }
 
+/** A deep, narrow building is easier to read lying down, with the street at the left. */
+export const lyingDown = (o: StartOption): boolean => o.plate[1] > o.plate[0] * 1.3;
+
 /** One planned floor in metres. y runs to the back of the lot in the plan and down on screen, hence the flip:
- *  the street is at the bottom, as it is in the lot drawing. */
+ *  the street is at the bottom, as it is in the lot drawing, unless the plan is `lyingDown`. */
 export function drawFloor(o: StartOption, fl: StartFloor | undefined = o.layouts[0]): SVGElement | null {
   if (!fl) return null;
   const [w, d] = o.plate, pad = 0.6;
-  // a deep, narrow building is easier to read lying down
-  const turn = d > w * 1.3;
+  const turn = lyingDown(o);
   const svg = document.createElementNS(NS, "svg");
   const [W, H] = turn ? [d, w] : [w, d];
   svg.setAttribute("viewBox", `${-W / 2 - pad} ${-H / 2 - pad} ${W + 2 * pad} ${H + 2 * pad}`);
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", `${floorsOf(o, o.layouts.indexOf(fl))}: ${fl.units.length} ${fl.units.length === 1 ? "apartment" : "apartments"}, an elevator and two stairs`);
+  svg.setAttribute("aria-label", `${floorsOf(o, o.layouts.indexOf(fl))}: ${fl.units.length} ${fl.units.length === 1 ? "apartment" : "apartments"}, ${o.walkup ? "one stair and no elevator" : "an elevator and two stairs"}`);
   const at = ([x, y]: [number, number]): [number, number] => turn ? [y, x] : [x, -y];
   const box = (r: number[], attrs: Attrs) => {
     const [a, b] = [at([r[0]!, r[1]!]), at([r[2]!, r[3]!])];
@@ -90,6 +94,7 @@ export function drawFloor(o: StartOption, fl: StartFloor | undefined = o.layouts
   box([-w / 2, -d / 2, w / 2, d / 2], { fill: "#fffbe8", stroke: INK, "stroke-width": 0.24 });
   box(fl.corridor, { fill: "#e4d284" });
   box(fl.core, { fill: "#e4d284" });
+  if (fl.entry) box(fl.entry, { fill: "#e4d284" });
   for (const s of fl.stairs) {
     box(s, { fill: "none", stroke: INK, "stroke-width": 0.06 });
     const [x0, y0, x1, y1] = s as [number, number, number, number], along = x1 - x0 > y1 - y0;
@@ -99,10 +104,12 @@ export function drawFloor(o: StartOption, fl: StartFloor | undefined = o.layouts
       else line([x0, y0 + i * 0.3], [x1, y0 + i * 0.3], { stroke: INK, "stroke-width": 0.035 });
     }
   }
-  const [l0, l1, l2, l3] = fl.lift as [number, number, number, number];
-  box(fl.lift, { fill: "none", stroke: INK, "stroke-width": 0.06 });
-  line([l0, l1], [l2, l3], { stroke: INK, "stroke-width": 0.05 });
-  line([l0, l3], [l2, l1], { stroke: INK, "stroke-width": 0.05 });
+  if (fl.lift) {
+    const [l0, l1, l2, l3] = fl.lift as [number, number, number, number];
+    box(fl.lift, { fill: "none", stroke: INK, "stroke-width": 0.06 });
+    line([l0, l1], [l2, l3], { stroke: INK, "stroke-width": 0.05 });
+    line([l0, l3], [l2, l1], { stroke: INK, "stroke-width": 0.05 });
+  }
   for (const wl of fl.walls) line(wl.a, wl.b, { stroke: INK, "stroke-width": wl.t, "stroke-linecap": "square" });
   for (const wl of fl.walls) {
     const len = Math.hypot(wl.b[0] - wl.a[0], wl.b[1] - wl.a[1]) || 1;
@@ -115,7 +122,11 @@ export function drawFloor(o: StartOption, fl: StartFloor | undefined = o.layouts
   const size = window.innerWidth < 640 ? Math.max(0.5, Math.min(W / 24, narrowest / 5.6)) : Math.min(0.85, Math.max(0.5, W / 42));
   for (const u of fl.units) {
     const [x0, y0, x1, y1] = u.rect as [number, number, number, number];
-    const c = at(openSpot([x0, y0, x1, y1], fl.walls));
+    // an apartment that steps around the stair is labelled in its part away from the stair
+    const from = u.poly ? Math.max(x0, ...fl.stairs.map((s) => s[2]!)) : x0;
+    const [p, q] = [at([from, y0]), at([x1, y1])];
+    const c = openSpot([Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])],
+      fl.walls.map((wl) => ({ a: at(wl.a), b: at(wl.b) })));
     const base = { x: c[0], "text-anchor": "middle", "font-size": size, "paint-order": "stroke", stroke: "#fffbe8", "stroke-width": size / 3 };
     add(svg, "text", { ...base, y: c[1] }, u.bedrooms ? `${u.bedrooms} bedroom` : "Studio");
     add(svg, "text", { ...base, y: c[1] + size * 1.15 }, `${Math.round(u.area_m2 * 10.7639)} sq ft`);

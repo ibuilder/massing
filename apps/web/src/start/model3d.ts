@@ -36,8 +36,9 @@ export function mountModel(host: HTMLElement, o: StartOption): () => void {
   const slabs: B[] = [], walls: B[] = [], cores: B[] = [], panes: B[] = [];
   for (let i = 0; i <= o.floors; i++) slabs.push([0, i * h - 0.3, 0, w + 0.5, 0.3, d + 0.5, 0]);
   for (let i = 0; i < o.floors; i++) {
-    panes.push([0, i * h, d / 2, w, h - 0.3, 0.08, 0], [0, i * h, -d / 2, w, h - 0.3, 0.08, 0],
-      [w / 2, i * h, 0, 0.08, h - 0.3, d, 0], [-w / 2, i * h, 0, 0.08, h - 0.3, d, 0]);
+    panes.push([0, i * h, d / 2, w, h - 0.3, 0.08, 0], [0, i * h, -d / 2, w, h - 0.3, 0.08, 0]);
+    // a walk-up's side walls are solid and carry the floors
+    (o.walkup ? cores : panes).push([w / 2, i * h, 0, 0.08, h - 0.3, d, 0], [-w / 2, i * h, 0, 0.08, h - 0.3, d, 0]);
     for (const wl of o.layouts[o.layout_of[i] ?? 0]?.walls ?? []) {
       const dx = wl.b[0] - wl.a[0], dy = wl.b[1] - wl.a[1];
       (wl.core ? cores : walls).push([(wl.a[0] + wl.b[0]) / 2, i * h, (wl.a[1] + wl.b[1]) / 2,
@@ -45,7 +46,7 @@ export function mountModel(host: HTMLElement, o: StartOption): () => void {
     }
   }
   const top = o.layouts[o.layout_of[o.floors - 1] ?? 0];
-  if (top) {
+  if (top?.lift) {
     const [x0, y0, x1, y1] = top.lift as [number, number, number, number];
     cores.push([(x0 + x1) / 2, o.floors * h, (y0 + y1) / 2, x1 - x0, 2.4, y1 - y0, 0]);      // the lift overrun
   }
