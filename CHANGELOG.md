@@ -19,6 +19,8 @@ ship the page, leaves the link out.
 **Fixed: a broken public site was only found after a merge.** Pull requests now build the demo and check its size, and
 its budget is worked out from the app's in `bundle-budget.mjs`, so raising one raises both.
 
+**Security: pyarrow 26.0.1** clears a critical flaw in its Brotli decoder (CVE-2026-111497), published after the last merge.
+
 **Fixed: edge columns reached past the facade.** They now stand inside the facade wall, on floors with and without an
 apartment plan, and the second stair and the end apartment's door make room. Existing projects change when regenerated.
 
