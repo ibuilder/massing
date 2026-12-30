@@ -71,6 +71,13 @@ for fw, fd, n, ground, stairs, make in itertools.product(
             a, b = [(jx + s * across[0], jy + s * across[1]) for s in (1, -1)]
             assert any(any(nm == want and inside(*q, s) for nm, s in solid) and any(inside(*r, h) for h in halls)
                        for q, r in ((a, b), (b, a))), (tag, d, end)
+    # risers and facade columns stand clear of every hall, way in and door
+    posts = [("riser", box(p["riser"]))] + [(f"column {k}", box({"cx": x, "cy": y, "w": cl.COLUMN, "d": cl.COLUMN})) for k, (x, y) in enumerate(p["columns"])]
+    for nm, b in posts:
+        for h in halls + ([box(p["lift"])] + [box(s) for s in p["stairs"]] if nm == "riser" else []):
+            assert min(b[2][0], h[2][0]) - max(b[0][0], h[0][0]) < 1e-6 or min(b[2][1], h[2][1]) - max(b[0][1], h[0][1]) < 1e-6, (tag, nm)
+        for d in p["doors"]:
+            assert math.dist((max(b[0][0], min(d["x"], b[2][0])), max(b[0][1], min(d["y"], b[2][1]))), (d["x"], d["y"])) > fl.DOOR_W / 2, (tag, nm, d)
     exits = [d for d in p["doors"] if d.get("name", "").startswith("Stair")]
     assert len(exits) == stairs == len(p["stairs"]), tag
     if stairs == 2:
@@ -93,7 +100,7 @@ for w, d, floors, area, per in ((7.6, 19.8, 6, 55, 2), (7.6, 19.8, 9, 50, 2), (1
     tag = (w, d, floors)
     assert len(plans[1]["units"]) == per, (tag, len(plans[1]["units"]))
     for p in plans:                                        # shafts line up from floor to floor
-        assert p["lift"] == plans[1]["lift"] and p["stairs"] == plans[1]["stairs"] and p["columns"] == plans[1]["columns"], tag
+        assert p["lift"] == plans[1]["lift"] and p["stairs"] == plans[1]["stairs"] and p["columns"] == plans[1]["columns"] and p["riser"] == plans[1]["riser"], tag
     fd_, path = tempfile.mkstemp(suffix=".ifc")
     os.close(fd_)
     try:

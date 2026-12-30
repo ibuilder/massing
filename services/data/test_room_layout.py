@@ -107,6 +107,8 @@ for fw, fd, n, ground, stairs in itertools.product((6.1, 7.62, 9.14, 10.1, 11.3,
     plan = (cl._strip if n == 2 else cl._centre)(fw, fd, n, ground, stairs, 3.1)
     if plan:
         cols = [(x - 0.3, y - 0.3, x + 0.3, y + 0.3) for x, y in plan["columns"]]
+        r = plan["riser"]
+        cols.append((r["cx"] - r["w"] / 2, r["cy"] - r["d"] / 2, r["cx"] + r["w"] / 2, r["cy"] + r["d"] / 2))
         check((fw, fd, n, ground, stairs), rl.add_rooms(plan), fd, cols)
 
 # a wall with many columns along it is split once per column, not doubled by every one of them

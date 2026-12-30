@@ -185,7 +185,7 @@ def compute_massing(p: dict) -> dict[str, Any]:
     units = int(gfa * eff / avg_unit) if avg_unit else 0
 
     return {
-        "lot_area_m2": round(lot_area, 1), "far": far, "far_achieved": round(gfa / lot_area, 2),
+        "lot_area_m2": round(lot_area, 1), "lot_area_exact_m2": lot_area, "far": far, "far_achieved": round(gfa / lot_area, 2),
         "footprint_m2": round(footprint, 1), "plate_w": round(fw, 2), "plate_d": round(fd, 2),
         "floors": floors, "floor_to_floor": f2f, "building_height_m": round(floors * f2f, 1),
         "buildable_gfa_m2": round(gfa, 1), "buildable_gfa_sf": round(gfa * M2_TO_SF),
@@ -587,12 +587,11 @@ def _floor_compact(fac: _ElementFactory, storey, elev, i, fd, plan, col_side):
                 predefined="ELEVATOR", name="Elevator")
     for x, y in plan["columns"]:
         fac.add_column(storey, elev, x, y, side=col_side)
-    # risers stand on the apartment side of the stair, against its far corner
-    x = max(s["cx"] + s["w"] / 2 for s in stairs) + floor_layout.PARTITION
-    back = max(s["cy"] + s["d"] / 2 for s in stairs)
-    fac.add_box("IfcDuctSegment", storey, elev, x + 0.25, back - 0.25, 0.5, 0.5, f2f, name="Supply riser")
-    fac.add_box("IfcPipeSegment", storey, elev, x + 0.15, back - 0.75, 0.3, 0.3, f2f, name="Plumbing riser")
-    fac.add_box("IfcPipeSegment", storey, elev + f2f - 0.7, x + 0.15, 0.0, 0.25, fd * 0.6, 0.25,
+    r = plan["riser"]
+    x, y = r["cx"] - r["w"] / 2, r["cy"] - r["d"] / 2
+    fac.add_box("IfcDuctSegment", storey, elev, x + 0.25, y + 0.25, 0.5, 0.5, f2f, name="Supply riser")
+    fac.add_box("IfcPipeSegment", storey, elev, x + 0.75, y + 0.2, 0.3, 0.3, f2f, name="Plumbing riser")
+    fac.add_box("IfcPipeSegment", storey, elev + f2f - 0.7, x + 0.75, 0.0, 0.25, fd * 0.6, 0.25,
                 name=f"Domestic-water main L{i + 1}")
     for u in plan["units"]:
         for y in {(-fd / 2 + 2.0 if u["cy"] - u["d"] / 2 < -fd / 2 + 0.2 else fd / 2 - 2.0),

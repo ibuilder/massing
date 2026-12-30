@@ -555,6 +555,8 @@ def add_rooms(plan: dict[str, Any], columns: list[Box] | None = None) -> dict[st
     """Lay out every apartment of a floor. Sets `rooms` on each unit, None where it stays an open shell."""
     if plan.get("compact"):                                # its few columns are in the plan
         columns = [(x - 0.3, y - 0.3, x + 0.3, y + 0.3) for x, y in plan["columns"]]
+        if r := plan.get("riser"):                         # and so are its risers, which no fixture or door may stand in
+            columns.append((r["cx"] - r["w"] / 2, r["cy"] - r["d"] / 2, r["cx"] + r["w"] / 2, r["cy"] + r["d"] / 2))
     for i, u in enumerate(plan["units"]):
         u["rooms"] = unit_rooms(plan, i, columns)
     return plan

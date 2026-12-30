@@ -144,7 +144,7 @@ def _candidate(base: dict, avg_m2: float, rent_psf: float) -> dict[str, Any] | N
     rec = _structure_and_units(metrics, body)
     if body.jurisdiction == "nyc":
         from .nyc_code_screen import most_homes
-        if metrics["units"] > most_homes(metrics["lot_area_m2"], metrics["far"]):
+        if metrics["units"] > most_homes(metrics["lot_area_exact_m2"], metrics["far"]):
             return None                                    # more apartments than zoning lets the lot hold
     plans = _plans(metrics, rec, body)
     if not _fits(plans):

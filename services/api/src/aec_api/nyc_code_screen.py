@@ -219,10 +219,12 @@ def _one_stair(plans: list[dict], fw: float, fd: float, floors: int) -> list[dic
     return out
 
 
-def _compact(plans: list[dict], fw: float, fd: float, floors: int) -> list[dict]:
+def _compact(plans: list[dict], fw: float, fd: float, floors: int, height_ft: float) -> list[dict]:
     """Chapter 10 for an elevator building with its stair, or interlocking pair of stairs, in the middle."""
     area_sf, stairs = fw * fd / SF, len(plans[0]["stairs"])
     occupants = math.ceil(area_sf / 200)
+    narrow = occupants * floors <= 50 or height_ft <= 125 and occupants <= 30      # BC 1011.2 exception 1
+    wide = 36 if narrow else 44
     if stairs == 1:
         allowed = floors <= 6 and area_sf <= 2000.5
         out = [_check("single_stair", "One stair for the whole building", "verify" if allowed else "fail", round(area_sf), 2000,
@@ -251,7 +253,7 @@ def _compact(plans: list[dict], fw: float, fd: float, floors: int) -> list[dict]
             _limit("unit_occupants", "Occupants in the largest unit",
                    math.ceil(max(u["area"] for p in plans for u in p["units"]) / SF / 200), 20, "people",
                    "BC 1006.2.1", BC10, "Above this an apartment needs a second way out."),
-            _check("stair_width", "Clear width each stair must provide", "verify", 36, 36, "in", "BC 1011.2, 1005.3.1", BC10,
+            _check("stair_width", "Clear width each stair must provide", "verify", wide, wide, "in", "BC 1011.2, 1005.3.1", BC10,
                    f"{occupants} occupants a floor. Stair flights are not modelled, so confirm the drawn stair.")]
     return out
 
@@ -268,7 +270,7 @@ def screen(metrics: dict, plans: list[dict] | None, *, wwr: float, front_setback
         if all(p.get("walkup") and p["units"] for p in plans):
             checks += _one_stair(plans, fw, fd, floors)
         elif all(p.get("compact") and p["units"] for p in plans):
-            checks += _compact(plans, fw, fd, floors)
+            checks += _compact(plans, fw, fd, floors, height_ft)
         elif all(p["core"] and p["stair2"] for p in plans):
             # every floor, keeping the worst: the floor with fewest units can have the longest walk
             worst: dict[str, dict] = {}
@@ -301,7 +303,7 @@ def screen(metrics: dict, plans: list[dict] | None, *, wwr: float, front_setback
                        min(r["width"] for rs in rooms for r in rs) / FT, 8, "ft", "BC 1208.1", BC12,
                        some.strip(), at_least=True)]
             if metrics.get("lot_area_m2") and metrics.get("far"):
-                checks.append(_limit("homes", "Apartments on the lot", len(units), most_homes(metrics["lot_area_m2"], metrics["far"]),
+                checks.append(_limit("homes", "Apartments on the lot", len(units), most_homes(metrics.get("lot_area_exact_m2", metrics["lot_area_m2"]), metrics["far"]),
                                      "homes", "ZR 23-52", ZR + "23-52",
                                      "Allowed floor area over 680 sq ft each. Not a limit in special density areas, which "
                                      "include most of Manhattan, or for senior housing.", otherwise="verify"))

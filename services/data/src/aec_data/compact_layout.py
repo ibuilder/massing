@@ -33,6 +33,8 @@ MIN_ROOM_D = 3.0              # least depth between a window and the middle of t
 MIN_UNIT_M2 = 28.0
 DOOR_ROOM = 0.15 + DOOR_W / 2            # door centre to the wall beside it
 WINDOW_SHARE = 0.9            # ribbon windows cover this much of a facade
+COLUMN = 0.7                  # the widest a facade column gets on the ground floor
+RISER_W, RISER_D = 0.95, 0.5  # one duct and one pipe side by side
 SPAN = 10.1                   # as far as a floor spans between walls without columns
 
 
@@ -86,6 +88,10 @@ def _frame(fw: float, fd: float) -> tuple[float, float, float, float]:
 
 
 def _finish(fw: float, units: list, walls: list, doors: list, bearing: list, **k: Any) -> dict[str, Any]:
+    if k["stairs"]:                                        # risers stand in the back apartment, against the back of the stair
+        x0, y1 = min(s["cx"] - s["w"] / 2 for s in k["stairs"]), max(s["cy"] + s["d"] / 2 for s in k["stairs"]) + P
+        x0 = P / 2 if x0 > -fw / 2 + EXT_WALL else x0      # a stair in the middle has a wall between apartments behind it
+        k["riser"] = _box(x0, y1, x0 + RISER_W, y1 + RISER_D)
     return {"walkup": False, "compact": True, "party": True, "units": units, "doors": doors,
             "walls": walls, "bearing": bearing, "core": None, "stair2": None, "service": None, "entry": None,
             "columns": [], **k}
@@ -334,7 +340,10 @@ def _centre(fw: float, fd: float, n: int, ground: bool, stairs: int, f2f: float)
                   for i, s in ((1, -1), (2, 1))]
     # columns where the apartments meet, at the facades: the side walls and the core carry the rest
     e = 0.2
-    columns = [(x, -hd + EXT_WALL / 2 + e) for x in ((0.0,) if nf == 2 else (-third, third))] + [(0.0, hd - EXT_WALL / 2 - e)]
+    beside = -third                                        # clear of the way in on the ground floor
+    if way0 - COLUMN / 2 < beside < way1 + COLUMN / 2:
+        beside = min(way0 - P - COLUMN / 2, way1 + P + COLUMN / 2, key=lambda x: abs(x - beside))
+    columns = [(x, -hd + EXT_WALL / 2 + e) for x in ((0.0,) if nf == 2 else (beside, third))] + [(0.0, hd - EXT_WALL / 2 - e)]
     return _finish(fw, units, walls, doors, bearing, corridor_w=HALL_D, hall=_box(ha, hall0, hb, hall1), entry=entry,
                    service=service, lift=_box(lx - LIFT_W / 2, lift0, lx + LIFT_W / 2, lift1), columns=columns,
                    stairs=_flights(_box(sc - sl / 2, stair0, sc + sl / 2, stair1), stairs))
