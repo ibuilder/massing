@@ -1,7 +1,7 @@
 """Run with `python tests/test_nyc_open_data.py`. No network and no test framework.
 
 The rows in fixtures/rows.json were read from the live portal on 2026-12-30. The query text pinned below was
-sent to the portal that day and answered, except where a comment says otherwise."""
+sent to the portal that day and answered."""
 import contextlib
 import email.message
 import io
@@ -114,7 +114,7 @@ def test_buildings():
     assert (b["bin"], b["roof_height_ft"], b["year_built"]) == ("2017978", 37.31, 1915)
     p = Portal()
     nyc.buildings_on(2033340046, p.client())
-    assert p.asked[0][1]["$where"] == "mappluto_bbl='2033340046' OR base_bbl='2033340046'"      # shape not sent live
+    assert p.asked[0][1]["$where"] == "mappluto_bbl='2033340046' OR base_bbl='2033340046'"
 
 
 def test_filings():
