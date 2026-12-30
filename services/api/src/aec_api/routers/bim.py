@@ -11,7 +11,7 @@ from sqlalchemy import update
 from sqlalchemy.orm import Session
 from starlette.concurrency import run_in_threadpool
 
-from .. import audit, bcf_io, rbac, signing, storage, topic_lifecycle
+from .. import audit, bcf_io, rbac, signing, source_paths, storage, topic_lifecycle
 from ..db import get_db
 from ..models import Attachment, Comment, DrawingMarkup, Project, ProjectMember, Topic, Viewpoint
 from ..rbac import current_user, require_identified, require_role
@@ -40,7 +40,11 @@ MAX_LOD_CLASSES = 500
 @router.post("/projects", response_model=ProjectOut, status_code=201)
 def create_project(body: ProjectIn, db: Session = Depends(get_db),
                    actor: str = Depends(current_user)):
-    p = Project(name=body.name, origin=body.origin, source_ifc=body.source_ifc)
+    # A project that does not exist yet cannot own a file, so there is no path a caller could name here.
+    if body.source_ifc:
+        raise HTTPException(400, "source_ifc cannot be set on create: upload the model to "
+                                 "POST /projects/{pid}/source-ifc")
+    p = Project(name=body.name, origin=body.origin)
     db.add(p)
     db.flush()
     rbac.grant(db, p.id, actor, "admin", party_role="GC")  # creator: admin + GC party
@@ -766,6 +770,9 @@ def patch_project(pid: str, body: ProjectPatch, db: Session = Depends(get_db),
     # waiter would otherwise write onto a pre-image the winner had already replaced.
     from .. import pid_lock
     changes = body.model_dump(exclude_unset=True)
+    if changes.get("source_ifc") and not source_paths.owns(pid, changes["source_ifc"]):
+        raise HTTPException(400, "source_ifc must be this project's own model: upload it to "
+                                 "POST /projects/{pid}/source-ifc")
     with pid_lock.mutating(pid):
         p = _project(db, pid)
         db.refresh(p)
@@ -1047,9 +1054,10 @@ def source_ifc_download(pid: str, db: Session = Depends(get_db), _sec: str = Dep
     from .. import licensing
     licensing.require_export("ifc", "IFC")   # Commercial+ when enforcement is on; no-op in open mode
     p = _project(db, pid)
-    if not p.source_ifc or not Path(p.source_ifc).exists():
+    src = source_paths.readable(p)
+    if not src:
         raise HTTPException(409, "project has no accessible source IFC")
-    return FileResponse(p.source_ifc, filename=Path(p.source_ifc).name,
+    return FileResponse(src, filename=Path(src).name,
                         media_type="application/octet-stream")
 
 

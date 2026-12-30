@@ -9,8 +9,9 @@ echo "1) health"; curl -sf "$API/health" >/dev/null && echo "   ok"
 
 echo "2) create project"
 PID=$(curl -sf -X POST "$API/projects" -H 'Content-Type: application/json' \
-  -d "{\"name\":\"Smoke\",\"source_ifc\":\"$IFC\"}" | python -c 'import sys,json;print(json.load(sys.stdin)["id"])')
+  -d '{"name":"Smoke"}' | python -c 'import sys,json;print(json.load(sys.stdin)["id"])')
 echo "   project=$PID"
+curl -sf -X POST "$API/projects/$PID/source-ifc?publish=false" -F "file=@$IFC" >/dev/null && echo "   model uploaded"
 
 echo "3) upload properties index"
 python -m aec_data.cli index "$IFC" /tmp/props.json >/dev/null

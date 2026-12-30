@@ -6,6 +6,19 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### Security: a project could be pointed at any file on the server
+
+**Fixed: arbitrary file read through `Project.source_ifc`** (CWE-73). Creating or patching a project stored whatever
+server path the caller sent, and `GET /projects/{pid}/source.ifc` returned that file. The project container and the
+closeout package leaked it the same way. An authenticated user could read any file the API process can read, or
+another project's model. Reported privately by Ugur Celik ([@ucsurf](https://github.com/ucsurf)).
+
+- `POST /projects` no longer accepts `source_ifc`. Upload the model to `POST /projects/{pid}/source-ifc`.
+- `PATCH /projects/{pid}` accepts only the project's own model, or `null` to clear it.
+- With RBAC on, the download, container, closeout and shared model readers refuse a bad path that is already stored.
+- With RBAC on, startup logs a `SECURITY` line naming projects whose stored path is not their own model. **After
+  upgrading, check the log for it.** Some analysis routes read the stored path directly, so clear any row it names.
+
 ### FACADE-SCOPE — the facade and the stairs get a trade
 
 **Added: choose the exterior wall and who builds the stairs.** No trade package carried either. The Trade scopes

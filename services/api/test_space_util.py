@@ -115,7 +115,9 @@ with TestClient(app) as c:
     m3.createIfcProject(ifcopenshell.guid.new(), Name="Structure only")
     nospace = os.path.join(os.path.dirname(TMP), "test_space_util_nospace.ifc")
     m3.write(nospace)
-    c.patch(f"/projects/{pid3}", json={"source_ifc": nospace})
+    with SessionLocal() as db:                 # not PATCH: the API refuses a path outside IFC_DIR
+        db.get(Project, pid3).source_ifc = nospace
+        db.commit()
     bj3 = c.get("/benchmarks/space-utilization").json()
     assert all(r["project_id"] != pid3 for r in bj3["rows"]), bj3["rows"]
     assert bj3["no_spaces"] >= 1, bj3
