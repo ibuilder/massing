@@ -8,16 +8,18 @@ import warnings
 warnings.filterwarnings("ignore")
 
 from aec_data import floor_layout as fl  # noqa: E402
+from aec_data import frame_layout as fr  # noqa: E402
 from aec_data import room_layout as rl  # noqa: E402
 from aec_data import walkup_layout as wl  # noqa: E402
 from aec_data.massing import _point_in_poly  # noqa: E402
 
 E = 1e-6
+framed: collections.Counter = collections.Counter()
 STEP = 0.1
 tally: collections.Counter = collections.Counter()
 
 
-def check(tag, plan, fd):
+def check(tag, plan, fd, columns=()):
     for i, u in enumerate(plan["units"]):
         r = u["rooms"]
         kind = "walkup" if plan.get("walkup") else "corridor"
@@ -27,6 +29,9 @@ def check(tag, plan, fd):
             continue
         tally[kind, r["bedrooms"]] += 1
         x0, y0, x1, y1 = u["cx"] - u["w"] / 2, u["cy"] - u["d"] / 2, u["cx"] + u["w"] / 2, u["cy"] + u["d"] / 2
+        for f in r["fixtures"]:
+            assert not any(rl._meet(f["rect"], c) for c in columns), (tag, i, "a column in the", f["name"])
+            assert not any(g is not f and rl._meet(f["rect"], g["rect"]) for g in r["fixtures"]), (tag, i, f)
         poly = u.get("poly") or [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
         assert r["baths"] >= 1 and any(f["name"] == "Kitchen counter" for f in r["fixtures"]), (tag, i)
         for m in r["rooms"]:
@@ -50,7 +55,7 @@ def check(tag, plan, fd):
                 if min(a, c) - .055 <= x <= max(a, c) + .055 and min(b, d) - .055 <= y <= max(b, d) + .055:
                     if not any(dr["wall"] == k and abs(x - dr["x"]) + abs(y - dr["y"]) < rl.ROOM_DOOR / 2 for dr in r["doors"]):
                         solid = True
-            solid = solid or any(a < x < c and b < y < d for a, b, c, d in (f["rect"] for f in r["fixtures"]))
+            solid = solid or any(a < x < c and b < y < d for a, b, c, d in [*(f["rect"] for f in r["fixtures"]), *columns])
             if not solid:
                 free.add((p, q))
         door = next(d for d in plan["doors"] if d["unit"] == i + 1)
@@ -60,7 +65,7 @@ def check(tag, plan, fd):
         def of(c, names, x0=x0, y0=y0, r=r):
             x, y = x0 + (c[0] + .5) * STEP, y0 + (c[1] + .5) * STEP
             return next((k for k, m in enumerate(r["rooms"]) if m["name"] in names
-                         and m["rect"][0] < x < m["rect"][2] and m["rect"][1] < y < m["rect"][3]), None)
+                         and any(p[0] < x < p[2] and p[1] < y < p[3] for p in m["parts"])), None)
         private = ("Bedroom", "Bath", "Storage")
         seen, todo, reached = {near}, [near], set()
         while todo:
@@ -87,9 +92,14 @@ def check(tag, plan, fd):
 
 
 for fw, fd, n, area in itertools.product((16, 24, 36), (13, 16, 19.8), (2, 5, 9), (45, 85)):
-    check((fw, fd, n, area), rl.add_rooms(fl.plan_floor(fw, fd, n, core=True, target_unit_m2=area)), fd)
+    plan = fl.plan_floor(fw, fd, n, core=True, core_wall=0.3, target_unit_m2=area)
+    for side in (0.0, 0.45, 0.6, 0.85):                   # no frame, then columns from a low to a tall building
+        cols = fr.column_boxes(fr.plan_frame(fw, fd, [plan], bay=7.5, side=side), side) if side else []
+        check((fw, fd, n, area, side), rl.add_rooms(plan, cols), fd, cols)
+        framed[side] += sum(u["rooms"]["bedrooms"] if u["rooms"] else -1 for u in plan["units"])
 for fw, fd, n, ground in itertools.product((5.4, 6.1, 7.62, 9.14, 10.1), (12.4, 15.24, 17.5, 19.8), (1, 2), (True, False)):
     check((fw, fd, n, ground), rl.add_rooms(wl.plan_floor(fw, fd, n, ground=ground)), fd)
+assert min(framed.values()) > 0.95 * framed[0.0] > 0, framed        # making way for columns costs few bedrooms
 assert tally["walkup", "shell"] <= 2 and not tally["corridor", "shell"], tally
 
 # --- the model holds the same rooms: partitions, doors and fixtures, with the apartment's own space counting them

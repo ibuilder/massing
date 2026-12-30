@@ -387,7 +387,8 @@ def _unit_grid(n: int, w: float, d: float) -> tuple[int, int]:
 
 
 #: fixture -> (IFC class, predefined type, height off the floor, own height)
-_FIXTURES = {"Tub": ("IfcSanitaryTerminal", "BATH", 0.0, 0.55), "Toilet": ("IfcSanitaryTerminal", "TOILETPAN", 0.0, 0.4),
+_FIXTURES = {"Tub": ("IfcSanitaryTerminal", "BATH", 0.0, 0.55), "Shower": ("IfcSanitaryTerminal", "SHOWER", 0.0, 0.1),
+             "Toilet": ("IfcSanitaryTerminal", "TOILETPAN", 0.0, 0.4),
              "Washbasin": ("IfcSanitaryTerminal", "WASHHANDBASIN", 0.0, 0.85),
              "Kitchen counter": ("IfcFurniture", None, 0.0, 0.9)}
 
@@ -641,8 +642,6 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
         if floor_layout.uses_corridor(unit_layout, core):
             plans = floor_layout.plan_floors(want, core=core, lat_core=lat_core, core_wall=core_wall,
                                              walkup=unit_layout == "walkup")
-            if rooms:
-                plans = [room_layout.add_rooms(p) for p in plans]
         else:
             grid = floor_layout.grid_counts(want)
 
@@ -657,15 +656,19 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
                           beam_w=float(mem.get("beam_width_m", 0.4)),
                           beam_d=float(mem.get("beam_depth_m", 0.6)))
 
+    columns: list = []
     if frame:
         side = max(col_schedule, default=fac.col)
         if plans[0] is not None:
             layout = frame_layout.plan_frame(fw, fd, plans, bay=bay, side=side)
+            columns = frame_layout.column_boxes(layout, side)
         else:
             w, d, cx, cy = _open_core(fw, fd, lat_core)
             t = (core_wall or 0.2) / 2
             layout = frame_layout.grid_frame(fw, fd, bay, side, (cx - w / 2 - t, cy - d / 2 - t, cx + w / 2 + t,
                                                                 cy + d / 2 + t) if core else None)
+    if rooms and plans[0] is not None:
+        plans = [room_layout.add_rooms(p, columns) for p in plans]
     for i in range(floors):
         elev = i * f2f
         storey = ifcopenshell.api.run("root.create_entity", model, ifc_class="IfcBuildingStorey",

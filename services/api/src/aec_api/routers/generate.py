@@ -548,11 +548,23 @@ def _structure_and_units(metrics: dict, body: MassingIn) -> dict:
     return rec
 
 
+def _with_rooms(metrics: dict, plans: list, rec: dict, body: MassingIn) -> list:
+    """The floor plans with rooms laid out around the columns `_write_ifc` will draw."""
+    from aec_data import frame_layout, room_layout  # type: ignore
+    columns = []
+    if plans and body.frame and not plans[0].get("walkup"):
+        side = max(s["side_mm"] for s in rec["column_schedule"]) / 1000
+        columns = frame_layout.column_boxes(frame_layout.plan_frame(
+            float(metrics["plate_w"]), float(metrics["plate_d"]), plans, bay=body.bay_m, side=side), side)
+    return [room_layout.add_rooms(p, columns) for p in plans]
+
+
 def _screen(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -> None:
     """The bedroom mix as drawn, when rooms were asked for, and the code screen for a New York lot."""
     if plans and body.rooms:
         from aec_data import room_layout  # type: ignore
-        plans = [room_layout.add_rooms(p) for p in plans]
+
+        plans = _with_rooms(metrics, plans, rec, body)
         metrics["mix"] = room_layout.mix(plans)
     if body.jurisdiction == "nyc" and body.use_type != "commercial":
         from .. import nyc_code_screen

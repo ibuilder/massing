@@ -79,11 +79,15 @@ with TestClient(app) as c:
     assert bright[0]["counts"]["fail"] == 0 and "mix" not in c.post("/generate/massing/preview", json=GOOD).json()["metrics"]
     assert dim[1]["daylight"]["status"] == "fail" and ok["daylight"]["status"] == "ok", "a dark room was hidden by its apartment"
     # y runs 0.85 to 9.9 on a floor 20 m deep, whose ribbon covers x -27 to 27
-    lounge = {"name": "Living and kitchen", "rect": [20.0, 0.85, 24.0, 9.9], "area": 36.2}
+    lounge = {"name": "Living and kitchen", "rect": [20.0, 0.85, 24.0, 9.9], "parts": [[20.0, 0.85, 24.0, 9.9]], "area": 36.2}
     for room, broken in (([24.1, 5.0, 26.3, 9.9], "unit_width"), ([24.1, 1.0, 27.9, 8.0], "daylight")):
-        flat = {**unit, "rooms": {"rooms": [lounge, {"name": "Bedroom", "rect": room, "area": 11.0}]}}
+        flat = {**unit, "rooms": {"rooms": [lounge, {"name": "Bedroom", "rect": room, "parts": [room], "area": 11.0}]}}
         got = {k["id"]: k["status"] for k in ny.screen(base, [{**bad, "units": [flat]}], wwr=0.4, envelope=True)["checks"]}
         assert [k for k in ("unit_area", "unit_width", "daylight") if got[k] == "fail"] == [broken], (room, got)
+    # an L-shaped living room counts the end-wall windows beside its smaller part, 0.85 to 4 m
+    ell = {**lounge, "parts": [lounge["rect"], [24.0, 0.85, 29.9, 4.0]]}
+    glass = [ny._habitable(bad, {**unit, "rooms": {"rooms": [r]}}, 60, 20)[0]["glass"] for r in (lounge, ell)]
+    assert abs(glass[0] - 4.0) < 1e-9 and abs(glass[1] - 7.15) < 1e-9, glass
     huge = {**bad, "units": [{**unit, "w": 48.0, "d": 9.0}]}
     got = {k["id"]: k["status"] for k in ny.screen(base, [huge], wwr=0.3)["checks"]}
     assert got["unit_occupants"] == got["unit_travel"] == got["travel"] == "fail", got

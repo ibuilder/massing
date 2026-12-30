@@ -115,11 +115,13 @@ def _fits(plans: list[dict]) -> bool:
                                and p["core"]["d"] >= MIN_CORE_D for p in plans)
 
 
-def _plans(metrics: dict, lat_core: dict, walkup: bool = False) -> list[dict]:
+def _plans(metrics: dict, rec: dict, body: Any) -> list[dict]:
     from aec_data.floor_layout import plan_floors  # type: ignore
-    from aec_data.room_layout import add_rooms  # type: ignore
-    return [add_rooms(p) for p in plan_floors({**metrics, "units": metrics.get("units_program") or metrics["units"]},
-                                              core=True, lat_core=lat_core, core_wall=lat_core["wall_mm"] / 1000, walkup=walkup)]
+
+    from .routers.generate import _with_rooms
+    lat = rec["lateral_core"]
+    return _with_rooms(metrics, plan_floors({**metrics, "units": metrics.get("units_program") or metrics["units"]}, core=True, lat_core=lat,
+                                            core_wall=lat["wall_mm"] / 1000, walkup=body.unit_layout == "walkup"), rec, body)
 
 
 def _candidate(base: dict, avg_m2: float, rent_psf: float) -> dict[str, Any] | None:
@@ -135,8 +137,7 @@ def _candidate(base: dict, avg_m2: float, rent_psf: float) -> dict[str, Any] | N
             return None
     elif not metrics["units"]:
         return None
-    lat = _structure_and_units(metrics, body)["lateral_core"]
-    plans = _plans(metrics, lat, walkup)
+    plans = _plans(metrics, _structure_and_units(metrics, body), body)
     if not _fits(plans):
         return None
     # rent follows the apartments as drawn, so a layout with small units does not earn big-unit rent
@@ -393,7 +394,7 @@ def package(body: Any, name: str) -> bytes:
     if not metrics["units"] and not walkup:
         raise ValueError("no apartments fit")
     rec = _structure_and_units(metrics, body)
-    plans = _plans(metrics, rec["lateral_core"], walkup)
+    plans = _plans(metrics, rec, body)
     if not _fits(plans):
         raise ValueError("no apartments fit")
     pf = _proforma_seed(body, metrics)

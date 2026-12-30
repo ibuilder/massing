@@ -152,6 +152,24 @@ with TestClient(app) as c:
     plain, shown = (len(drawings._view_for_spec(drawings.bake(model), {"kind": "plan", "fixtures": f})[0]) for f in (False, True))
     laid = o["layouts"][0]["units"]
     assert shown - plain == sum(len(u["fixtures"]) for u in laid) > 0, (plain, shown)      # this floor's, and only this floor's
+    # the model puts every fixture where the page drew it, and no column stands in one
+    def boxes(cls):
+        out = []
+        for e in model.by_type(cls):
+            at, prof = ifcopenshell.util.placement.get_local_placement(e.ObjectPlacement), e.Representation.Representations[0].Items[0].SweptArea
+            out.append((at[0][3], at[1][3], prof.XDim / 2, prof.YDim / 2))
+        return out
+    fixed = boxes("IfcSanitaryTerminal") + boxes("IfcFurniture")
+    seen = [f["rect"] for i in o["layout_of"] for u in o["layouts"][i]["units"] for f in u["fixtures"]]
+    placed = [(x - hx, y - hy, x + hx, y + hy) for x, y, hx, hy in fixed]
+    assert len(placed) == len(seen)
+    for rect in seen:
+        near = min(placed, key=lambda b: max(abs(p - q) for p, q in zip(rect, b, strict=True)))
+        assert max(abs(p - q) for p, q in zip(rect, near, strict=True)) < 0.002, (rect, near)
+        placed.remove(near)
+    posts = boxes("IfcColumn")
+    assert posts and not [(p, f) for p in posts for f in fixed
+                          if abs(p[0] - f[0]) < p[2] + f[2] - 1e-3 and abs(p[1] - f[1]) < p[3] + f[3] - 1e-3]
     book = load_workbook(io.BytesIO(z.read("pro-forma.xlsx")))
     total = sum(row[2] for row in book["Costs"].iter_rows(min_row=2, values_only=True))
     assert abs(total - o["cost"]) <= 2, (total, o["cost"])          # the sheet adds up to the page's figure

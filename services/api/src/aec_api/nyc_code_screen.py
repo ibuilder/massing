@@ -117,14 +117,15 @@ def _habitable(plan: dict, u: dict, fw: float, fd: float) -> list[dict]:
     for r in (u.get("rooms") or {}).get("rooms", []):
         if r["name"] != "Bedroom" and not r["name"].startswith("Living"):
             continue
-        x0, y0, x1, y1 = r["rect"]
         glass = 0.0
-        for edge, lo, hi in ((-y0, left, fw / 2), (y1, -fw / 2, fw / 2)):
-            if fd / 2 - edge < 0.15:
-                mid, half = (lo + hi) / 2, 0.45 * (hi - lo)
-                glass += max(0.0, min(x1, mid + half) - max(x0, mid - half))
-        if not plan.get("walkup") and fw / 2 - max(-x0, x1) < 0.15:      # the building's end wall
-            glass += max(0.0, min(y1, 0.45 * fd) - max(y0, -0.45 * fd))
+        for x0, y0, x1, y1 in r["parts"]:                # an L-shaped room is lit through every part of it
+            for edge, lo, hi in ((-y0, left, fw / 2), (y1, -fw / 2, fw / 2)):
+                if fd / 2 - edge < 0.15:
+                    mid, half = (lo + hi) / 2, 0.45 * (hi - lo)
+                    glass += max(0.0, min(x1, mid + half) - max(x0, mid - half))
+            if not plan.get("walkup") and fw / 2 - max(-x0, x1) < 0.15:      # the building's end wall
+                glass += max(0.0, min(y1, 0.45 * fd) - max(y0, -0.45 * fd))
+        x0, y0, x1, y1 = r["rect"]
         out.append({"area": r["area"], "width": min(x1 - x0, y1 - y0), "glass": glass})
     return out
 
