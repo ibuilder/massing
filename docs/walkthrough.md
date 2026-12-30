@@ -34,7 +34,7 @@ not know. A number it cannot compute is a dash, not a nought."*
 
 **0:35 — Generate a building from zoning ⭐**
 > "Start from nothing but a lot and its zoning. Enter the lot, FAR, setbacks, a height limit…"
-*On screen:* Finance → the **Generate from zoning** panel; type the inputs; tick frame + units +
+*On screen:* Deal → Proforma → Feasibility → the **Generate from zoning** panel; type the inputs; tick frame + units +
 envelope + core.
 > "…click Estimate yield for an instant read, then Generate — and it builds a real IFC building."
 *On screen:* click **Estimate yield** (numbers appear), then **Generate IFC model + apply**; cut to
@@ -94,12 +94,13 @@ element for its **5D** cost readout, then the **cost heatmap** coloring the buil
    draws walls / columns / slabs / rooms on the active level (grid-snap). Turn on **◈ Edit in place**,
    select an element, and **drag the gizmo** to move it. **Manage levels** to rename or set elevations.
    Run **💥 Clash** to coordinate. Every edit re-authors the IFC by GUID, so links survive.
-3. **Finance → Generate from zoning** → enter lot/FAR/setbacks → **Estimate yield** → **Generate IFC model + apply**.
+3. **Deal → Proforma → Feasibility → Generate from zoning** → enter lot/FAR/setbacks → **Estimate yield** → **Generate IFC model + apply**.
 4. **Model** → see the building. **Finance → Test Fit → Compare / ⚡ Optimize**.
 5. **Finance** → cost budget → **Apply** → **Sources & Uses** → tune drivers → read the returns bar.
 6. **📄 Investment memo** + **📊 Pitch deck** PDFs. Then the capital chain: **sync the GMP** to hard cost, model **construction-loan draws**, export the **lender draw-request** PDF.
 7. **Planning** room — *take it off, estimate it, bid it, buy it out, contract it and get it approved.*
-   Run a **takeoff** against the model, build the **estimate** from it, send a **bid package**, level
+   Run a **takeoff** against the model, build the **estimate** from it, read **Trade scopes** for work
+   nobody carries or two trades both carry, send a **bid package**, level
    the returns, and buy the scope out into a subcontract. This is the room where a quantity becomes a
    number somebody has agreed to.
 8. **＋ New** project → **Schedule** room → create an RFI → **4D sequence** scrub → **Ask AI**.

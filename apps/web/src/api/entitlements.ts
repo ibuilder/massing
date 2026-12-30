@@ -1,12 +1,47 @@
-import { HttpCore } from "./httpCore";
+import type { MassingParams } from "./authoring";
+import { HttpCore, HttpError } from "./httpCore";
 import type {
   DepthPoint,
   EgressResult,
   EntitlementConditions,
+  NycLotLookup,
   OpendataPermit,
   OptScheme,
   ReviewCycles,
 } from "./types";
+
+/** What `/start/brief` took from a sentence. `other_use` is a building type the page does not plan. */
+export interface StartBrief {
+  units: number | null; floors: number | null; avg_unit_m2: number | null;
+  heard: string[]; not_drawn: string[]; other_use: string | null;
+}
+/** A lot and its limits in metres, what was asked for, and the money assumptions. */
+export interface StartRequest {
+  lot_width: number; lot_depth: number; lot_area?: number; far: number; coverage_max: number;
+  front_setback: number; rear_setback: number; side_setback: number; height_limit?: number;
+  units?: number; floors?: number; avg_unit_m2?: number; jurisdiction?: "" | "nyc";
+  land_cost: number; hard_cost_psf: number; rent_psf_month: number; exit_cap: number;
+}
+type Point = [number, number];
+/** One planned floor in metres, origin at the plate centre, y towards the back of the lot. */
+export interface StartFloor {
+  units: { rect: number[]; area_m2: number; bedrooms: number }[];
+  corridor: number[]; core: number[]; lift: number[]; stairs: number[][];
+  walls: { a: Point; b: Point; t: number; core: boolean; doors: { at: Point; w: number }[] }[];
+}
+/** One building. Floors can hold different numbers of apartments, so `layouts` lists each different floor
+ *  once and `layout_of[i]` says which one floor `i` uses. `request` regenerates exactly this building. */
+export interface StartOption {
+  id: string; title: string; units: number; floors: number; mix: Record<string, number>;
+  height_ft: number; gross_sf: number; avg_unit_sf: number; far_used: number; notes: string[];
+  plate: Point; floor_height_m: number; layouts: StartFloor[]; layout_of: number[];
+  cost: number | null; equity: number | null; rent_year: number; pencils: boolean; exit_cap: number;
+  yield_on_cost: number | null; irr: number | null; equity_multiple: number | null;
+  request: MassingParams;
+}
+
+/** The buildings offered, or none and why. */
+export interface StartOptions { options: StartOption[]; reason: string | null }
 
 /**
  * Entitlements — the `/projects/{pid}/entitlements/…` route group.
@@ -71,6 +106,28 @@ export function withEntitlements<TBase extends Ctor<HttpCore>>(Base: TBase) {
     return this.json<{ cities: { id: string; label: string; region: string; authority: string; geo: boolean }[] }>(
       "/opendata/permit-cities");
   }
+  /** What a plain sentence about a building asks for, and which parts of it will not be drawn. */
+  startBrief(text: string) {
+    return this.json<StartBrief>("/start/brief", { method: "POST", body: JSON.stringify({ text }) });
+  }
+  /** Up to three buildings for a lot, each with its planned floors and first-cut returns. */
+  startOptions(body: StartRequest) {
+    return this.json<StartOptions>("/start/options",
+      { method: "POST", body: JSON.stringify(body) });
+  }
+  /** The start page's package: one option as a zip with its model, drawings, pro forma, trade scopes. */
+  async startPackage(name: string, request: MassingParams): Promise<Blob> {
+    const res = await fetch(this.url("/start/package"), { method: "POST", body: JSON.stringify({ name, request }),
+      headers: { "Content-Type": "application/json", ...this.authHeaders() } });
+    if (res.ok) return res.blob();
+    const said = await res.json().then((b: { detail?: unknown }) => b.detail).catch(() => undefined);
+    throw new HttpError(typeof said === "string" ? said : `The package could not be made (${res.status}).`, res.status);
+  }
+  /** nycLot — a New York City address or BBL to its tax lot, zoning and massing inputs. */
+  nycLot(where: { address: string } | { bbl: string }, useType: "residential" | "commercial" = "residential") {
+    const qs = new URLSearchParams({ ...where, use_type: useType });
+    return this.json<NycLotLookup>(`/opendata/nyc-lot?${qs}`);
+  }
   /** opendataPermits — a city's filings near a point / by text. */
   opendataPermits(pid: string, opts: { city: string; lat?: number; lon?: number; radius?: number; address?: string; q?: string; limit?: number }) {
     const qs = new URLSearchParams({ city: opts.city });
@@ -98,10 +155,23 @@ export function withEntitlements<TBase extends Ctor<HttpCore>>(Base: TBase) {
         headroom_gfa_sf: number; status: string } | null; warnings?: string[]; ref?: string }>(
       `/projects/${pid}/feasibility${qs}`);
   }
-  /** feasibilityCompare — zoning schemes ranked by buildable yield. */
+  /** feasibilityCompare — zoning schemes ranked by buildable yield.
+   *
+   *  TOTAL-EXCLUDED — `count` is the LIVE schemes only: `feasibility.py` drops SUPERSEDED records
+   *  from the ranking and names them in `superseded_excluded`, with its own `note` saying so in as
+   *  many words. Neither field was declared here, so the screen printed `count` as the size of the
+   *  field. Declared now so the panel can state what the number is over.
+   *
+   *  DRAFT-BASELINE — `workflow_state` was sent on every scenario and undeclared, and it is NESTED
+   *  on `scenarios[]`, so the response-key gate (which compares a route's top-level keys) could not
+   *  see it. Deltas are measured against whichever scheme ranks first, and a DRAFT can rank first:
+   *  the engine's own note says so on purpose. `error` is the module-not-installed refusal, which
+   *  arrives beside an empty `scenarios` and is otherwise indistinguishable from a bare register. */
   feasibilityCompare(pid: string) {
     return this.json<{ count: number; best_ref?: string | null; warnings?: string[];
-      scenarios: { ref?: string; site?: string; use_type?: string; far?: number | null;
+      superseded_excluded?: { ref?: string | null; zoning_id?: string | null }[]; note?: string;
+      error?: string;
+      scenarios: { ref?: string; workflow_state?: string; site?: string; use_type?: string; far?: number | null;
         max_floors?: number | null; allowed_gfa_sf?: number | null; binding_constraint?: string | null;
         net_buildable_sf?: number | null; unit_yield?: number | null; parking_required?: number | null;
         delta_units?: number; delta_gfa_sf?: number }[] }>(

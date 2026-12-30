@@ -778,7 +778,7 @@ CLAUSES: list[dict[str, Any]] = [
              "connections, drains and auxiliary drains."
      },
     {"id": "d21.incl.fdc", "division": "21", "category": "Scope",
-     "title": "Fdc", "default": True, "position": 30,
+     "title": "Fire Department Connection", "default": True, "position": 30,
      "body": "All fire department connections, drain lines and inspector test line locations, coordinated with the "
              "Owner, Architect, the authority having jurisdiction and the Owner's insurance carrier, and terminated to "
              "approved points of discharge."

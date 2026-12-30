@@ -144,6 +144,8 @@ BASELINE = {
     ("POST", "/estimate/assembly/price"), ("POST", "/parcels/analyze"), ("POST", "/parcels/screen"),
     ("POST", "/ids/build"), ("POST", "/ids/eir"),
     ("POST", "/client-errors"),
+    # the public start page: takes no Session and stores nothing; each route is rate limited and bounded
+    ("POST", "/start/brief"), ("POST", "/start/options"), ("POST", "/start/package"),
     # (SCIM is NOT here: `require_scim` is in AUTHORISING, so the enumerator already clears those
     #  four routes. Listing them anyway would have been a silent lie about why they are safe — the
     #  first run of this test reported them as stale baseline entries, which is the check working.)

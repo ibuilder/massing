@@ -8,17 +8,19 @@ the IFC, set it as the project's source of truth, publish (convert→.frag + rei
 and solve a starter acquisition proforma seeded from the generated program."""
 from __future__ import annotations
 
+from typing import Literal
+
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from .. import audit, design_phase, pid_lock, soft_costs, storage
+from .. import audit, design_phase, pid_lock, soft_costs
 from ..apppaths import add_data_src_to_path
 from ..db import get_db
 from ..models import Project
 from ..proforma.solve import solve
 from ..rbac import authorize_pid, current_user, require_role
-from .authoring import _IFC_DIR, _ifc_path, _publish_bg
+from .authoring import _ifc_path, _publish_bg
 from .authoring_shared import publish_source_ifc, staged_ifc
 
 add_data_src_to_path()
@@ -26,6 +28,7 @@ add_data_src_to_path()
 router = APIRouter()
 
 M2_TO_SF = 10.7639
+MAX_STOREYS = 250
 # Controlled 422 detail for an invalid zoning envelope — returned instead of the raw ValueError string so
 # no exception text flows to the response (py/stack-trace-exposure).
 _ENVELOPE_422 = ("invalid or incomplete zoning envelope — provide lot_area, lot_width × lot_depth, "
@@ -60,6 +63,7 @@ class MassingIn(BaseModel):
     core: bool = Field(default=False)                         # service core: shafts + stair + MEP risers
     unit_layout: str = Field(default="grid")                  # "grid" | "corridor" (double-loaded test-fit)
     parking: int = Field(default=0, ge=0, le=2000)            # surface parking stalls as real IfcSpaces (A2)
+    jurisdiction: Literal["", "nyc"] = ""                     # "nyc" adds metrics.code_screen (cited checks)
     # --- acquisition proforma seed ---
     land_cost: float = Field(default=2_500_000.0, ge=0)
     hard_cost_psf: float = Field(default=225.0, ge=0)         # $/sf GFA
@@ -128,42 +132,7 @@ def _seed_dev_budget(body: MassingIn, m: dict) -> dict:
     ]}
 
 
-def _seed_spine_skeleton(db, pid: str, cc: dict, cc_budget: dict, actor: str) -> dict:
-    """Discipline Spine skeleton (D5): a bid package per discipline linked to its cost code, and a spec
-    section per division linked to that package — so a generated project is traceable end to end
-    (discipline → specs → bid package → cost code → budget) the moment it's created. Reuses the D1
-    classification vocabulary for the division titles."""
-    from .. import classification as cls
-    from .. import modules as me
-    if "bid_package" not in me.TABLES or "spec_section" not in me.TABLES:
-        return {"seeded": False}
-    # discipline -> (primary cost-code key, the divisions it procures, its spec sections)
-    plan = [
-        ("Structural", "03-3000", ["03-3000", "05-1000"],
-         [("03 30 00", "Cast-in-Place Concrete", "03"), ("05 12 00", "Structural Steel Framing", "05")]),
-        ("Architectural", "09-0000", ["09-0000"], [("09 29 00", "Gypsum Board Assemblies", "09")]),
-        ("Mechanical", "23-0000", ["23-0000"], [("23 00 00", "Heating, Ventilating & Air Conditioning", "23")]),
-        ("Electrical", "26-0000", ["26-0000"], [("26 00 00", "Electrical", "26")]),
-    ]
-    packages = specs = 0
-    for disc, primary, codes, sections in plan:
-        if primary not in cc:
-            continue
-        budget = sum(cc_budget.get(c, 0) for c in codes)
-        bp = me.create_record(db, "bid_package", pid, {"data": {
-            "name": f"{disc} package", "trade": disc, "discipline": disc,
-            "cost_code": cc[primary], "budget": budget}}, actor, "GC", commit=False)
-        packages += 1
-        for num, title, div in sections:
-            me.create_record(db, "spec_section", pid, {"data": {
-                "section_number": num, "title": title,
-                "division": f"{div} — {cls.MF_DIVISIONS.get(div, '')}".strip(" —"),
-                "discipline": disc, "bid_package": bp["id"]}}, actor, "GC", commit=False)
-            specs += 1
-    return {"seeded": True, "bid_packages": packages, "spec_sections": specs}
-
-
-def _seed_gc_portal(db, pid: str, body: MassingIn, m: dict, actor: str) -> dict:
+def _seed_gc_portal(db, pid: str, body: MassingIn, m: dict, actor: str, facts: dict) -> dict:
     """Seed the GC portal so a generated project is complete across all three pillars (model · GC ·
     deal), not just the proforma: CSI cost codes, a hard-cost-allocated budget, a GMP prime contract
     (value = hard cost, so it reconciles in-sync with the underwriting), and a cost-loaded schedule
@@ -190,7 +159,12 @@ def _seed_gc_portal(db, pid: str, body: MassingIn, m: dict, actor: str) -> dict:
         cc[code] = r["id"]
         cc_budget[code] = round(hard * frac)
         me.create_record(db, "budget", pid, {"data": {"cost_code": r["id"], "description": desc, "revised": cc_budget[code]}}, actor, "GC", commit=False)
-    _seed_spine_skeleton(db, pid, cc, cc_budget, actor)
+    # one bid package per trade, each tied to its clauses, spec sections and (where there is one) its cost
+    # code, so the project is traceable discipline -> specs -> package -> budget from the first save
+    scopes = {"created": []}
+    if "bid_package" in me.TABLES and "spec_section" in me.TABLES:
+        from .. import trade_scopes
+        scopes = trade_scopes.create(db, pid, facts, actor, new_cost_codes=True)
     me.create_record(db, "prime_contract", pid, {"data": {
         "name": "GMP w/ Owner", "type": "GMP", "value": hard,
         "overhead_pct": 5, "fee_pct": 4, "contingency_pct": 3}}, actor, "GC", commit=False)
@@ -207,7 +181,8 @@ def _seed_gc_portal(db, pid: str, body: MassingIn, m: dict, actor: str) -> dict:
             "budget": round(struct_budget / floors), "cost_code": cc["03-3000"], "percent": 0}}, actor, "GC", commit=False)
         acts += 1
     db.commit()
-    return {"seeded": True, "cost_codes": len(divisions), "activities": acts, "gmp": hard}
+    return {"seeded": True, "cost_codes": len(divisions), "activities": acts, "gmp": hard,
+            "trade_scopes": len(scopes["created"])}
 
 
 def _finalize_generated(db, p: Project, pid: str, body: MassingIn, metrics: dict, staged,
@@ -245,7 +220,11 @@ def _finalize_generated(db, p: Project, pid: str, body: MassingIn, metrics: dict
     audit.record(db, action="ifc.generate", actor=actor, method="POST",
                  path=f"/projects/{pid}/generate/massing", detail=metrics)
     db.commit()
-    gc_seed = _seed_gc_portal(db, pid, body, metrics, actor)    # complete the GC pillar too
+    from aec_data.ifc_loader import open_model  # type: ignore
+
+    from .. import trade_scopes
+    facts = trade_scopes.building_facts(open_model(str(final)))
+    gc_seed = _seed_gc_portal(db, pid, body, metrics, actor, facts)    # complete the GC pillar too
     design_phase.seed_phases(db, pid, actor)                   # lay the 8 RIBA/AIA design phases
     _publish_bg(pid)                                            # convert→.frag + reindex off-thread
     return {"metrics": metrics, "proforma": _proforma_seed(body, metrics), "gc_seed": gc_seed,
@@ -294,7 +273,7 @@ def generate_massing(pid: str, body: MassingIn, db: Session = Depends(get_db),
                      actor: str = Depends(require_role("editor"))):
     """Generate an IFC massing model from a zoning envelope, set it as the project's source IFC,
     publish it (off-thread), and return the buildable program + a starter acquisition proforma."""
-    from aec_data.massing import compute_massing, dome_metrics, generate_dome_ifc, generate_ifc  # type: ignore
+    from aec_data.massing import compute_massing, dome_metrics, generate_dome_ifc  # type: ignore
 
     p = db.get(Project, pid)
     if not p:
@@ -319,24 +298,8 @@ def generate_massing(pid: str, body: MassingIn, db: Session = Depends(get_db),
         except ValueError:
             raise HTTPException(422, _ENVELOPE_422) from None
 
-        # R3: pick a plausible structural system + member sizes for the building's scale
-        from .. import structure as st
-        rec = st.recommend(metrics["building_height_m"], metrics["floors"], body.bay_m, body.use_type)
-        mm = rec["members_mm"]
-        # lateral core sized on the REAL footprint (recommend() used a nominal plate); the generator
-        # extrudes it as thickened shear walls per floor
-        lat_core = st.lateral_core(metrics["building_height_m"], metrics["floors"],
-                                   float(metrics["plate_w"]), float(metrics["plate_d"]), rec["lateral_system"])
-        rec["lateral_core"] = lat_core
-        members = {"slab_m": mm["slab"] / 1000, "column_m": mm["column"] / 1000,
-                   "beam_depth_m": mm["beam_depth"] / 1000, "beam_width_m": max(0.3, mm["beam_depth"] / 1000 * 0.6),
-                   "column_schedule_mm": [s["side_mm"] for s in rec["column_schedule"]],
-                   "lateral_core": lat_core}
-
-        generate_ifc(metrics, str(staged), name=body.name, frame=body.frame, bay=body.bay_m,
-                     units=body.units, envelope=body.envelope, wwr=body.wwr, core=body.core,
-                     unit_layout=body.unit_layout, members=members, parking=body.parking,
-                     parcel_polygon=metrics.get("buildable_polygon"))
+        rec = _structure_and_units(metrics, body)
+        _write_ifc(metrics, rec, body, str(staged), body.name)
         metrics["framed"] = body.frame
         metrics["unitized"] = body.units
         metrics["enclosed"] = body.envelope
@@ -546,9 +509,65 @@ def massing_option_recipes(body: MassingRecipesIn):
         raise HTTPException(422, str(e)) from None
 
 
+def _structure_and_units(metrics: dict, body: MassingIn) -> dict:
+    """R3 structural system for the building's scale, then the unit count the floor plans can hold.
+    One function for both doors: the core size decides how much frontage is left for apartments, so a
+    preview that skipped it would quote more units than the generated model draws."""
+    from aec_data.floor_layout import plan_floors, reconcile_units, uses_corridor  # type: ignore
+
+    if metrics["floors"] > MAX_STOREYS:      # a sliver of coverage turns any FAR into millions of floors
+        raise HTTPException(422, f"this envelope needs more than {MAX_STOREYS} storeys; raise the coverage or "
+                                 "lower the FAR")
+    from .. import structure as st
+    rec = st.recommend(metrics["building_height_m"], metrics["floors"], body.bay_m, body.use_type)
+    # lateral core sized on the REAL footprint (recommend() used a nominal plate); the generator
+    # extrudes it as thickened shear walls per floor
+    rec["lateral_core"] = st.lateral_core(metrics["building_height_m"], metrics["floors"],
+                                          float(metrics["plate_w"]), float(metrics["plate_d"]),
+                                          rec["lateral_system"])
+    reconcile_units(metrics, units=body.units, unit_layout=body.unit_layout, core=body.core,
+                    lat_core=rec["lateral_core"])
+    plans = None
+    if body.units and metrics["units"] and uses_corridor(body.unit_layout, body.core):
+        lat = rec["lateral_core"]
+        plans = plan_floors({**metrics, "units": metrics["units_program"]}, core=body.core, lat_core=lat,
+                            core_wall=lat["wall_mm"] / 1000)
+    if plans and body.frame:
+        # columns follow the plan, so a bay can run longer than asked for: size for the span it really is
+        from aec_data.frame_layout import plan_frame  # type: ignore
+        frame = plan_frame(float(metrics["plate_w"]), float(metrics["plate_d"]), plans, bay=body.bay_m,
+                           side=max(s["side_mm"] for s in rec["column_schedule"]) / 1000)
+        if frame["max_span_m"] > body.bay_m:
+            rec = {**st.recommend(metrics["building_height_m"], metrics["floors"], frame["max_span_m"], body.use_type),
+                   "lateral_core": rec["lateral_core"]}
+    if body.jurisdiction == "nyc" and body.use_type != "commercial":
+        from .. import nyc_code_screen
+        metrics["code_screen"] = nyc_code_screen.screen(
+            metrics, plans, wwr=body.wwr, envelope=body.envelope, front_setback_m=body.front_setback,
+            slab_m=rec["members_mm"]["slab"] / 1000)
+    return rec
+
+
+def _write_ifc(metrics: dict, rec: dict, body: MassingIn, path: str, name: str) -> None:
+    """Write the sized building to `path`. The project route and the start page's package share it, so a
+    building saved as a project is the one that was downloaded."""
+    from aec_data.massing import generate_ifc  # type: ignore
+    mm = rec["members_mm"]
+    members = {"slab_m": mm["slab"] / 1000, "column_m": mm["column"] / 1000,
+               "beam_depth_m": mm["beam_depth"] / 1000, "beam_width_m": max(0.3, mm["beam_depth"] / 1000 * 0.6),
+               "column_schedule_mm": [s["side_mm"] for s in rec["column_schedule"]],
+               "lateral_core": rec["lateral_core"]}
+    generate_ifc(metrics, path, name=name, frame=body.frame, bay=body.bay_m, units=body.units,
+                 envelope=body.envelope, wwr=body.wwr, core=body.core, unit_layout=body.unit_layout,
+                 members=members, parking=body.parking, parcel_polygon=metrics.get("buildable_polygon"))
+
+
 def compute_massing_only(body: MassingIn) -> dict:
     from aec_data.massing import compute_massing  # type: ignore
-    return compute_massing(body.model_dump())
+    metrics = compute_massing(body.model_dump())
+    if body.shape != "dome":
+        _structure_and_units(metrics, body)
+    return metrics
 
 
 @router.post("/projects/{pid}/model/ensure")
@@ -599,15 +618,8 @@ def ensure_model(pid: str, storeys: int = 3, storey_height: float = 3.5,
                             "still be recoverable, and would report success while doing it. Restore the "
                             "file, or clear source_ifc first if the loss is accepted."}
 
-        # safe_seg already rejects traversal, but the resolved-containment check is the barrier the
-        # static analysers credit (same idiom as storage.LocalBackend) — and it holds even if a future
-        # edit builds the path from something safe_seg never saw.
-        base = _IFC_DIR.resolve()
-        target_dir = (base / storage.safe_seg(pid)).resolve()
-        if not str(target_dir).startswith(str(base) + os.sep):
-            raise HTTPException(400, "invalid project id")
-        target_dir.mkdir(parents=True, exist_ok=True)
-        ifc_path = target_dir / "source.ifc"
+        _ifc_path(pid).mkdir(parents=True, exist_ok=True)
+        ifc_path = _ifc_path(pid, "source.ifc")
         # Staged here too, even though the generate already sits inside the lock: a reader that does
         # NOT take the lock (a future one, or an operator tool) can still observe the published path
         # mid-write. `publish_source_ifc` re-enters the lock reentrantly.

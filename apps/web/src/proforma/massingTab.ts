@@ -5,6 +5,7 @@ import type { ApiClient, MassingParams, MassingResult } from "../api/client";
 import { escapeHtml } from "../ui/feedback";
 
 import { money, pct } from "./format";
+import { codeScreenHtml, nycLotControl } from "./nycLot";
 import { type LoadedParcel, parcelBoundaryControl } from "./parcelBoundary";
 
 /** SITE-1 — the tail of each project's parcel-boundary save chain; see the write in the tab below.
@@ -76,6 +77,26 @@ export function renderMassingTab(root: HTMLElement, ctx: MassingTabCtx): void {
     if (key === "height_limit") inp.placeholder = "none";
     inputs[key] = inp; wrap.appendChild(inp); grid.appendChild(wrap);
   }
+  // A looked-up lot's true area rides along with its frontage × depth, because an irregular lot's
+  // rectangle overstates it. Editing either dimension means the user has moved off that lot's figures,
+  // so the recorded area is dropped rather than left contradicting what is on screen.
+  let nycLotArea: number | null = null;
+  let isNyc = false;
+  host.appendChild(nycLotControl({ api: ctx.api, useType: () => useSel.value as "residential" | "commercial" }, (l) => {
+    const { lot_area, ...shown } = l.massing_inputs;
+    for (const [key, v] of Object.entries(shown)) {
+      const inp = inputs[key];
+      if (inp && !inp.disabled) inp.value = String(v);
+    }
+    // Blank what this lot does not supply: a previous lot's figure left behind would be sized with this one's.
+    for (const key of ["lot_width", "lot_depth", "height_limit"] as const) {
+      const inp = inputs[key];
+      if (shown[key] === undefined && inp && !inp.disabled) inp.value = "";
+    }
+    nycLotArea = lot_area ?? null;
+    isNyc = true;
+  }));
+  for (const key of ["lot_width", "lot_depth"]) inputs[key]?.addEventListener("input", () => { nycLotArea = null; });
   host.appendChild(grid);
 
   // PARCEL-SHAPE — the lot's real outline, when the user has one. The two numeric inputs above can
@@ -85,6 +106,7 @@ export function renderMassingTab(root: HTMLElement, ctx: MassingTabCtx): void {
   let parcel: LoadedParcel | null = null;
   const boundary = parcelBoundaryControl({ api: ctx.api }, (p) => {
     parcel = p;
+    nycLotArea = null;                 // the parcel's outline now sets the area, and clearing it does not bring the lot back
     // SITE-1 — **persist the ring, because until now nothing did.** It lived in this local variable
     // and reached `compute_massing` as `lot_polygon`; a tab re-render dropped it and no other screen
     // could ask for it, which is why the 3D viewer had no lot line to draw. `dev_property` is where
@@ -191,6 +213,8 @@ export function renderMassingTab(root: HTMLElement, ctx: MassingTabCtx): void {
     // one, and leaving width/depth in keeps the request self-describing rather than making the
     // rectangle vanish from the record of what was asked for.
     if (parcel) p.lot_polygon = parcel.ring;
+    else if (nycLotArea) p.lot_area = nycLotArea;
+    if (isNyc) p.jurisdiction = "nyc";
     return p;
   };
   const out = document.createElement("div"); out.style.marginTop = "6px";
@@ -198,7 +222,7 @@ export function renderMassingTab(root: HTMLElement, ctx: MassingTabCtx): void {
     const m = r.metrics, ret = r.proforma.returns, su = r.proforma.sources_uses;
     out.innerHTML =
       `<div class="meta" style="margin-bottom:4px"><b>${m.floors} floors</b> · ${Math.round(m.building_height_m)} m · ` +
-      `<b>${m.buildable_gfa_sf.toLocaleString()} sf</b> GFA · ${m.units} units · ${m.footprint_m2.toLocaleString()} m² plate ` +
+      `<b>${m.buildable_gfa_sf.toLocaleString()} sf</b> GFA · ${m.units} units${m.units_program && m.units_program !== m.units ? ` (zoning math allows ${m.units_program}; the floor plan holds ${m.units})` : ""} · ${m.footprint_m2.toLocaleString()} m² plate ` +
       `<span class="meta">(bound by ${m.binding_constraint}, ${m.far_achieved} FAR)</span></div>` +
       // Say which lot the figures above were computed on. A GFA sized on a real 1,600 m² parcel and
       // one sized on its 2,500 m² bounding box look identical on screen, and differ by 56%.
@@ -216,6 +240,7 @@ export function renderMassingTab(root: HTMLElement, ctx: MassingTabCtx): void {
             (m.structure.lateral_core?.provided
               ? ` · ${m.structure.lateral_core.plan_w_m}×${m.structure.lateral_core.plan_d_m} m core, ${m.structure.lateral_core.wall_mm} mm walls` : "") +
             `</div>` : "") +
+      (m.code_screen ? codeScreenHtml(m.code_screen) : "") +
       (generated ? `<div class="meta" style="color:var(--accent)">✓ IFC model generated & publishing — open the Model workspace to view.</div>` : "");
   };
 

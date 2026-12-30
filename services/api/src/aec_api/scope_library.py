@@ -46,6 +46,8 @@ TRADE_DIVISION: dict[str, str] = {
     "finishes": "09", "drywall": "09", "fire protection": "21",
     "plumbing": "22", "hvac": "23", "mechanical": "23",
     "electrical": "26", "communications": "27", "earthwork": "31", "sitework": "31",
+    "demolition": "02", "specialties": "10", "appliances": "11", "elevators": "14",
+    "fire alarm": "28", "security": "28", "paving": "32", "site utilities": "33",
 }
 
 _CURATED: list[dict[str, Any]] = [

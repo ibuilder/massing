@@ -99,7 +99,8 @@ check("no module builds an _IFC_DIR path outside the barrier", not live, "; ".jo
 
 # the query must actually be looking at something
 corpus = [p for p in SRC.rglob("*.py") if "_IFC_DIR" in p.read_text(encoding="utf-8", errors="replace")]
-check("and the scan reaches the modules that use _IFC_DIR", len(corpus) >= 3,
+check("and the scan reaches the modules that use _IFC_DIR",
+      {"authoring.py", "bundle.py"} <= {p.name for p in corpus},
       ", ".join(sorted(p.stem for p in corpus)))
 
 # --- rule 1 must go red -------------------------------------------------------------

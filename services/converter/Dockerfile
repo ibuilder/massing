@@ -5,7 +5,7 @@
 # both converter images together, the api one was reverted to 24 four days later for that reason,
 # and this file was not. `scripts/check-fragments-version.mjs` gates the two ARGs below across
 # both Dockerfiles and stops one line short of the base image.
-FROM node:24-slim@sha256:a9f5f7c91a432850b2a8a7797adf5eadb6c733ceed61167806cee7ea7fbc29df
+FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 
 # The `libgnutls30` upgrade this file carried is GONE, and the base digest moved instead.
 #
@@ -15,7 +15,7 @@ FROM node:24-slim@sha256:a9f5f7c91a432850b2a8a7797adf5eadb6c733ceed61167806cee7e
 # accumulating `--only-upgrade` lines is not."* This is that re-pin.
 #
 #     was  sha256:2cf067cfed83d5ea958367df9f966191a942351a2df77d6f0193e162b5febfc0
-#     now  sha256:a9f5f7c91a432850b2a8a7797adf5eadb6c733ceed61167806cee7ea7fbc29df
+#     now  sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202
 #
 # **Whether the new base already carries `libgnutls30 3.7.9-2+deb12u7` could not be checked before
 # pushing**, and that is worth stating rather than implying. There is no Docker daemon in the agent

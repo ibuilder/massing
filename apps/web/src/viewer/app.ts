@@ -19,6 +19,7 @@ import { mountCadBar } from "./cadBar";
 import { installViewerHook } from "./debugHook"; import { ModelLoader } from "./loader";
 import { loadProjectModel as loadProjectModelImpl } from "./loadProjectModel";
 import { makeVerifySection } from "./tools/verifySection";
+import { scriptThisTool } from "./tools/scriptThis";
 import { buildAnnotationSection } from "./tools/annotationSection";
 import { buildContentLibrarySection } from "./tools/contentLibrarySection";
 import { buildDetailingSection } from "./tools/detailingSection";
@@ -52,16 +53,16 @@ import { flattenContentCatalog, type FamilyDef } from "./draft/draftCatalog";
 import { GridOverlay } from "./draft/gridOverlay";
 import { LogisticsOverlay } from "./draft/logisticsOverlay";
 import { DraftProxyLayer } from "./draft/draftProxy";
-import { TransformGizmo } from "./draft/transformGizmo";
-import { PushPullGizmo, stretchTransform } from "./draft/pushPull";
+import { stretchTransform } from "./draft/pushPull";
 import { CanvasModeSwitch } from "./canvasMode";
+import { installEditGizmos } from "./editGizmos";
 import { SpecPane } from "./specPane";
 import { PlanPane } from "./planPane";
 import { type PlanBounds, validatePlacement } from "./placeValid";
 import { modelBox3, planBoundsFromModels } from "./modelBounds";
 import { buildExportsSection } from "./tools/exportsSection";
-import { type ModelStateDeps, openAsBuiltPanel, openGroupsPanel, openLodPanel,
-  openPhasingPanel, openTypeBrowser } from "./tools/modelStatePanels";
+// MODEL-STATE-LAZY: all five of those panels open on a CLICK, so they are imported on the click
+import type { ModelStateDeps } from "./tools/modelStatePanels";   // (reasoning in that file's header)
 import { buildQaSection } from "./tools/qaSection";
 import { buildClashPanel as renderClashPanel } from "./tools/clashPanel";
 import { buildAnalyseSection } from "./tools/analyseSection";
@@ -189,10 +190,15 @@ export function initViewerApp(ctx: ViewerCtx): ViewerApp {
   let spatialAnchor: string | null = null;
   let spatialScope: SpatialScope = "item";
   let spatialElements: SpatialElement[] = [];
-  let editInPlace = false;            // P5: show the move gizmo on the selected element
-  let gizmo: TransformGizmo | null = null;
-  let pushPullOn = false;             // R38-PUSHPULL: drag the top handle to deepen the extrusion
-  let ppGizmo: PushPullGizmo | null = null;
+  // R39-DECOMP-VIEWER — the edit-in-place authoring gizmos (P5 move + R38 push/pull) own their own
+  // two flags and two lazy instances in `editGizmos.ts`; nothing outside them reads that state. The
+  // toolbar toggles, the selection hook and the click-vs-drag guard all go through this handle.
+  const gizmos = installEditGizmos({
+    viewer, loader, projectId, getSnap: () => ctx.getSettings().snap, setStatus, notify,
+    authorAndReload, selectByGuid,
+    selectedGuid: () => selectedGuid,
+    selection: () => selection,
+  });
   let modelCount = 0;
   // track a human label per loaded model so the federation panel can list disciplines
   const modelLabels = new Map<string, string>();
@@ -222,13 +228,12 @@ export function initViewerApp(ctx: ViewerCtx): ViewerApp {
     if (selection) await loader.fragments.resetHighlight(selection);
     selection = map;
     relayoutTools();          // what you can do depends on what you have selected
-    if (!map) { gizmo?.hide(); ppGizmo?.hide(); propsHint(); updateInfoBox(null); props5d.innerHTML = ""; propsVerify.innerHTML = ""; propsLinks.replaceChildren(); onSelectionChanged(null); spatialAnchor = null; spatialScope = "item"; return; }
+    if (!map) { gizmos.hideAll(); propsHint(); updateInfoBox(null); props5d.innerHTML = ""; propsVerify.innerHTML = ""; propsLinks.replaceChildren(); onSelectionChanged(null); spatialAnchor = null; spatialScope = "item"; return; }
     await loader.fragments.highlight(SELECT_MAT(), map);
     await loader.fragments.core.update(true);
     if (opts.fit) await fitToItems(map);
     await showProps(map, opts.guid);
-    if (editInPlace) await attachGizmo(map);
-    else if (pushPullOn) await attachPushPull(map);
+    await gizmos.onSelection(map);
     onSelectionChanged(opts.guid ?? selectedGuid);
   }
 
@@ -527,7 +532,7 @@ export function initViewerApp(ctx: ViewerCtx): ViewerApp {
       if (g && cadPick([g.x, -g.z])) return;
     }
     if (measure.mode !== "off" && !armed) { measure.create(); return; }
-    if (gizmo?.dragging) return;                 // a gizmo-handle drag isn't a select/deselect click
+    if (gizmos.isDragging()) return;             // a gizmo-handle drag isn't a select/deselect click
     mouse.set(e.clientX, e.clientY);
     // A stalled Fragments worker (hidden tab / heavy load) must not silently eat clicks: race the
     // raycast with a short timeout and fall back to the ground plane — drafting keeps working, and a
@@ -694,44 +699,14 @@ export function initViewerApp(ctx: ViewerCtx): ViewerApp {
 
   toolBtn("⌨", "Script this — see the GUID-safe recipe plan behind a plain-English command, then apply", () => {
     if (!connected || !projectId) { notify("open a project to script it", "error"); return; }
-    showResult("Script this — the recipe interface", (body) => {
-      body.appendChild(resultNote("Every tool here is a <b>GUID-safe recipe</b> — the same verbs the AI "
-        + "command bar and the sandboxed <code>ifcopenshell</code> runner drive. Type what you want in plain "
-        + "English to see the exact recipe plan it maps to, then apply it. (Advanced: run sandboxed code via "
-        + "the rail's Build → 🔧 Advanced → ⚡ Run IFC code.)", ""));
-      const inp = document.createElement("input"); inp.type = "text"; inp.className = "portal-filter";
-      inp.placeholder = "✨ e.g. add a 3m wall from 0,0 to 5,0"; inp.style.cssText = "width:100%;padding:8px;box-sizing:border-box;margin-bottom:6px";
-      const go = document.createElement("button"); go.className = "file-btn"; go.textContent = "Interpret →";
-      const out = document.createElement("div"); out.style.marginTop = "8px";
-      const run = async () => {
-        const text = inp.value.trim(); if (!text) return;
-        out.innerHTML = `<div class="meta">Interpreting…</div>`;
-        let res;
-        try { res = await api.aiAuthor(projectId!, text, { selected_guids: selectedGuid ? [selectedGuid] : undefined, active_storey: activeStorey || undefined }); }
-        catch (e) { out.innerHTML = `<div class="meta">command failed: ${escapeHtml((e as Error).message)}</div>`; return; }
-        if (res.needs_clarification) { out.innerHTML = `<div class="meta">${escapeHtml(res.needs_clarification)}</div>`; return; }
-        out.innerHTML = "";
-        out.appendChild(resultNote(`Maps to <b>${res.plan.length}</b> GUID-safe recipe step(s):`, ""));
-        const pre = document.createElement("pre");
-        pre.style.cssText = "white-space:pre-wrap;font-size:11px;background:var(--panel2);border:1px solid var(--line);border-radius:6px;padding:8px;overflow:auto";
-        pre.textContent = res.plan.map((s, i) => `${i + 1}. ${s.recipe}(${JSON.stringify(s.params)})`).join("\n") || "(no steps)";
-        out.appendChild(pre);
-        if (res.plan.length && !res.plan.some((s) => s.destructive)) {
-          const apply = document.createElement("button"); apply.className = "file-btn"; apply.textContent = `✓ Apply ${res.plan.length} step(s)`; apply.style.marginTop = "6px";
-          apply.onclick = () => withLoading(container, "authoring + republishing", async () => {
-            try {
-              for (let i = 0; i < res.plan.length; i++) { const s = res.plan[i]; if (!s) continue; await api.editIfc(projectId!, s.recipe, s.params, i === res.plan.length - 1); }
-              const st = await waitForPublish(projectId!);
-              if (st === "done") { await loadProjectModel(); await reloadModelPins(); notify("applied", "success"); }
-              else notify(`applied — publish ${st}`, st === "error" ? "error" : "info");
-            } catch (e) { notify(`apply failed: ${(e as Error).message}`, "error"); }
-          });
-          out.appendChild(apply);
-        }
-      };
-      go.onclick = () => void run();
-      inp.addEventListener("keydown", (e) => { if (e.key === "Enter") void run(); });
-      body.append(inp, go, out); inp.focus();
+    // R39-DECOMP-VIEWER: the window itself is `tools/scriptThis.ts`. `selectedGuid` and
+    // `activeStorey` cross as GETTERS because this window stays open while the user picks and
+    // switches storey — a value copied here would plan every command against the selection as it
+    // was when the window opened.
+    scriptThisTool({
+      api, projectId, container, notify, showResult,
+      selectedGuid: () => selectedGuid, activeStorey: () => activeStorey,
+      waitForPublish, loadProjectModel, reloadModelPins,
     });
   });
   toolDivider();   // ── measure / visibility ──┊── collaboration ──
@@ -959,30 +934,8 @@ export function initViewerApp(ctx: ViewerCtx): ViewerApp {
     const [dx, dy, dz] = v.split(",").map((n) => Number(n.trim()) || 0);
     await authorAndReload("copy_element", { guid: selectedGuid, dx, dy, dz }, "copy");
   }, "edit");
-  toolBtn("◈", "Edit in place — drag the gizmo to move the selected element", (b) => {
-    editInPlace = !editInPlace;
-    b.classList.toggle("on", editInPlace);
-    if (editInPlace) {
-      pushPullOn = false; ppGizmo?.hide();   // one gesture at a time — two gizmos on one box read as noise
-      if (selection) { void attachGizmo(selection); }
-      notify("Edit-in-place on — select an element and drag the gizmo to move it", "info");
-    } else {
-      gizmo?.hide();
-      setStatus("edit-in-place off");
-    }
-  }, "edit");
-  toolBtn("⇕", "Push/pull — drag the top handle to make the selected element taller or thicker", (b) => {
-    pushPullOn = !pushPullOn;
-    b.classList.toggle("on", pushPullOn);
-    if (pushPullOn) {
-      editInPlace = false; gizmo?.hide();
-      if (selection) { void attachPushPull(selection); }
-      notify("Push/pull on — select an element and drag its top handle; the base stays put", "info");
-    } else {
-      ppGizmo?.hide();
-      setStatus("push/pull off");
-    }
-  }, "edit");
+  toolBtn("◈", "Edit in place — drag the gizmo to move the selected element", (b) => gizmos.toggleMove(b), "edit");
+  toolBtn("⇕", "Push/pull — drag the top handle to make the selected element taller or thicker", (b) => gizmos.togglePushPull(b), "edit");
 
   // R26-TOOLBAR — every tool is installed by now, so lay the bar out: a handful of LABELED verbs for
   // the current context, the rest under More. Runs last on purpose; a layout pass that only moves
@@ -1224,66 +1177,6 @@ export function initViewerApp(ctx: ViewerCtx): ViewerApp {
     if (box.isEmpty()) return;
     await viewer.world.camera.controls.fitToSphere(box.getBoundingSphere(new THREE.Sphere()), !document.hidden);
     await loader.fragments.core.update(true);
-  }
-
-  // ---- P5 edit-in-place: drag-to-move gizmo --------------------------------
-  function ensureGizmo(): TransformGizmo {
-    if (gizmo) return gizmo;
-    const g = new TransformGizmo(
-      viewer.world.camera.three,
-      viewer.world.renderer!.three.domElement,
-      viewer.world.scene.three,
-      (enabled) => { viewer.world.camera.controls.enabled = enabled; },
-    );
-    g.onDrag = (d) => setStatus(`move  ΔE ${d.dx.toFixed(2)} · ΔN ${d.dy.toFixed(2)} · ΔZ ${d.dz.toFixed(2)} m`);
-    g.onCommit = async (d) => {
-      const guid = selectedGuid;
-      if (!guid || !projectId) return;
-      await authorAndReload("move_element", { guid, dx: d.dx, dy: d.dy, dz: d.dz }, "move");
-      if (editInPlace && selectedGuid === guid) await selectByGuid(guid);   // re-attach on the moved element
-    };
-    gizmo = g;
-    return g;
-  }
-  /** Attach the move gizmo to a selection's world bounding box (edit-in-place mode). */
-  async function attachGizmo(map: ModelIdMap) {
-    const boxes = await loader.fragments.getBBoxes(map);
-    const box = new THREE.Box3();
-    for (const b of boxes) box.union(b);
-    if (box.isEmpty()) return;
-    const g = ensureGizmo();
-    g.setSnap(ctx.getSettings().snap);
-    g.attach(box);
-  }
-
-  // ---- R38-PUSHPULL: drag the top handle, the extrusion deepens ------------
-  // The gesture commits through `set_extrusion_depth` — a recipe-parameter edit, GUID-stable, which
-  // the server refuses for non-extrusions. No client-side allowlist: the refusal arrives through the
-  // normal recipe error path and the A29 failure marker rules apply.
-  function ensurePushPull(): PushPullGizmo {
-    if (ppGizmo) return ppGizmo;
-    const g = new PushPullGizmo(
-      viewer.world.camera.three,
-      viewer.world.renderer!.three.domElement,
-      viewer.world.scene.three,
-      (enabled) => { viewer.world.camera.controls.enabled = enabled; },
-    );
-    g.onDrag = (depth) => setStatus(`push/pull  depth ${depth.toFixed(2)} m`);
-    g.onCommit = async (depth) => {
-      const guid = selectedGuid;
-      if (!guid || !projectId) return;
-      await authorAndReload("set_extrusion_depth", { guid, depth }, "push/pull");
-      if (pushPullOn && selectedGuid === guid) await selectByGuid(guid);   // re-attach at the new height
-    };
-    ppGizmo = g;
-    return g;
-  }
-  async function attachPushPull(map: ModelIdMap) {
-    const boxes = await loader.fragments.getBBoxes(map);
-    const box = new THREE.Box3();
-    for (const b of boxes) box.union(b);
-    if (box.isEmpty()) return;
-    ensurePushPull().attach(box);
   }
 
   // ---- rail panels ---------------------------------------------------------
@@ -1693,24 +1586,21 @@ export function initViewerApp(ctx: ViewerCtx): ViewerApp {
             const applyAll = toolBtn2(`✓ Apply all ${res.plan.length} steps`, () =>
               withLoading(container, `authoring ${res.plan.length} steps + republishing`, async () => {
                 cmdIn.value = "";
-                let applied = 0;
+                // BATCH-DARK. The compensating republish this `catch` used to carry is GONE with
+                // the loop that needed it. Its comment named the defect exactly — "earlier edits
+                // already advanced the source IFC but their republish (deferred to the last step)
+                // never fired" — and `/edit/batch` is the route that makes it impossible: one
+                // open, one write, one history entry, nothing written if any step is refused.
                 try {
-                  for (let i = 0; i < res.plan.length; i++) {
-                    const s = res.plan[i]; if (!s) continue;
-                    await api.editIfc(projectId!, s.recipe, s.params, i === res.plan.length - 1);
-                    applied++;
-                  }
+                  await api.editBatch(projectId!,
+                    res.plan.map((s) => ({ recipe: s.recipe, params: s.params })), true);
                   const state = await waitForPublish(projectId!);
                   if (state === "done") { const shown = await loadProjectModel(); draftProxies.clear(); notify(`${res.plan.length} steps applied${shown ? " — shown" : ""}`, "success"); }
                   else notify(`steps authored — publish ${state}`, state === "error" ? "error" : "info");
                   await reloadModelPins();
                 } catch (err) {
-                  // a step failed mid-chain — earlier edits already advanced the source IFC but their
-                  // republish (deferred to the last step) never fired. Republish now so they're not
-                  // stranded, and report how far we got.
-                  if (applied > 0) { try { await api.publish(projectId!); await waitForPublish(projectId!); await loadProjectModel(); await reloadModelPins(); } catch { /* leave as-is */ } }
                   draftProxies.clear();
-                  notify(`apply-all stopped after ${applied}/${res.plan.length} step(s): ${(err as Error).message}`, "error");
+                  notify(`nothing was applied — the plan was refused: ${(err as Error).message}`, "error");
                 }
               }));
             applyAll.title = "Apply every step of the plan in order, republishing the model once at the end.";
@@ -1849,18 +1739,18 @@ export function initViewerApp(ctx: ViewerCtx): ViewerApp {
         layerMgr, container, authorAndReload, waitForPublish, loadProjectModel, reloadModelPins,
       };
 
-      const typesBtn = toolBtn2("🧱 Family types", () => void openTypeBrowser(panelDeps));
+      const typesBtn = toolBtn2("🧱 Family types", () => void import("./tools/modelStatePanels").then((m) => m.openTypeBrowser(panelDeps)));
       typesBtn.title = "Browse & author IFC type families (Revit-style type properties): create types, edit a "
         + "type's size (propagates to all occurrences), assign material layers — IFC-native, GUID-stable";
 
       // W10-3 groups / assemblies / arrays: organise placed elements. Groups/assemblies build from a
       // saved selection set (Navisworks-style); arrays duplicate the selected element on a grid.
-      const groupsBtn = toolBtn2("🧩 Groups & arrays", () => void openGroupsPanel(panelDeps));
+      const groupsBtn = toolBtn2("🧩 Groups & arrays", () => void import("./tools/modelStatePanels").then((m) => m.openGroupsPanel(panelDeps)));
       groupsBtn.title = "Organise placed elements — IfcGroup (named set), IfcElementAssembly (part-of whole), "
         + "and rectangular parametric arrays. Groups/assemblies build from saved selection sets; GUID-stable";
 
       // W10-8 element phasing: tag new/existing/demolish/temporary status (renovation/demolition modeling).
-      const phaseBtn = toolBtn2("🕐 Phasing", () => void openPhasingPanel(panelDeps));
+      const phaseBtn = toolBtn2("🕐 Phasing", () => void import("./tools/modelStatePanels").then((m) => m.openPhasingPanel(panelDeps)));
       phaseBtn.title = "Tag elements new / existing / demolish / temporary (Massing_Phasing.Status) — the "
         + "renovation & demolition-sequencing dimension for as-built LOD-500 models. Colour by phase; GUID-stable";
 
@@ -1898,13 +1788,13 @@ export function initViewerApp(ctx: ViewerCtx): ViewerApp {
 
       // W11 F0: LOD-stage spine — dial an element's maturity 100→500, and establish the view-keyed
       // representation contexts the construction-drawing pipeline needs.
-      const lodBtn = toolBtn2("📶 Level of Development", () => void openLodPanel(panelDeps));
+      const lodBtn = toolBtn2("📶 Level of Development", () => void import("./tools/modelStatePanels").then((m) => m.openLodPanel(panelDeps)));
       lodBtn.title = "Dial an element's LOD maturity 100 (schematic) → 500 (as-built), and establish the "
         + "view-keyed representation contexts for construction-drawing generation. GUID-stable.";
 
       // W11 G1: LOD-500 = field-verified as-built (BIMForum defines no geometry for it — it's a
       // reliability/data attribute). Stamp the selection as verified + show model readiness.
-      const asBuiltBtn = toolBtn2("✅ As-built verify (LOD 500)", () => void openAsBuiltPanel(panelDeps));
+      const asBuiltBtn = toolBtn2("✅ As-built verify (LOD 500)", () => void import("./tools/modelStatePanels").then((m) => m.openAsBuiltPanel(panelDeps)));
       asBuiltBtn.title = "Mark elements field-verified as-built and see LOD-500 readiness — the data/reliability "
         + "attribute BIMForum actually defines as LOD 500 (no geometric requirement).";
 

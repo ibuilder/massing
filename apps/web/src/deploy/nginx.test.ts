@@ -25,7 +25,7 @@ import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 
 const conf = readFileSync(resolve(__dirname, "../../nginx.conf"), "utf8");
-const indexHtml = readFileSync(resolve(__dirname, "../../index.html"), "utf8");
+const pages = ["index.html", "start.html"].map((f) => [f, readFileSync(resolve(__dirname, "../..", f), "utf8")] as const);
 
 /** Every security header that must be present in BOTH header scopes (see trap #1 above). */
 const SECURITY_HEADERS = [
@@ -86,7 +86,7 @@ describe("nginx security headers", () => {
 
   it("finds the location blocks that opt out of inheritance — otherwise this suite is vacuous", () => {
     expect(SCOPED.map((s) => s.name).sort(), "parser drifted from nginx.conf's syntax")
-      .toEqual(["/assets/", "/wasm/", "= /index.html", "~* \\.mjs$"]);
+      .toEqual(["/assets/", "/wasm/", "~ ^/(index|start)\\.html$", "~* \\.mjs$"]);
   });
 
   it.each(SECURITY_HEADERS)("%s is present at server level and in EVERY scoped location", (name) => {
@@ -129,11 +129,11 @@ describe("Content-Security-Policy directives", () => {
     expect(csp).toContain("frame-ancestors 'self'");
   });
 
-  it("the entry point has no inline script, so the no-'unsafe-inline' policy cannot blank it", () => {
+  it.each(pages)("%s has no inline script, so the no-'unsafe-inline' policy cannot blank it", (name, html) => {
     // <script src=...> is fine; <script> with a body is what the CSP would block.
-    const inline = [...indexHtml.matchAll(/<script\b([^>]*)>/gi)]
+    const inline = [...html.matchAll(/<script\b([^>]*)>/gi)]
       .filter(([, attrs]) => !/\bsrc\s*=/.test(attrs ?? ""));
-    expect(inline, "inline <script> found in index.html — it would be blocked by our own CSP")
+    expect(inline, `inline <script> found in ${name} — it would be blocked by our own CSP`)
       .toEqual([]);
   });
 });

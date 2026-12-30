@@ -146,7 +146,7 @@ def compose_viewports(meshes, viewports: list[dict], page: str = "A1",
     """Compose paper-space viewports into the `render_sheet_svg/pdf` layout dict. Fixed `scale` places
     the view at true 1:N and CLIPS to the viewport rect (crop, not shrink); no scale → fit-to-rect."""
     pw, ph = page_pts(page)
-    ax, ay = margin, margin + tb_h                 # drawable area origin (y-down, titleblock on top band)
+    ax, ay = margin, margin                        # drawable area origin (y-down, titleblock on the BOTTOM strip)
     aw, ah = pw - 2 * margin, ph - 2 * margin - tb_h
     pad, label_h = 10.0, 18.0
     views = []
@@ -243,10 +243,10 @@ def sheet_regions(layout: dict) -> dict:
         # The titleblock band and the drawable area are structural, not drawn — but they are exactly
         # what a reader of a received sheet has to *infer*, so stating them here gives the two paths a
         # common shape to be compared against.
-        {"kind": "titleblock", "label": "Titleblock", "rect": (margin, margin, pw - 2 * margin, tb_h),
+        {"kind": "titleblock", "label": "Titleblock", "rect": (margin, ph - margin - tb_h, pw - 2 * margin, tb_h),
          "basis": "authored", "scale_denom": None, "to_page": None},
         {"kind": "drawable", "label": "Drawable area",
-         "rect": (margin, margin + tb_h, pw - 2 * margin, ph - 2 * margin - tb_h),
+         "rect": (margin, margin, pw - 2 * margin, ph - 2 * margin - tb_h),
          "basis": "authored", "scale_denom": None, "to_page": None},
     ]
     for i, v in enumerate(layout["views"]):

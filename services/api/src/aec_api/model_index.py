@@ -18,26 +18,26 @@ from typing import Any
 
 from . import storage
 
-# RT-ORJSON — the hot storage-blob (de)serialize: the per-project props.json index load and the scan
-# cache. Measured on a 924 KB props blob: orjson.loads 1.7× (19.8→11.4 ms), orjson.dumps 4.8×
-# (16.1→3.4 ms) vs stdlib. NON_STR_KEYS + SERIALIZE_NUMPY mirror stdlib's acceptance of int keys +
+# RT-ORJSON — the hot storage-blob serialize: the per-project props.json index and the scan cache.
+# Reading back is stdlib on purpose: `orjson.loads` reuses a cached key on a hash match without comparing
+# the strings (CVE-2026-111182, unfixed), these keys come from uploaded models, and the cache is shared by
+# every project in the process. It costs ~8 ms on a 924 KB blob, once per cache load. OPT_INDENT_2 avoids
+# the compact serializer's unfixed heap overflows, as in `main.py`. NON_STR_KEYS + SERIALIZE_NUMPY mirror stdlib's acceptance of int keys +
 # numpy.float64. Graceful fallback keeps an orjson-less venv fully functional.
 try:
     import orjson as _orjson
 
-    _OPTS = _orjson.OPT_NON_STR_KEYS | _orjson.OPT_SERIALIZE_NUMPY
-
-    def _loads(b: bytes | str) -> Any:
-        return _orjson.loads(b)
+    _OPTS = _orjson.OPT_NON_STR_KEYS | _orjson.OPT_SERIALIZE_NUMPY | _orjson.OPT_INDENT_2
 
     def _dumps(o: Any) -> bytes:
         return _orjson.dumps(o, option=_OPTS)
-except ImportError:                                  # stale/orjson-less env — stdlib json, identical result
-    def _loads(b: bytes | str) -> Any:
-        return json.loads(b)
-
+except ImportError:                                  # stale/orjson-less env — stdlib json, same data
     def _dumps(o: Any) -> bytes:
         return json.dumps(o).encode("utf-8")
+
+
+def _loads(b: bytes | str) -> Any:
+    return json.loads(b)
 
 # project_id -> { guid -> element record } (loaded from uploaded props.json). Bounded LRU so a worker
 # that serves many projects doesn't hold every project's full element list in memory forever; evicted

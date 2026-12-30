@@ -192,6 +192,13 @@ Highlights, all **built and verified** in this repo unless noted:
   (orphaned / unenclosed / unnamed / duplicate) and open clashes into one **ranked resolve-before-issue
   list** (category + severity + fix), isolating each flagged element in 3D. A pre-check assist that cites
   sections — not a certified review; verify with the AHJ.
+- **New York City lots** — type an address or BBL and the zoning form fills from the city's tax-lot file: lot
+  size, zoning district, base FAR and, where the district alone settles them, height, rear yard and coverage. An
+  ambiguous address lists the matching lots and picks none. Generated residential floors are then measured
+  against cited NYC building, fire and energy code sections, reported as `ok`, `fail` or `verify`.
+- **Start page (`/start.html`)** — describe an apartment building, give a lot size or New York address, and see up to
+  three that fit, each with 3D, floor plans, cost and return. Download one as an IFC model, drawings, pro forma
+  workbook and draft trade scopes, or save it as a project. Open to anyone; nothing is stored unless a project is saved.
 - **LOD-500 / turnover (field-verified as-built)** — stamp elements **field-verified as-built**
   (`Massing_AsBuilt`: Status + VerifiedBy/Date/Method/Note provenance) with a **readiness** rollup by
   method (field-measure / laser-scan / total-station / photo / submittal / inspection); stamp
@@ -205,14 +212,15 @@ Highlights, all **built and verified** in this repo unless noted:
   zoning envelope (lot, FAR, coverage, setbacks, height
   limit, floor-to-floor) and the platform computes the buildable program (footprint, floors, GFA,
   units, **binding constraint**) and **generates a real IFC4 model** in one call — optionally with a
-  **concrete structural frame** (columns + beams on a bay grid), **per-apartment unit layout**, a
+  **concrete structural frame** (columns + beams fitted to the floor plan), **planned apartment floors** (corridor,
+  core and both stairs placed first, then units with real walls and doors, so the units priced are the units drawn), a
   **facade envelope** (walls + ribbon windows at a WWR, feeding the energy model), and a **service
   core** (elevator + stair + MEP risers) — then publishes it and solves a **starter acquisition
   proforma**. Because the output is openBIM, the generated building flows straight into the viewer,
   drawings, energy, QTO, the **assembly-based estimate** (+ GFA benchmark) and underwriting — one
   chain from lot → deal → turnover. Driven end-to-end through a full lifecycle harness (63/63).
-- **Furnish & equip (starter IFC family library)** — a curated 16-family catalog (furniture /
-  sanitary / appliances / plants) generated parametrically, placeable into *any* model (incl. a
+- **Furnish & equip (starter IFC family library)** — a curated 46-family catalog (furniture,
+  sanitary, appliances, plants and more) generated parametrically, placeable into *any* model (incl. a
   generated massing) as real, **GUID-stable, typed** IFC occurrences via `type.assign_type`.
 - **Sign-in (SSO) + free tier, no admin** — log in with **Google / Microsoft / Procore** (OAuth2);
   SSO users are plain **free-tier** accounts and there's **no admin tier for end users** (project
@@ -241,6 +249,9 @@ A construction-management portal on top of the viewer — full writeup in
   no per-module code. Each gets CRUD, role-gated workflow, comments, CSV/PDF, pins, timeline.
 - **Two role dimensions** — capability roles (viewer→admin) + party roles
   (GC/Owner/OwnersRep/Consultant/Subcontractor) that gate workflow transitions.
+- **Trade scopes** — generating a building writes a bid package per trade, each with its scope clauses and
+  specification sections, adjusted to what the model shows. The Bid leveling panel then lists trades with no package,
+  sections nobody carries, and work bought twice.
 - **Change-order chain** — PCO ▸ NOC ▸ Directive ▸ Proposal ▸ COR ▸ eTicket, linked and
   audit-logged; approved CORs flow into the contract sum.
 - **Financials** — AIA **G702/G703** pay apps (+ PDF), **Cost Summary** roll-up, **eTicket
@@ -356,7 +367,7 @@ setup, the first-project walkthrough and the test commands are all in
 
 ## API surface
 
-66 routers. The **live, authoritative reference is `/docs`** on any running instance — FastAPI generates
+68 routers. The **live, authoritative reference is `/docs`** on any running instance — FastAPI generates
 it from the code, so it cannot go stale. For the grouped map of what exists, see
 **[docs/reference/api.md](docs/reference/api.md)**.
 
@@ -392,4 +403,4 @@ paid/flagged. See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
 
 ## Author
 
-Created by **Matthew M. Emma** — built with [Claude Code](https://claude.com/claude-code) as AI assistant.
+Created by **Matthew M. Emma / iBuilder** — built with [Claude Code](https://claude.com/claude-code) as AI assistant.

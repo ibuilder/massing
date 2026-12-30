@@ -68,6 +68,9 @@
     take the built-in <b>60-second tour</b> (the <b>?</b> button, top-right). Then come back here for the deep dives.</div>
 
   <div class="note">✨ <b>Recently added</b> (see the <a href="../CHANGELOG.md">changelog</a> for detail):
+    <b>planned apartment floors</b>, with the core, stairs and corridor placed before the units, so the units you
+    price are the units drawn; a <b>New York City lot lookup</b> that fills the zoning form from an address;
+    <b>trade scopes</b> (Planning › AI Assist › Bid leveling), one package per trade, checked for work nobody carries or two trades both carry;
     a <b>Massing optioneer</b> (🧮, Developer › Acquire) — enter a zoning envelope and it sweeps the massing
     levers and ranks the options by yield-on-cost with a cost-vs-profit frontier; a <b>Cost-code margin</b>
     money card (📒) that reconciles budget vs. committed vs. actual vs. billed into a projected buyout margin,
@@ -296,15 +299,23 @@
   <h2 id="generate">Tutorial 2 · Generate a building from zoning ⭐</h2>
   <p class="sub">The headline feature: turn a lot + zoning rules into a real building and a first-cut deal.</p>
   <ol class="steps">
-    <li>Go to the <b>Finance</b> workspace → <b>Proforma</b> tab.</li>
+    <li>Open the <b>Deal</b> room → <b>Proforma</b> → <b>Feasibility</b>.</li>
     <li>Find the <b>🏗️ Generate from zoning</b> panel. Enter your lot (width × depth or area), <b>FAR</b>,
       setbacks, and a height limit.</li>
+    <li>Building in <b>New York City</b>? Type the address or BBL and press <b>Look up lot</b> to fill the lot
+      size, zoning and base FAR from the city's tax-lot file. If several lots match, pick yours from the list. Fields
+      left blank were not in the file.</li>
     <li>Tick the options you want: <b>structural frame</b>, <b>unit layout</b> (apartments on a corridor),
       <b>facade envelope</b>, <b>service core</b>.</li>
     <li>Click <b>Estimate yield</b> to preview the program (floors, units, GSF) and a starter proforma —
       instantly, without saving anything.</li>
+    <li>Read the unit count. Floors are planned around the corridor, core and both stairs, so a tight plate can
+      hold fewer units than the zoning math allows; both numbers are shown when they differ. NYC residential schemes also show
+      an early <b>code screen</b>, with each line marked ok, fail or verify and the section it came from.</li>
     <li>Happy with it? Click <b>Generate IFC model + apply</b>. It builds a real IFC building, publishes it
       to the viewer, and loads the numbers into the live proforma.</li>
+    <li>No project yet? The page at <code>/start.html</code> on your Massing server takes a sentence and a lot, and
+      shows up to three apartment buildings that fit, ready to download or save as a project.</li>
     <li>Switch to the <b>Model</b> workspace to see your generated building. Open <b>Test Fit</b> (back in
       Finance) to compare unit-mix schemes or <b>⚡ Optimize</b> for the highest-yield layout.</li>
   </ol>
@@ -350,6 +361,9 @@
       record → <b>Generate</b> the document (AIA-style PDF), <b>Compose Exhibit A</b> (scope from the clause
       library), <b>View &amp; markup</b> to redline, and <b>Sign</b> (per-party typed signatures) — then approve
       via the workflow. Change orders show the original → revised contract sum.</li>
+    <li><b>Trade scopes</b> (Planning room → AI Assist → Bid leveling): a generated building arrives with a bid package per trade.
+      For your own model, press <b>Write missing trade scopes</b>. The list shows trades with no package, sections
+      nobody carries, and work bought twice, before you send anything to bidders.</li>
     <li>Explore <b>Board</b> (kanban), filters, and the <b>Related</b> panel on a record (it links RFIs →
       change events → CORs automatically).</li>
     <li>Use <b>Schedule</b> for CPM/critical path, the <b>takt</b> chart, and the <b>⏱ 4D sequence</b> slider
