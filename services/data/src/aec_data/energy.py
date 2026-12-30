@@ -62,7 +62,10 @@ def envelope_areas(model: ifcopenshell.file) -> _Areas:
         el = model.by_guid(shape.guid)
         cls = el.is_a() if el else shape.type
         verts = np.asarray(shape.geometry.verts, dtype=float).reshape(-1, 3)
-        if verts.size:
+        # below the ground or above the roof: none of these encloses a heated room
+        outside = el is not None and (getattr(el, "ObjectType", None) in ("FOUNDATIONWALL", "MAT", "ROOFDECK", "BULKHEAD")
+                                      or getattr(el, "PredefinedType", None) == "PARAPET")
+        if verts.size and not outside:
             dx, dy, dz = _bbox_dims(verts)
             dims = sorted([dx, dy, dz], reverse=True)
             face = dims[0] * dims[1]        # largest face (vertical for walls/windows)

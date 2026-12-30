@@ -191,6 +191,15 @@ export function renderMassingTab(root: HTMLElement, ctx: MassingTabCtx): void {
   const roomChk = document.createElement("input"); roomChk.type = "checkbox";
   roomWrap.append(roomChk, document.createTextNode("Lay out rooms in each apartment (uses the corridor layout)"));
   host.appendChild(roomWrap);
+  const baseWrap = corrWrap.cloneNode(false) as HTMLLabelElement;
+  const baseChk = document.createElement("input"); baseChk.type = "checkbox";
+  const baseSays = document.createTextNode("Foundation and roof (soil is assumed; turns on the frame)");
+  baseWrap.append(baseChk, baseSays);
+  host.appendChild(baseWrap);
+  domeChk.addEventListener("change", () => {               // a dome has its own shell and gets no foundation here
+    baseChk.disabled = domeChk.checked; if (domeChk.checked) baseChk.checked = false;
+    baseSays.data = domeChk.checked ? "Foundation and roof (not available for a dome)" : "Foundation and roof (soil is assumed; turns on the frame)";
+  });
   const pkWrap = document.createElement("label");
   pkWrap.style.cssText = "display:flex;align-items:center;gap:6px;margin:4px 0;font-size:13px";
   const pkInput = document.createElement("input");
@@ -211,6 +220,7 @@ export function renderMassingTab(root: HTMLElement, ctx: MassingTabCtx): void {
     p.envelope = envChk.checked;
     p.core = coreChk.checked;
     p.rooms = roomChk.checked;
+    if (baseChk.checked) { p.foundation = true; p.frame = true; }
     if (corrChk.checked || p.rooms) { p.units = true; p.unit_layout = "corridor"; }
     const pk = parseInt(pkInput.value, 10); if (pk > 0) p.parking = pk;
     if (domeChk.checked) { p.shape = "dome"; p.dome_radius = parseFloat(domeR.value) || 8; }

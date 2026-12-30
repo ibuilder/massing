@@ -49,7 +49,7 @@ const RESULT = {
 describe("renderMassing (characterization)", () => {
   beforeEach(() => localStorage.clear());
 
-  it("builds the zoning form: use-type select, 14 numeric fields with the documented defaults, 6 toggles, parking, 2 actions", () => {
+  it("builds the zoning form: use-type select, 14 numeric fields with the documented defaults, 7 toggles, parking, 2 actions", () => {
     const { root, ui } = mount({});
     ui.renderMassing();
     const host = root.querySelector("#pf-massing") as HTMLElement;
@@ -59,7 +59,7 @@ describe("renderMassing (characterization)", () => {
     expect(nums.length).toBe(14);
     expect(nums[0]?.value).toBe("50");                       // lot width (m)
     expect(nums.map((i) => i.value)).toContain("225");       // hard $/sf default
-    expect(host.querySelectorAll("input[type=checkbox]").length).toBe(7); // dome/frame/units/envelope/core/corridor/rooms
+    expect(host.querySelectorAll("input[type=checkbox]").length).toBe(8); // dome/frame/units/envelope/core/corridor/rooms
     expect(btn(host, "Estimate yield")).toBeTruthy();
     expect(btn(host, "Generate IFC model + apply")).toBeTruthy();
   });

@@ -114,7 +114,8 @@ TESTS = ["test_provenance_report", "test_provenance_estimate_leg", "test_answers
 #: executed them until 2026-08-02 (ci.yml runs only this file, and the manifest below only
 #: mapped services/api). They need no DB/storage; they run with cwd=services/data.
 DATA_DIR = HERE.parent / "data"
-DATA_TESTS = ["test_analysis", "test_families", "test_floor_layout", "test_massing", "test_walkup_layout", "test_compact_layout", "test_room_layout"]
+DATA_TESTS = ["test_analysis", "test_families", "test_floor_layout", "test_massing", "test_walkup_layout", "test_compact_layout", "test_room_layout",
+              "test_foundation_layout"]
 
 
 def manifest_problems(tests: list[str] | None = None,

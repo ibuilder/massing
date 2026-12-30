@@ -48,6 +48,8 @@ export interface StartOption {
   plate: Point; floor_height_m: number; layouts: StartFloor[]; layout_of: number[];
   cost: number | null; equity: number | null; rent_year: number; pencils: boolean; exit_cap: number;
   yield_on_cost: number | null; irr: number | null; equity_multiple: number | null;
+  /** `boxes` are [x0, y0, x1, y1, bottom, top] in metres, the ground at 0; `bulkheads` are plan rectangles on the roof. */
+  foundation?: { system: string; soil_tsf: number; depth_ft: number; borings: number; boxes: number[][]; bulkheads: number[][] };
   request: MassingParams; walkup: boolean; compact?: boolean; stairs?: number;
 }
 

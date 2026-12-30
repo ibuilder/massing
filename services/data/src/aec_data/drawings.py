@@ -2164,6 +2164,9 @@ def _view_for_spec(meshes, spec: dict) -> tuple[list[np.ndarray], str, str]:
     polys = cut_baked(meshes, "plan", elev)
     if spec.get("fixtures"):             # tubs, toilets and counters stand lower than the cut
         polys += below_footprint_baked(meshes, elev, elev - 1.2, ["IfcSanitaryTerminal", "IfcFurniture"])
+    if spec.get("footings"):             # everything under the ground, seen from above, mats and pits included
+        polys += below_footprint_baked([m for m in meshes if m[2].bounds[1][2] < -0.01], elev, elev - 6.0, ["IfcFooting", "IfcSlab"])
+        return polys, spec.get("title", "FOUNDATION PLAN"), "footings below the ground"
     return polys, spec.get("title", "PLAN"), f"cut @ {elev:.2f} m"
 
 

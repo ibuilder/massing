@@ -6,6 +6,24 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### FOUNDATION — buildings stand on something and have a roof
+
+**Added: foundations.** A generated building used to start at the first floor. It now gets footings, foundation walls,
+column piers, an elevator pit and a slab on the ground. The weight is added up floor by floor and shared to the nearest
+column or bearing wall. Each footing is sized for that weight, goes at least 4 ft down, and stays inside the lot; one the
+lot line pushes off its wall is tied to the next. When footings would cover half the building, one mat takes their place.
+**The soil is assumed**: medium sand at 3 tons per sq ft, from the 2022 New York Building Code's table, until somebody drills.
+Set `soil_tsf` once there are borings. Vertical weight only: no wind, earthquake, ground water or settlement. An engineer
+has to design the real one.
+
+**Added: roofs.** A roof slab with its covering, a parapet, beams under the roof of a framed building, and a bulkhead
+over the stairs and elevator.
+
+**Added: `foundation` on the massing generator**, off by default so existing requests make the same building, and a
+checkbox for it in the massing panel. The start page turns it on: the 3D view shows it, and the package gains a foundation plan,
+a building section and `footings.csv`. New York lots are also checked for footing depth and width, soil pressure and
+the number of borings the code asks for.
+
 ### NARROW-LOT — elevator buildings on New York lots 20 to 55 ft wide
 
 **Added: a compact elevator layout.** On a 50 ft lot the corridor and its two far-apart stairs took most of the floor,

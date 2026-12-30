@@ -22,6 +22,7 @@ from typing import Any
 FT, SF = 0.3048, 0.09290304
 _DOB = "https://www.nyc.gov/assets/buildings/"
 BC10 = _DOB + "codes-pdf/cons_codes_2022/2022BC_Chapter10_EgressWBwm.pdf"
+BC18 = _DOB + "codes-pdf/cons_codes_2022/2022BC_Chapter18_SoilsFoundationsWBwm.pdf"
 BC12 = _DOB + "codes-pdf/cons_codes_2022/2022BC_Chapter12_InteriorEnvironmentWBwm.pdf"
 BC30 = _DOB + "codes-pdf/cons_codes_2022/2022BC_Chapter30_ElevatorsWBwm.pdf"
 FC5 = "https://www.nyc.gov/assets/fdny/downloads/pdf/about/chapter-5-2022.pdf"
@@ -350,6 +351,21 @@ def screen(metrics: dict, plans: list[dict] | None, *, wwr: float, front_setback
     return {"jurisdiction": "nyc", "checks": checks, "counts": tally, "assumes": assumes, "not_covered": unchecked,
             "note": "An early-design screen, not a code review or approval. A registered design professional "
                     "must confirm it."}
+
+
+def add_foundation(result: dict, f: dict) -> None:
+    """Chapter 18 for a foundation from `foundation_layout`, added to a finished screen."""
+    result["checks"] += [
+        _limit("footing_depth", "Shallowest footing, below the ground", f["least_depth_m"] / FT, 4, "ft", "BC 1809.3.1", BC18,
+               "Frost protection. The ground is taken as level with the first floor.", at_least=True),
+        _limit("footing_width", "Narrowest footing", f["least_width_m"] / 0.0254, 18, "in", "BC 1809.5.1", BC18, at_least=True),
+        _check("bearing", "Pressure on the soil", "verify" if f["ok"] else "fail", f["pressure_tsf"], f["soil_tsf"], "tons/sf",
+               "BC Table 1806.1", BC18, "The soil is assumed. Only borings can settle it."),
+        _check("borings", "Soil borings to drill", "verify", None, f["borings"], "borings", "BC 1803.4.1", BC18,
+               "For the building's footprint. The engineer can ask for more.")]
+    result["counts"] = {s: sum(c["status"] == s for c in result["checks"]) for s in ("ok", "fail", "verify")}
+    result["not_covered"] = [*result["not_covered"], "Foundation design: settlement, ground water, earthquake and wind, and support of "
+                             "neighbouring buildings during excavation"]
 
 
 def district_of(lot_districts: list[str]) -> str | None:
