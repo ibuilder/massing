@@ -152,7 +152,7 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
     [...picks.children].forEach((c, i) => c.setAttribute("aria-pressed", String(shown[i] === o)));
     drawView();
     const facts = el("dl", "st-facts");
-    const mix = Object.entries(o.mix).map(([k, n]) => `${n} ${k === "Studio" ? (n === 1 ? "studio" : "studios") : `${({ 1: "one", 2: "two", 3: "three" } as Record<string, string>)[k.replace("BR", "")] ?? k}-bedroom`}`);
+    const mix = Object.entries(o.mix).map(([k, n]) => `${n} ${k === "Open" ? "left open" : k === "Studio" ? (n === 1 ? "studio" : "studios") : `${({ 1: "one", 2: "two", 3: "three" } as Record<string, string>)[k.replace("BR", "")] ?? k}-bedroom`}`);
     // A shop at street level gets its own two rows. Without them the page would show a building whose
     // cost includes a shop and whose rent does not mention it, which is the shape of every dark
     // capability this repo has had to find twice.
@@ -202,7 +202,7 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
       }
     };
     acts.append(pack, save);
-    result.replaceChildren(el("p", "st-verdict", verdict), facts, el("p", "st-hint", `Sized as ${list(mix)}.`), el("h2", "", "Check before relying on this"), checks, acts, heard);
+    result.replaceChildren(el("p", "st-verdict", verdict), facts, el("p", "st-hint", `Laid out as ${list(mix)}.`), el("h2", "", "Check before relying on this"), checks, acts, heard);
     result.hidden = false;
   }
 

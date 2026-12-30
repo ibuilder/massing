@@ -62,6 +62,7 @@ class MassingIn(BaseModel):
     wwr: float = Field(default=0.4, gt=0, le=0.95)            # window-to-wall ratio
     core: bool = Field(default=False)                         # service core: shafts + stair + MEP risers
     unit_layout: str = Field(default="grid")                  # "grid" | "corridor" (double-loaded) | "walkup" (one stair)
+    rooms: bool = Field(default=False)                        # lay out rooms in each corridor or walk-up apartment
     parking: int = Field(default=0, ge=0, le=2000)            # surface parking stalls as real IfcSpaces (A2)
     ground_use: Literal["", "retail", "cafe", "office"] = ""  # a shop, cafe or office at street level
     jurisdiction: Literal["", "nyc"] = ""                     # "nyc" adds metrics.code_screen (cited checks)
@@ -577,7 +578,24 @@ def _structure_and_units(metrics: dict, body: MassingIn) -> dict:
     return rec
 
 
+def _with_rooms(metrics: dict, plans: list, rec: dict, body: MassingIn) -> list:
+    """The floor plans with rooms laid out around the columns `_write_ifc` will draw."""
+    from aec_data import frame_layout, room_layout  # type: ignore
+    columns = []
+    if plans and body.frame and not plans[0].get("walkup"):
+        side = max(s["side_mm"] for s in rec["column_schedule"]) / 1000
+        columns = frame_layout.column_boxes(frame_layout.plan_frame(
+            float(metrics["plate_w"]), float(metrics["plate_d"]), plans, bay=body.bay_m, side=side), side)
+    return [room_layout.add_rooms(p, columns) for p in plans]
+
+
 def _screen(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -> None:
+    """The bedroom mix as drawn, when rooms were asked for, and the code screen for a New York lot."""
+    if plans and body.rooms:
+        from aec_data import room_layout  # type: ignore
+
+        plans = _with_rooms(metrics, plans, rec, body)
+        metrics["mix"] = room_layout.mix(plans)
     if body.jurisdiction == "nyc" and body.use_type != "commercial":
         from .. import nyc_code_screen
         metrics["code_screen"] = nyc_code_screen.screen(
@@ -617,8 +635,8 @@ def _write_ifc(metrics: dict, rec: dict, body: MassingIn, path: str, name: str) 
                "lateral_core": rec["lateral_core"]}
     generate_ifc(metrics, path, name=name, frame=body.frame, bay=body.bay_m, units=body.units,
                  envelope=body.envelope, wwr=body.wwr, core=body.core, unit_layout=body.unit_layout,
-                 members=members, parking=body.parking, parcel_polygon=metrics.get("buildable_polygon"),
-                 ground_use=body.ground_use)
+                 members=members, rooms=body.rooms, parking=body.parking,
+                 parcel_polygon=metrics.get("buildable_polygon"), ground_use=body.ground_use)
 
 
 def compute_massing_only(body: MassingIn) -> dict:

@@ -203,6 +203,37 @@ assert hits(again, cand["plans"], side)["door"] == 0, \
     "the plans the option card is drawn from must already clear the frame"
 print("  the start page's own plans clear the frame, so its plan and the model agree")
 
+# --- 6. moving a door costs no apartment its rooms -------------------------------------------------
+# `room_layout.unit_rooms` lays each apartment out from its OWN entry door (`plan["doors"]` ... `- left`),
+# and `_with_rooms` plans the frame before it, so the rooms are laid out around the door as slid. A door
+# near the end of its apartment could have made the layout fail, which would quietly turn the apartment
+# into an open shell rather than red anything — so it is counted, both ways.
+from aec_data import room_layout  # noqa: E402
+
+
+def roomed(case, move: bool):
+    m, side = build(*case)
+    plans = plan_floors(m, core=True)
+    was = fl.clear_doors
+    if not move:
+        fl.clear_doors = no_move
+    f = fl.plan_frame(m["plate_w"], m["plate_d"], plans, bay=BAY, side=side)
+    fl.clear_doors = was
+    cols = fl.column_boxes(f, side)
+    plans = [room_layout.add_rooms(p, cols) for p in plans]
+    return (sum(1 for p in plans for u in p["units"] if u.get("rooms")),
+            sum(len(p["units"]) for p in plans), f["doors_moved"])
+
+kept, apts, slid = 0, 0, 0
+for case in BAD:
+    unmoved, _, _ = roomed(case, False)
+    after, n, mv = roomed(case, True)
+    assert after >= unmoved, (case, "sliding a door must not cost an apartment its rooms", unmoved, after)
+    kept, apts, slid = kept + after, apts + n, slid + mv
+assert slid and kept == apts, (slid, kept, apts)
+print(f"  rooms laid out around the slid doors: {kept} of {apts} apartments keep theirs, "
+      f"with {slid} doors moved under them")
+
 print("WIDE-COLUMN OK - with sliding removed the shipped defect returns on all seven shapes; with it "
       "no column stands in a doorway across fifteen buildings, every door stays inside its apartment, "
-      "and the eight that already cleared move no door at all")
+      "and the eight that already cleared move no door at all; no apartment loses its rooms to a moved door")

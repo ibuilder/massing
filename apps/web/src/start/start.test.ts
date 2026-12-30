@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import type { StartFloor, StartOption } from "../api/entitlements";
+import type { StartFloor, StartOption, StartUnit } from "../api/entitlements";
 import { HttpError } from "../api/httpCore";
 import type { NycLot } from "../api/types";
 
@@ -9,7 +9,11 @@ vi.mock("./model3d", () => ({ mountModel: () => () => undefined }));
 import { drawFloor, drawLot, lyingDown } from "./draw";
 import { mountStart } from "./start";
 
-const floor = (bedrooms: number): StartFloor => ({ units: [{ rect: [-14, 1, -4, 10], area_m2: 85, bedrooms }], corridor: [-14, -1, 14, 1],
+const ROOMS: Pick<StartUnit, "baths" | "rooms" | "partitions" | "fixtures"> = {
+  baths: 1, rooms: [{ name: "Living and kitchen", rect: [-14, 1, -8, 10], area_m2: 54 }, { name: "Bedroom", rect: [-7.9, 1, -4, 10], area_m2: 35 }],
+  partitions: [{ a: [-7.95, 1], b: [-7.95, 10], t: 0.1, core: false, doors: [{ at: [-7.95, 2], w: 0.86 }] }], fixtures: [{ name: "Tub", rect: [-6, 1, -4.5, 1.8] }],
+};
+const floor = (bedrooms: number): StartFloor => ({ units: [{ rect: [-14, 1, -4, 10], area_m2: 85, bedrooms, ...ROOMS }], corridor: [-14, -1, 14, 1],
   core: [-4, 1, 4, 10], lift: [-3, 1, -1, 3], stairs: [[1, 1, 4, 6]],
   walls: [{ a: [-14, 1], b: [-4, 1], t: 0.2, core: false, doors: [{ at: [-10, 1], w: 0.9 }] }] });
 const option = (over: Partial<StartOption> = {}): StartOption => ({
@@ -199,15 +203,18 @@ describe("start page", () => {
     expect([...lot.querySelectorAll("rect")].map((r) => Math.round(Number(r.getAttribute("height"))))).toEqual([80, 45, 30]);
     expect(drawFloor(option())!.textContent).toContain("2 bedroom");
     expect(drawFloor(option(), option().layouts[1])!.textContent).toContain("1 bedroom");
+    expect(drawFloor(option())!.textContent).toContain("Bed");
+    const bare = { ...floor(0), units: [{ ...floor(0).units[0]!, rooms: [], partitions: [], fixtures: [] }] };
+    expect(drawFloor(option({ layouts: [bare] }))!.textContent).toContain("Not laid out");
     expect(drawFloor(option({ layouts: [] }))).toBeNull();
     // a walk-up: no elevator cross, a way in at the ground floor, and a label clear of the stair
     const flat = floor(2), svg = drawFloor(option({ walkup: true, layouts: [{ ...flat, lift: null, stairs: [[-14, 1, -11, 5]], entry: [-14, -9, -12, 1],
       units: [{ ...flat.units[0]!, poly: [[-4, 1], [-4, 10], [-14, 10], [-14, 5], [-11, 5], [-11, 1]] }] }] }))!;
     expect(svg.getAttribute("aria-label")).toContain("one stair and no elevator");
-    expect(svg.querySelectorAll("rect")).toHaveLength(5);
+    expect(svg.querySelectorAll("rect")).toHaveLength(6);      // the tub is the sixth
     expect(Number(svg.querySelector("text")!.getAttribute("x"))).toBeGreaterThan(-11);
     // a deep plan lies down with the street at the left, and an empty room is labelled in its middle
-    const deep = option({ plate: [8, 20], layouts: [{ ...flat, walls: [], units: [{ rect: [-4, -10, 4, 0], area_m2: 80, bedrooms: 1 }] }] });
+    const deep = option({ plate: [8, 20], layouts: [{ ...flat, walls: [], units: [{ rect: [-4, -10, 4, 0], area_m2: 80, bedrooms: 1, ...ROOMS, rooms: [], partitions: [], fixtures: [] }] }] });
     expect([lyingDown(deep), lyingDown(option())]).toEqual([true, false]);
     const label = drawFloor(deep)!.querySelector("text")!;
     expect([label.getAttribute("x"), label.getAttribute("y")].map(Number)).toEqual([-5, 0]);

@@ -2162,6 +2162,8 @@ def _view_for_spec(meshes, spec: dict) -> tuple[list[np.ndarray], str, str]:
             f"unknown view kind {kind!r}; expected one of: axon, elevation, plan, section")
     elev = float(spec.get("elevation", 0.0)) + float(spec.get("cut_height", 1.2))
     polys = cut_baked(meshes, "plan", elev)
+    if spec.get("fixtures"):             # tubs, toilets and counters stand lower than the cut
+        polys += below_footprint_baked(meshes, elev, elev - 1.2, ["IfcSanitaryTerminal", "IfcFurniture"])
     return polys, spec.get("title", "PLAN"), f"cut @ {elev:.2f} m"
 
 

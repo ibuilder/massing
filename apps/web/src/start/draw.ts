@@ -110,8 +110,10 @@ export function drawFloor(o: StartOption, fl: StartFloor | undefined = o.layouts
     line([l0, l1], [l2, l3], { stroke: INK, "stroke-width": 0.05 });
     line([l0, l3], [l2, l1], { stroke: INK, "stroke-width": 0.05 });
   }
-  for (const wl of fl.walls) line(wl.a, wl.b, { stroke: INK, "stroke-width": wl.t, "stroke-linecap": "square" });
-  for (const wl of fl.walls) {
+  for (const u of fl.units) for (const f of u.fixtures) box(f.rect, { fill: "none", stroke: INK, "stroke-width": 0.04, "stroke-opacity": 0.6 });
+  const walls = [...fl.units.flatMap((u) => u.partitions), ...fl.walls];
+  for (const wl of walls) line(wl.a, wl.b, { stroke: INK, "stroke-width": wl.t, "stroke-linecap": "square" });
+  for (const wl of walls) {
     const len = Math.hypot(wl.b[0] - wl.a[0], wl.b[1] - wl.a[1]) || 1;
     const [ux, uy] = [(wl.b[0] - wl.a[0]) / len, (wl.b[1] - wl.a[1]) / len];
     for (const dr of wl.doors) line([dr.at[0] - ux * dr.w / 2, dr.at[1] - uy * dr.w / 2],
@@ -120,15 +122,24 @@ export function drawFloor(o: StartOption, fl: StartFloor | undefined = o.layouts
   // a phone shows the whole floor in about 270 px, so its labels are larger in metres, up to what an apartment holds
   const narrowest = Math.min(...fl.units.map(({ rect: r }) => turn ? r[3]! - r[1]! : r[2]! - r[0]!));
   const size = window.innerWidth < 640 ? Math.max(0.5, Math.min(W / 24, narrowest / 5.6)) : Math.min(0.85, Math.max(0.5, W / 42));
+  const lines = walls.map((wl) => ({ a: at(wl.a), b: at(wl.b) }));
+  const screen = (r: number[]): [number, number, number, number] => {
+    const [p, q] = [at([r[0]!, r[1]!]), at([r[2]!, r[3]!])];
+    return [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])];
+  };
   for (const u of fl.units) {
     const [x0, y0, x1, y1] = u.rect as [number, number, number, number];
     // an apartment that steps around the stair is labelled in its part away from the stair
     const from = u.poly ? Math.max(x0, ...fl.stairs.map((s) => s[2]!)) : x0;
-    const [p, q] = [at([from, y0]), at([x1, y1])];
-    const c = openSpot([Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])],
-      fl.walls.map((wl) => ({ a: at(wl.a), b: at(wl.b) })));
+    // the label goes in the living room when it fits there, clear of the partitions
+    const living = u.rooms.filter((r) => r.name.startsWith("Living")).map((r) => screen(r.rect)).find((r) => r[2] - r[0] > size * 4.8);
+    const c = living ? openSpot(living, lines) : openSpot(screen([from, y0, x1, y1]), fl.walls.map((wl) => ({ a: at(wl.a), b: at(wl.b) })));
+    if (living && window.innerWidth >= 640) for (const r of u.rooms) {
+      const name = ({ Bedroom: "Bed", Bath: "Bath", Storage: "Store" } as Record<string, string>)[r.name], s = screen(r.rect);
+      if (name) add(svg, "text", { x: (s[0] + s[2]) / 2, y: (s[1] + s[3]) / 2 + size * 0.25, "text-anchor": "middle", "font-size": size * 0.72, fill: INK, "paint-order": "stroke", stroke: "#fffbe8", "stroke-width": size / 3 }, name);
+    }
     const base = { x: c[0], "text-anchor": "middle", "font-size": size, "paint-order": "stroke", stroke: "#fffbe8", "stroke-width": size / 3 };
-    add(svg, "text", { ...base, y: c[1] }, u.bedrooms ? `${u.bedrooms} bedroom` : "Studio");
+    add(svg, "text", { ...base, y: c[1] }, !u.rooms.length ? "Not laid out" : u.bedrooms ? `${u.bedrooms} bedroom` : "Studio");
     add(svg, "text", { ...base, y: c[1] + size * 1.15 }, `${Math.round(u.area_m2 * 10.7639)} sq ft`);
   }
   return svg;

@@ -133,11 +133,17 @@ def _fits(plans: list[dict]) -> bool:
         p["stair2"] and p["core"]["w"] >= MIN_CORE_W and p["core"]["d"] >= MIN_CORE_D for p in plans)
 
 
-def _plans(metrics: dict, lat_core: dict, walkup: bool = False, ground_use: str = "") -> list[dict]:
+def _plans(metrics: dict, rec: dict, body: Any) -> list[dict]:
     from aec_data.floor_layout import plan_floors  # type: ignore
-    return plan_floors({**metrics, "units": metrics.get("units_program") or metrics["units"]}, core=True,
-                       lat_core=lat_core, core_wall=lat_core["wall_mm"] / 1000, walkup=walkup,
-                       ground_use=ground_use)
+
+    from .routers.generate import _with_rooms
+    lat = rec["lateral_core"]
+    # `_with_rooms` plans the frame to lay the rooms out around its columns, and `plan_frame` moves a
+    # door where a column would otherwise stand in it — so this one call is what keeps the plan on the
+    # option card showing the same door the downloaded model builds. It used to compute no frame at all.
+    return _with_rooms(metrics, plan_floors({**metrics, "units": metrics.get("units_program") or metrics["units"]}, core=True, lat_core=lat,
+                                            core_wall=lat["wall_mm"] / 1000, walkup=body.unit_layout == "walkup",
+                                            ground_use=body.ground_use), rec, body)
 
 
 def _candidate(base: dict, avg_m2: float, rent_psf: float) -> dict[str, Any] | None:
@@ -153,17 +159,9 @@ def _candidate(base: dict, avg_m2: float, rent_psf: float) -> dict[str, Any] | N
             return None
     elif not metrics["units"]:
         return None
-    rec = _structure_and_units(metrics, body)
-    plans = _plans(metrics, rec["lateral_core"], walkup, body.ground_use)
+    plans = _plans(metrics, _structure_and_units(metrics, body), body)
     if not _fits(plans):
         return None
-    if body.frame and not walkup and plans and plans[0]:
-        # The frame moves a door where a column would otherwise stand in it, so the plan this page
-        # draws has to be planned with the frame too. Without this the option card shows a door the
-        # downloaded model does not have.
-        from aec_data.frame_layout import plan_frame  # type: ignore
-        plan_frame(metrics["plate_w"], metrics["plate_d"], plans, bay=body.bay_m,
-                   side=max(s["side_mm"] for s in rec["column_schedule"]) / 1000)
     # rent follows the apartments as drawn, so a layout with small units does not earn big-unit rent
     unit_sf = metrics["avg_unit_drawn_m2"] * M2_TO_SF
     body = body.model_copy(update={"rent_per_unit_month": round(rent_psf * unit_sf)})
@@ -208,7 +206,8 @@ def _walkups(base: dict, want: dict, size: float, rent_psf: float) -> list[dict]
     found: dict[tuple, dict] = {}
     for shape in _shapes(base, min(top, want.get("floors") or top), want.get("floors"), 0.0):
         for avg in sorted({size, 45.0, 75.0, 110.0}):
-            c = _candidate({**shape, "unit_layout": "walkup", "frame": False}, avg, rent_psf)
+            # windows only at the two ends, so they are taller there: a room is as deep as the apartment
+            c = _candidate({**shape, "unit_layout": "walkup", "frame": False, "wwr": 0.5}, avg, rent_psf)
             if c:
                 m = c["metrics"]
                 found.setdefault((m["floors"], m["units"], round(m["footprint_m2"])), c)
@@ -218,7 +217,7 @@ def _walkups(base: dict, want: dict, size: float, rent_psf: float) -> list[dict]
 def options(base: dict, want: dict, rent_psf: float) -> list[dict[str, Any]]:
     """Up to three buildings that differ in something a person can see. Fewer when the lot allows fewer."""
     base = {**base, "use_type": "residential", "units": True, "core": True, "envelope": True, "frame": True,
-            "unit_layout": "corridor", "ground_use": want.get("ground_use") or ""}
+            "rooms": True, "unit_layout": "corridor", "ground_use": want.get("ground_use") or ""}
     allowed = int(base["height_limit"] // base["floor_to_floor"])
     size = want.get("avg_unit_m2") or 70.0
     found: dict[tuple, dict] = {}
@@ -276,16 +275,12 @@ def _plain(v: Any) -> float | None:
     return None if v is None else float(v)
 
 
-def bedrooms(width_m: float, area_m2: float) -> int:
-    """Bedrooms an apartment this size could hold: enough floor for the plan sizes above, and a window's
-    width of outside wall for the living room and for each bedroom."""
-    by_area = sum(area_m2 >= least for least in (50.0, 72.0, 95.0))
-    return min(by_area, max(0, int(width_m / 2.75) - 1))
-
-
 def _notes(metrics: dict, kept_shallow: bool = False, walkup: bool = False) -> list[str]:
     """What the drawn building leaves open, and each code check it fails."""
-    out = ["Apartments are drawn as open shells. Bedroom counts are what each size could hold, not a room layout."]
+    out = ["Rooms are a first layout. Bedrooms are counted from the plan, each on a window. Plumbing, closets and "
+           "step-free kitchens and baths are not worked out."]
+    if n := metrics.get("mix", {}).get("Open"):
+        out.append(f"{n} {'apartment is' if n == 1 else 'apartments are'} too tight to lay out and drawn open.")
     if walkup:
         out += ["A walk-up: one stair and no elevator, which suits a narrow lot. "
                 "The local building department has to confirm that one stair is allowed.",
@@ -302,6 +297,7 @@ def _notes(metrics: dict, kept_shallow: bool = False, walkup: bool = False) -> l
 
 
 def _public(key: str, title: str, c: dict, kept_shallow: bool) -> dict[str, Any]:
+    from aec_data import room_layout  # type: ignore
     from aec_data.floor_layout import outline  # type: ignore
     m, body = c["metrics"], c["body"]
     walkup = body.unit_layout == "walkup"
@@ -309,17 +305,16 @@ def _public(key: str, title: str, c: dict, kept_shallow: bool) -> dict[str, Any]
     layout_of: list[int] = []
     for plan in c["plans"]:                      # floors can hold different numbers of apartments; send each once
         o = outline(m["plate_w"], m["plate_d"], plan)
-        for u in o["units"]:
-            u["bedrooms"] = bedrooms(u["rect"][2] - u["rect"][0], u["area_m2"])
+        for shown, u in zip(o["units"], plan["units"], strict=True):
+            shown.update(room_layout.outline(u))
         if o not in layouts:
             layouts.append(o)
         layout_of.append(layouts.index(o))
-    beds = [u["bedrooms"] for i in layout_of for u in layouts[i]["units"]]
     r, su = c["proforma"]["returns"], c["proforma"]["sources_uses"] or {}
     a = c["proforma"]["assumptions"]
     return {
         "id": key, "title": title, "units": m["units"], "floors": m["floors"],
-        "mix": {f"{b}BR" if b else "Studio": beds.count(b) for b in sorted(set(beds))},
+        "mix": room_layout.mix(c["plans"]),
         "height_ft": round(m["building_height_m"] / 0.3048), "gross_sf": m["buildable_gfa_sf"],
         "avg_unit_sf": round(c["unit_sf"]), "far_used": m["far_achieved"], "notes": _notes(m, kept_shallow, walkup), "walkup": walkup,
         "plate": [m["plate_w"], m["plate_d"]], "floor_height_m": m["floor_to_floor"],
@@ -430,7 +425,7 @@ def package(body: Any, name: str) -> bytes:
     if not metrics["units"] and not walkup:
         raise ValueError("no apartments fit")
     rec = _structure_and_units(metrics, body)
-    plans = _plans(metrics, rec["lateral_core"], walkup)
+    plans = _plans(metrics, rec, body)
     if not _fits(plans):
         raise ValueError("no apartments fit")
     pf = _proforma_seed(body, metrics)
@@ -445,7 +440,8 @@ def package(body: Any, name: str) -> bytes:
     views = [(f"A-10{k}", f"plan@{i * metrics['floor_to_floor']:g}", 1) for k, i in enumerate(levels, 1)]
     writer = PdfWriter()
     for number, view, cols in [*views, ("A-201", "elevation:south,elevation:east", 2)]:
-        writer.append(io.BytesIO(drawings.sheet(model, drawings.parse_views(view), {
+        specs = [{**v, "fixtures": True} for v in drawings.parse_views(view)]
+        writer.append(io.BytesIO(drawings.sheet(model, specs, {
             "project": textwrap.shorten(name.upper(), 40, placeholder="..."), "sheet": number, "purpose": "FIRST STUDY", "revision": "",
             "date": "NOT FOR CONSTRUCTION", "drawn_by": "Massing"}, page="A3", cols=cols, fmt="pdf")))
     sheets = io.BytesIO()
