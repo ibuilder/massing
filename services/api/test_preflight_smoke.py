@@ -59,6 +59,7 @@ MUTATIONS = [
                               "S3_SECRET_KEY": "minioadmin"}, "S3_SECRET_KEY"),
     ("default postgres password",
      {"DATABASE_URL": "postgresql://postgres:postgres@db:5432/aec"}, "DATABASE_URL"),
+    ("a price with no way to pay it", {"START_PRICE_USD": "199", "START_PUBLIC_URL": "https://app.example.com"}, "STRIPE_SECRET_KEY"),
     ("anybody may name their own address", {"FORWARDED_ALLOW_IPS": "*"}, "FORWARDED_ALLOW_IPS"),
     ("every IPv4 address is a proxy", {"FORWARDED_ALLOW_IPS": "127.0.0.1, 0.0.0.0/0"}, "FORWARDED_ALLOW_IPS"),
     ("every IPv6 address is a proxy", {"FORWARDED_ALLOW_IPS": "::/0"}, "FORWARDED_ALLOW_IPS"),

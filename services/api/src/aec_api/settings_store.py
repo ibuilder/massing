@@ -60,6 +60,13 @@ CATALOG: list[dict[str, Any]] = [
         {"key": "ANTHROPIC_API_KEY", "label": "Anthropic API key", "secret": True},
         {"key": "AEC_AI_MODEL", "label": "Model", "secret": False, "default": "claude-opus-4-8"},
     ]},
+    {"group": "Start page: selling the full building model", "keys": [
+        {"key": "START_PRICE_USD", "label": "Price in US dollars, such as 199 (blank = free)", "secret": False},
+        {"key": "STRIPE_SECRET_KEY", "label": "Stripe secret key", "secret": True},
+        {"key": "STRIPE_WEBHOOK_SECRET", "label": "Stripe webhook signing secret", "secret": True},
+        {"key": "START_PUBLIC_URL", "label": "Where buyers come back to (https://app.example.com)", "secret": False},
+        {"key": "START_SUPPORT_EMAIL", "label": "Email for questions and refunds", "secret": False},
+    ]},
     {"group": "Email (SMTP digests)", "keys": [
         {"key": "AEC_SMTP_HOST", "label": "SMTP host", "secret": False},
         {"key": "AEC_SMTP_PORT", "label": "Port", "secret": False, "default": "587"},

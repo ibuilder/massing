@@ -73,6 +73,17 @@ elif any("*" in hop or hop.strip().endswith("/0") for hop in env("FORWARDED_ALLO
     FAIL.append("FORWARDED_ALLOW_IPS trusts everybody, so a caller can claim any address and pass the per-IP limit. "
                 "Name the proxy's address or network instead of '*' or a /0 network.")
 
+# --- selling on the start page -------------------------------------------------------------------
+if env("START_PRICE_USD") not in ("", "0"):
+    gone = [k for k in ("STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "START_PUBLIC_URL", "START_SUPPORT_EMAIL") if not env(k)]
+    if gone:
+        FAIL.append(f"START_PRICE_USD is set but {', '.join(gone)} {'is' if len(gone) == 1 else 'are'} not - the full model is "
+                    "held back from everybody and nobody can buy it.")
+    if env("STRIPE_SECRET_KEY").startswith(("sk_test_", "rk_test_")):
+        WARN.append("STRIPE_SECRET_KEY is a test key - orders will complete and no money will arrive.")
+    if not env("AEC_SMTP_HOST"):
+        WARN.append("AEC_SMTP_HOST is unset - buyers get their link on screen only, and a lost one cannot be mailed again.")
+
 # --- storage / data ------------------------------------------------------------------------------
 if not env("S3_ENDPOINT") and not env("STORAGE_DIR"):
     WARN.append("Neither S3_ENDPOINT nor STORAGE_DIR set - storage falls back to ./storage.")

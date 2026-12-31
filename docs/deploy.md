@@ -53,6 +53,37 @@ API=http://localhost:8000 bash scripts/smoke-stack.sh samples/school_str.ifc
 > before making any request. Point it at a public Speckle host, or set `SPECKLE_ALLOW_PRIVATE=1` for a
 > trusted self-hosted server on your LAN.
 
+## Selling the full building model
+
+The start page is free everywhere until a price is set. With one, visitors keep the study on screen, the floor plans and the
+pro forma, and pay for the full package: the IFC model, the engineering and logistics sheets, and the trade scopes.
+
+| Var | Purpose |
+|---|---|
+| `START_PRICE_USD` | the price, such as `199`. Empty means nothing is sold |
+| `STRIPE_SECRET_KEY` | from the Stripe dashboard. Use a test key first: nobody is charged |
+| `STRIPE_WEBHOOK_SECRET` | from the webhook you add there (below) |
+| `START_PUBLIC_URL` | where buyers come back to; the production compose file uses `https://$DOMAIN` |
+| `START_SUPPORT_EMAIL` | shown to buyers for questions and refunds |
+
+1. In Stripe, add a webhook to `https://$DOMAIN/api/start/stripe` for `checkout.session.completed`,
+   `checkout.session.async_payment_succeeded`, `charge.refunded`, `charge.dispute.created` and `charge.dispute.closed`.
+2. Set the five values above, and email (`AEC_SMTP_HOST` and the rest) so buyers are sent their link. Restart, and run the go-live check.
+3. Buy one with a [Stripe test card](https://docs.stripe.com/testing), download it, refund it in Stripe, and see the download close.
+4. Switch both Stripe values to the live ones.
+
+How it behaves:
+
+- Buyers pay on Stripe's page, so no card number reaches this server. They get a private link, not an account. Anyone with the
+  link can download, and it can be mailed again to the address that paid.
+- If any value is missing, the full package is held back and cannot be bought. It is never given away by mistake.
+- A full refund closes the download. A disputed payment puts it on hold until the bank decides.
+- Changing `AEC_AUTH_SECRET` breaks every link already sent. Buyers can have theirs mailed again from the start page.
+- The bought package is kept in object storage under `start-orders/`, so include that in backups.
+- People who can sign in can still generate models in projects. Keep sign-up closed on a server that sells.
+- Orders hold the buyer's email address, the lot and the price. Orders nobody paid for are deleted after 30 days.
+- Sales tax is not worked out. Ask an accountant whether you have to collect it, and turn on Stripe Tax if so.
+
 ## Auth & roles (RBAC)
 Project-scoped roles, least→most: **viewer < reviewer < editor < admin** (`rbac.py`).
 - viewer: read models/properties/issues/drawings/exports
