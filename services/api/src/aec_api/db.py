@@ -122,8 +122,9 @@ def _one_at_a_time() -> Iterator[None]:
     if engine.dialect.name != "postgresql":
         yield
         return
-    from sqlalchemy import text
-    with engine.connect().execution_options(isolation_level="AUTOCOMMIT") as held:
+    from sqlalchemy import NullPool, text
+    # a connection of its own: one from the pool would leave nothing to work with where the pool holds one
+    with create_engine(DATABASE_URL, connect_args=_connect_args, poolclass=NullPool).connect().execution_options(isolation_level="AUTOCOMMIT") as held:
         held.execute(text("SELECT pg_advisory_lock(:k)"), {"k": _SCHEMA_LOCK})
         try:
             yield

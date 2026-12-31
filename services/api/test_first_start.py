@@ -41,7 +41,8 @@ def start_together(change: str = "") -> list[int]:
         admin.execute(f'CREATE DATABASE "{name}"')
         try:
             url = URL.create("postgresql+psycopg", os.environ.get("PGUSER"), os.environ.get("PGPASSWORD"), os.environ["PGHOST"], int(os.environ.get("PGPORT", 5432)), name)
-            env = {**os.environ, "DATABASE_URL": url.render_as_string(hide_password=False)}
+            env = {**os.environ, "DATABASE_URL": url.render_as_string(hide_password=False),
+                   "AEC_DB_POOL_SIZE": "1", "AEC_DB_MAX_OVERFLOW": "0", "AEC_DB_POOL_TIMEOUT": "5"}      # the smallest pool there is
             made = [subprocess.Popen([sys.executable, "-c", _START.format(change)], env=env, stdin=subprocess.PIPE, stderr=subprocess.DEVNULL) for _ in range(WORKERS)]
             for p in made:
                 p.stdin.write(b"go\n")

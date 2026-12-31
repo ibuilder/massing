@@ -632,7 +632,7 @@ def add_systems(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -
         beams=steel_frame.flanges(steel) if steel else None)
     if steel:
         runs = metrics["systems"]["runs"]
-        metrics["systems"]["beams"] = steel_frame.pierce(steel, runs, [systems_layout.box(r, -0.004) for r in runs])
+        metrics["systems"]["beams"] = steel_frame.pierce(steel, runs, [systems_layout.box(r) for r in runs])
 
 
 def add_foundation(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -> None:

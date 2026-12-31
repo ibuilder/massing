@@ -33,6 +33,7 @@ FILLER = 3.05                                              # farthest the deck s
 PIERCED = 15.5                                             # inches: every beam is at least this deep, so the pipes of a floor pass through one row of holes
 DEEPEST = 18.5                                             # inches; deeper beams only where nothing else works
 AROUND = 0.006                                             # room round a pipe in its hole
+GRAZE = 0.004                                              # a pipe has to be this far into a beam to count as hitting it
 SPLICE = 1.22                                              # columns stop 48 in. over the floor, so safety cables can go on them (OSHA 1926.756(e))
 DECK_BELOW = 9.14                                          # 30 ft: the farthest a decked floor may be under the work
 BOLT_KN = 79.6                                             # a 3/4 in. A325 bolt in single shear
@@ -145,7 +146,7 @@ def pierce(steel: dict[str, Any], runs: list[dict[str, Any]], boxes: list[list[f
         half[along] = 0.0
         low, high = [min(q["a"][k], q["b"][k]) - half[k] for k in range(3)], [max(q["a"][k], q["b"][k]) + half[k] for k in range(3)]
         tf, cuts = W_SHAPES[q["section"]]["tf"] * IN, []
-        for i in np.flatnonzero(np.all(b[:, :3] < high, axis=1) & np.all(b[:, 3:] > low, axis=1)):
+        for i in np.flatnonzero(np.all(b[:, :3] + GRAZE < high, axis=1) & np.all(b[:, 3:] - GRAZE > low, axis=1)):
             r, x = runs[i], boxes[i]
             top, bottom = high[2] - x[5] - AROUND, high[2] - x[2] + AROUND
             if abs(r["a"][1 - along] - r["b"][1 - along]) < 1e-6 or top < tf or bottom > s["d"] - tf:

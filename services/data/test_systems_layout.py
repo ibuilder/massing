@@ -176,13 +176,13 @@ for w, d, floors, each in itertools.product((22, 30, 30.48, 38, 45, 60, 75), (17
         continue
     plans, posts, frame = made
     s = design(plans, w, d, columns=posts, beams=steel_frame.flanges(frame))
-    got = steel_frame.pierce(frame, s["runs"], [sy.box(r, -0.004) for r in s["runs"]])
+    got = steel_frame.pierce(frame, s["runs"], [sy.box(r) for r in s["runs"]])
+    assert sum(len(q.get("holes", ())) for q in frame["pieces"]) == got["holes"] > 0, ((w, d, floors, each), "holes counted that no beam has")
     hung = steel_frame.pierce(frame, [{"kind": g["name"], "a": (0, 0, 0), "b": (0, 0, 1)} for g in s["gear"]],
                               [[g["at"][0] - g["size"][0] / 2, g["at"][1] - g["size"][1] / 2, g["at"][2], g["at"][0] + g["size"][0] / 2, g["at"][1] + g["size"][1] / 2, g["at"][2] + g["size"][2]] for g in s["gear"]])
     tag = (w, d, floors, each)
     assert not hung["clash"] and not hung["holes"], (tag, "a unit, grille or sprinkler inside a beam", hung)
     assert got["clash"] <= 0.012 * len(s["runs"]), (tag, "pipes that no hole can let through", got)
-    assert sum(len(q.get("holes", ())) for q in frame["pieces"]) == 0 or got["holes"], tag
     assert len({g["at"] for g in s["gear"] if g["name"] == "Sprinkler"}) == s["sprinklers"], (tag, "two sprinklers in one place")
     tried, holes, bad = tried + 1, holes + got["holes"], bad + got["strengthen"]
     clear, met, pieces = clear + (not got["clash"]), met + s["touching"], pieces + len(s["runs"])

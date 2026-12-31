@@ -6,6 +6,7 @@ once, because each is seconds of CPU and an anonymous caller can ask for one."""
 from __future__ import annotations
 
 import collections
+import datetime
 import json
 import re
 import threading
@@ -83,7 +84,7 @@ def start_options(body: StartIn):
 
 def _worked_out(body: StartIn) -> list:
     """The options for this lot, from memory when the same thing was asked a moment ago. Kept as text, which is a tenth the size."""
-    key = body.model_dump_json()
+    key = f"{datetime.date.today()} {body.model_dump_json()}"      # the returns are dated from today
     with _LOCK:
         if key in _ANSWERS:
             _ANSWERS.move_to_end(key)

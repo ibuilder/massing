@@ -53,7 +53,7 @@ KINDS: dict[str, tuple[str, float]] = {
 #: how each system is coloured, in the model, on the sheets and on the start page
 COLORS = {"drain": "#4f5d2f", "cold": "#1769aa", "hot": "#c1440e", "fire": "#c1121f", "supply": "#2c7a5b", "air": "#6aa9c9", "refrigerant": "#8a5a9e", "power": "#b8860b"}
 #: the same, below a steel floor: from 0.15 to 0.85 of the height of a 16 in. beam for what goes through it, and the rest under it
-UNDER_STEEL = {"fire": 0.083, "power": 0.134, "hot": 0.152, "refrigerant": 0.171, "cold": 0.196, "air": 0.27, "supply": 0.457, "drain": 0.54}
+UNDER_STEEL = {"fire": 0.085, "power": 0.134, "hot": 0.152, "refrigerant": 0.171, "cold": 0.196, "air": 0.27, "supply": 0.457, "drain": 0.54}
 STEEL_DUCT_H = 0.10
 DUCT_H = 0.125                                             # supply ducts are this flat, and as wide as the air needs
 SPACING, PER_HEAD_M2, OFF_WALL = 15 * FT, 200 * FT * FT, 0.15
