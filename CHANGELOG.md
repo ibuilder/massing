@@ -95,6 +95,34 @@ true 26.7 m. Across 51 limits tested the old rule described an over-height build
 **A shop is refused where it does not fit, by name and with a reason.** An 18 or 20 ft frontage leaves under 3.1 m
 beside the stair and is turned down; 25 ft and up is fine. Parking at street level is still not drawn and still says
 so — structured parking needs a curb cut, a drive aisle and a ramp.
+### Fixes
+
+**Fixed: generated apartments were checked as offices.** The generator wrote no occupancy, so the code check assumed Business
+at 150 sq ft a person. A building generated with units now states Residential on each apartment and on the building, which
+counts 200 sq ft a person, and says what its corridors and service rooms are for. The check also uses the building's stated
+occupancy for a space that states none and whose name matches no known use. A model that states neither still says
+"(assumed)". Buildings generated before this keep the old result until they are generated again.
+
+**Fixed: `default_sheet` crashed when asked for a single plan** of a building with more than one level below the roof. It now
+draws the lowest level.
+
+**Fixed: several tools read every element as if it stood at the origin.**
+- Clash detection reported walls 20 m apart as colliding, and could miss ones that really cross.
+- glTF export piled elements on top of each other. A model far from the origin also keeps its thin parts now.
+- The energy model (gbXML and IDF) put every surface at the origin and called upper floors ground slabs. In a millimetre
+  file it also shrank everything a thousandfold.
+- Comparing a point cloud with the model measured against the wrong place.
+- Generated rooms and furniture were laid out around the wrong footprint, and rooms sat half a room off.
+  Furniture now follows the walls of a turned room, and is no longer counted where it does not fit.
+
+**Fixed: doors and windows were drawn beside their hole.** They now stand in the middle of the opening and the wall, and are
+the right size in a millimetre file, where the daylight figure now also reads window sizes correctly. Ones already in a model stay as they are.
+
+**Fixed: a turned (lathed) family shape came out flat.** It now stands upright on its base and turns through the angle given.
+
+**Fixed: a schedule written to IFC left required fields blank.** The start is the earliest dated task. If no task has dates, the
+creation date is used and the result says so.
+
 ### RENT-BY-BEDS — rent for each number of bedrooms
 
 **Added: rent by bedrooms on the start page.** One rent per square foot made a studio and a three-bedroom earn the same

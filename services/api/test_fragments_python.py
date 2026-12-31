@@ -69,7 +69,7 @@ _st = _m.by_type("IfcBuildingStorey")[0].Name
 edit.add_spaces(_m, rooms_per_storey=2, ceiling_height=3.0)
 _w = edit.add_wall(_m, [0, 0], [8, 0], 3.0, 0.2, _st)
 edit.add_opening(_m, _w, width=0.9, height=2.1, kind="door")   # the void that must NOT be drawn
-edit.add_wall(_m, [8, 0], [8, 6], 3.0, 0.2, _st)
+edit.add_wall(_m, [8, 0], [8, 16], 3.0, 0.2, _st)              # past the square ground slab, so x and y differ
 _m.write(str(IFC))
 
 result = convert(str(IFC))

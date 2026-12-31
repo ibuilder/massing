@@ -26,6 +26,7 @@ import math
 from typing import Any
 
 import ifcopenshell
+import ifcopenshell.util.unit as uunit
 
 # spec key → (IFC entity, required params, optional params). Mirrors the READ table in
 # `families._PROFILE_BOUNDS` — anything we can measure, we can also build, and the test asserts that
@@ -76,11 +77,13 @@ def _pos2d(model: ifcopenshell.file):
     return model.create_entity("IfcAxis2Placement2D", Location=o)
 
 
-def _pos3d(model: ifcopenshell.file, origin=(0.0, 0.0, 0.0), axis=None):
+def _pos3d(model: ifcopenshell.file, origin=(0.0, 0.0, 0.0), axis=None, ref=None):
     p = model.create_entity("IfcCartesianPoint", Coordinates=tuple(float(x) for x in origin))
     kw: dict[str, Any] = {"Location": p}
     if axis:
         kw["Axis"] = model.create_entity("IfcDirection", DirectionRatios=tuple(float(x) for x in axis))
+    if ref:
+        kw["RefDirection"] = model.create_entity("IfcDirection", DirectionRatios=tuple(float(x) for x in ref))
     return model.create_entity("IfcAxis2Placement3D", **kw)
 
 
@@ -148,7 +151,7 @@ def build_solid(model: ifcopenshell.file, spec: dict):
     """A swept (and optionally cut) solid from a shape spec.
 
     ``{"profile": …, "depth": 3.0}``                          → extrusion along +Z
-    ``{"profile": …, "revolve_angle": 360, "axis_x": 0.5}``   → revolution about a Z axis offset in X
+    ``{"profile": …, "revolve_angle": 360, "axis_x": 0.5}``   → turned about an upright axis offset in X, standing on z=0
     ``{…, "holes": [{"shape": "cylinder", "radius": .02, "height": .3, "at": [0,0,0]}]}`` → subtracted
 
     Returns the solid entity. The result is native IFC geometry — the section stays *parameters*, so
@@ -160,14 +163,17 @@ def build_solid(model: ifcopenshell.file, spec: dict):
         ang = float(spec["revolve_angle"])
         if not 0 < ang <= 360:
             raise ValueError(f"revolve_angle must be in (0, 360], got {ang}")
-        # revolve about an axis parallel to Z, offset in X — the usual lathe setup for round goods
+        # The usual lathe setup for round goods. The axis has to lie in the plane of the profile, so the
+        # profile is stood up (its Y becomes the height) and turned about its own Y direction.
         ax_x = float(spec.get("axis_x") or 0.0)
         axis = model.create_entity(
             "IfcAxis1Placement",
             Location=model.create_entity("IfcCartesianPoint", Coordinates=(ax_x, 0.0, 0.0)),
-            Axis=model.create_entity("IfcDirection", DirectionRatios=(0.0, 0.0, 1.0)))
+            Axis=model.create_entity("IfcDirection", DirectionRatios=(0.0, 1.0, 0.0)))
+        half = bounding_dims({**spec, "revolve_angle": None, "length": 1.0})[1] / 2
         base = model.create_entity("IfcRevolvedAreaSolid", SweptArea=profile,
-                                   Position=_pos3d(model), Axis=axis, Angle=ang)
+                                   Position=_pos3d(model, (0.0, 0.0, half), (0.0, -1.0, 0.0), (1.0, 0.0, 0.0)),
+                                   Axis=axis, Angle=math.radians(ang) / uunit.calculate_unit_scale(model, "PLANEANGLEUNIT"))
     else:
         # NB the sweep is `length`, never `depth`. `depth` is a *profile* parameter on the T/U/C/Z/L
         # sections (their section depth), so overloading it for the extrusion would silently build a
@@ -195,7 +201,7 @@ def bounding_dims(spec: dict) -> list[float] | None:
     nominal dimensions without having to build and then re-measure the geometry. None when the spec
     does not describe a bound we can state honestly (a partial revolve, for instance, sweeps a volume
     this simple formula would overstate)."""
-    key = str(spec.get("profile") or "").lower()
+    key = str(spec.get("profile") or "").strip().lower()
     if key not in PROFILES or spec.get("revolve_angle") is not None:
         return None
     def f(k, default=0.0):
@@ -229,7 +235,7 @@ def bounding_dims(spec: dict) -> list[float] | None:
 def area(spec: dict) -> float | None:
     """Cross-sectional area (m²) for the profiles where it is exact. None when we would have to
     approximate — an approximate area silently feeds an inaccurate take-off, so it is not offered."""
-    key = str(spec.get("profile") or "").lower()
+    key = str(spec.get("profile") or "").strip().lower()
     def f(k):
         try:
             return float(spec.get(k) or 0.0)

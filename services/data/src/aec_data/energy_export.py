@@ -107,9 +107,6 @@ def _space_metrics(space) -> tuple[float, float]:
 def build(model: ifcopenshell.file) -> dict[str, Any]:
     """The intermediate thermal model both writers serialize: {zones, surfaces, constructions, …}."""
     import ifcopenshell.util.element as ue
-    import ifcopenshell.util.unit as uunit
-
-    scale = uunit.calculate_unit_scale(model)
 
     # --- constructions from the model's own layered assemblies -------------------------------------
     constructions: dict[str, dict[str, Any]] = {}
@@ -167,14 +164,21 @@ def build(model: ifcopenshell.file) -> dict[str, Any]:
             cls = el.is_a() if el is not None else shape.type
             kind = _SURFACE_KINDS.get(cls)
             if kind is not None:
-                verts = np.asarray(shape.geometry.verts, dtype=float).reshape(-1, 3) * scale
+                verts = np.asarray(shape.geometry.verts, dtype=float).reshape(-1, 3)          # metres, whatever the file uses
                 if verts.size:
                     lo, hi = verts.min(axis=0), verts.max(axis=0)
-                    corners, orientation, area = _mid_plane_polygon(lo, hi)
+                    # measured in the element's own frame, where a turned wall is still a plain box, then stood
+                    # where the element stands
+                    corners, _, area = _mid_plane_polygon(lo, hi)
+                    at = np.asarray(shape.transformation.matrix, dtype=float).reshape(4, 4).T
+                    normal = at[:3, int(np.argmin(hi - lo))]
+                    orientation = "horizontal" if abs(normal[2]) > 0.7071 else "vertical"
+                    corners = [[_f(x) for x in at[:3, :3] @ np.array(c) + at[:3, 3]] for c in corners]
+                    bottom = float((verts @ at[2, :3] + at[2, 3]).min())
                     gb_type, idf_type, boundary = kind
                     if idf_type in ("Wall", "Door", "Window") and orientation == "horizontal":
                         gb_type, idf_type = "Roof", "Roof"      # a flat "wall" is really a lid
-                    if idf_type == "Floor" and orientation == "horizontal" and lo[2] <= 0.05:
+                    if idf_type == "Floor" and orientation == "horizontal" and bottom <= 0.05:
                         gb_type, idf_type, boundary = "UndergroundSlab", "Floor", "Ground"
                     cname = guid_to_construction.get(shape.guid)
                     if not cname:

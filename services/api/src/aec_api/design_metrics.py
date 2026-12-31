@@ -32,8 +32,9 @@ def _num(v: Any) -> float:
         return 0.0
 
 
-def _window_area(w, ue) -> float:
-    """One window's glazed area — Qto_WindowBaseQuantities.Area, else OverallWidth×OverallHeight."""
+def _window_area(w, ue, scale: float = 1.0) -> float:
+    """One window's glazed area (m²) — Qto_WindowBaseQuantities.Area, else OverallWidth×OverallHeight,
+    which are in the file's length unit: `scale` turns it into metres."""
     try:
         q = (ue.get_psets(w, qtos_only=True) or {}).get("Qto_WindowBaseQuantities") or {}
         a = _num(q.get("Area"))
@@ -42,7 +43,7 @@ def _window_area(w, ue) -> float:
     except Exception:                                # noqa: BLE001 — opaque qtos: fall through
         pass
     ow, oh = _num(getattr(w, "OverallWidth", None)), _num(getattr(w, "OverallHeight", None))
-    return ow * oh
+    return ow * scale * oh * scale
 
 
 def daylight_band(adf_pct: float) -> str:
@@ -103,8 +104,13 @@ def metrics(model) -> dict[str, Any]:
         except Exception:                            # noqa: BLE001
             windows = []
         win_count = len(windows)
+        try:
+            from ifcopenshell.util.unit import calculate_unit_scale
+            scale = calculate_unit_scale(model)
+        except Exception:                            # noqa: BLE001 — no declared units: read as metres
+            scale = 1.0
         for w in windows:
-            win_area += _window_area(w, ue)
+            win_area += _window_area(w, ue, scale)
     win_area = round(win_area, 1)
     wfr = round(win_area / net_area, 4) if net_area else 0.0     # window-to-floor-area ratio
     adf_pct = round(wfr * _ADF_K, 2)
