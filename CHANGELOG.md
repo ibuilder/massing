@@ -6,6 +6,13 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### START-STEEL — the start page hears "in steel"
+
+**Fixed:** asking for steel in the sentence was ignored, with nothing said about it. It now picks the steel frame and says so.
+Choosing a frame on the form still wins over the sentence.
+
+**Docs:** the user guide explains each tab of the start page, and the capabilities and status pages now include it.
+
 ### VIEWER-LIBS — newer 3D viewer libraries
 
 **Changed:** `@thatopen/components` 3.4.9, `components-front` 3.4.5, `fragments` 3.4.8, `three` 0.186.1 and `web-ifc` 0.0.81, in the app and

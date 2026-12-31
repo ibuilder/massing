@@ -57,6 +57,11 @@ _OTHER_USE = re.compile(r"\b(hotels?|warehouses?|schools?|hospitals?|clinics?|ch
                         r"single[- ]family|house|townhouses?|duplex|office building|data cent(?:er|re)s?)\b", re.I)
 
 
+#: "in steel", "a steel-framed building". Not steel windows or stairs, and not "no steel".
+_STEEL = re.compile(r"(?<!no )(?<!not )(?<!not in )(?<!without )(?<!instead of )(?<!than )\bsteel\b"
+                    r"(?![ -](?:windows?|doors?|stairs?|panels?|cladding|siding|balcon\w+|railings?|appliances?|kitchens?|studs?))", re.I)
+
+
 def _number(text: str) -> int:
     t = text.lower().strip()
     if t.isdigit():
@@ -72,8 +77,8 @@ def _beds(text: str) -> int:
 
 
 def read_brief(text: str) -> dict[str, Any]:
-    """What the sentence asks for: `units`, `floors`, `avg_unit_m2` (None where it does not say), plus
-    `heard` (what was used, in words) and `not_drawn` (what was asked for and will not appear)."""
+    """What the sentence asks for: `units`, `floors`, `avg_unit_m2` (None where it does not say), `steel`
+    (asked for a steel frame), plus `heard` (what was used, in words) and `not_drawn` (what was asked for and will not appear)."""
     t = " ".join((text or "").split())[:600]
     units = floors = None
     size = None
@@ -105,7 +110,7 @@ def read_brief(text: str) -> dict[str, Any]:
     if size:
         heard.append(f"about {round(size * M2_TO_SF / 10) * 10:,} sq ft each")
     other = _OTHER_USE.search(t)
-    return {"units": units or None, "floors": floors, "avg_unit_m2": round(size, 1) if size else None,
+    return {"units": units or None, "floors": floors, "steel": bool(_STEEL.search(t)), "avg_unit_m2": round(size, 1) if size else None,
             "heard": heard, "not_drawn": [what for pat, what in _NOT_DRAWN if re.search(rf"\b(?:{pat})\b", t, re.I)],
             "other_use": other.group(1).lower() if other and not units else None}
 

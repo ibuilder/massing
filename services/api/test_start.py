@@ -36,6 +36,10 @@ for text, units, floors, size in [
     assert (got["units"], got["floors"], got["avg_unit_m2"]) == (units, floors, size), (text, got)
 cafe = read_brief("24 apartments over a café with parking")
 assert cafe["not_drawn"] == ["a ground-floor shop or cafe", "parking"], cafe      # asked for, said back, never dropped
+for text, steel in (("40 apartments in steel", True), ("a steel-framed building", True), ("Steel frame, 5 floors", True), ("20 apartments", False),
+                    ("20 apartments, no steel", False), ("concrete, not steel", False), ("concrete instead of steel", False),
+                    ("20 units with steel windows", False)):
+    assert read_brief(text)["steel"] is steel, text
 assert read_brief("a hotel")["other_use"] == "hotel" and read_brief("20 apartments")["other_use"] is None
 
 LOT = {"lot_width": 30.48, "lot_depth": 30.48, "far": 3.0, "coverage_max": 0.6, "front_setback": 0, "rear_setback": 9.14,
