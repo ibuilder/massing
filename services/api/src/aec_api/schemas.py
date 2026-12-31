@@ -151,7 +151,11 @@ class TopicAttachmentsOut(BaseModel):
     the list is all of it, so a caller cannot report a page as a total without ignoring two fields
     that say otherwise.
     """
-    model_config = ConfigDict(from_attributes=True)
+    # `extra="forbid"`, which `services/api/test_schema_strictness.py` ratchets repo-wide: a model
+    # with no policy silently DROPS an unknown key and answers 200. On a response model that is a
+    # weaker risk than on a request one, but the count is the gate and the right move on a new model
+    # is to comply rather than raise the baseline.
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
     attachments: list[AttachmentOut]
     total: int
     truncated: bool

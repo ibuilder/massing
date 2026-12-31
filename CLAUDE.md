@@ -76,16 +76,27 @@ Phase 0 smoke tests → 1 conversion → 2 large-model → 3 viewer/tools → 4 
 
   **RE-MEASURED 2026-12-31: 118 pins, and FIVE now mismatch** — `anthropic` (lock 1.6.0 / installed
   1.2.0), `boto3` and `botocore` (1.43.97 / 1.43.75), `lxml` (6.2.1 / 6.1.1), `pyarrow` (26.0.1 /
-  25.0.0). The line above is kept as the dated measurement it was, not corrected in place: the claim
+  25.0.0). **SIX, re-measured the same day after merging PY-313** — that change moved `manifold3d`
+  3.5.3 → 3.5.5 in the lock, and the venv still holds 3.5.3, i.e. *below the 3.5.4 floor the PY-313
+  note three lines up states a 3.12 venv needs*. It is recorded here rather than folded into the five
+  because its cause is different in kind: the other five drifted by the venv standing still, this one
+  by the LOCK moving. *A count of mismatches does not distinguish the two, and only one of them is
+  fixed by reinstalling.* The suite below ran on 3.5.3 and passed, so the floor is a floor for
+  something these tests do not reach. The line above is kept as the dated measurement it was, not corrected in place: the claim
   "0 version mismatches" was true on 2026-08-27 and the drift since is the finding, so overwriting
   the old number would delete the evidence that this venv drifts. *A verification is a statement
   about a moment, and a moment does not get edited.* What follows for a reader: a local green is
-  still worth having, but on five packages it is no longer measuring the versions CI runs — and all
-  five moved in the direction of the venv lagging the lock, which is what `pip install` without
+  still worth having, but on six packages it is no longer measuring the versions CI runs — and all
+  six moved in the direction of the venv lagging the lock, which is what `pip install` without
   `--require-hashes` does when a transitive resolution finds an installed version acceptable.
   Re-measure by comparing every pin against `pip list`; the count 118 came from
   `grep -cE "^[a-zA-Z0-9_.-]+==" requirements.lock`. Full suite: **640/641 on 3.12**, the one failure
   being an unrelated lane's uncommitted work-in-progress, which fails identically on the old venv.
+  *(**771/772 on 2026-12-31**, this branch's tree. The one failure was `test_schema_strictness`, and
+  it was a correct finding about work in this very session — a new response model with no `extra`
+  policy. Recorded because the shape matters: the count that moved was 43 → 44, and the message
+  beside it printed six names under the label "New since baseline" that were **the first six
+  alphabetically**, none of them the culprit. The gate stored a count and described it as a set.)*
 
   **WHY IT HAD DRIFTED — not "nobody installed 3.12".** `requirements.lock` **cannot be installed on
   Windows at all**, on any Python version, and this is structural rather than an oversight:
