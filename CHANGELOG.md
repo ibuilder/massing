@@ -20,7 +20,7 @@ to every bath, kitchen and apartment, and take the place of the stand-in risers 
   loss are not calculated, and it counts the pieces that still touch another system: about one in nine.
 
 **Added: a lobby and a room for meters, main switch and the water and fire entries** on the ground floor of corridor and compact
-buildings, in place of the apartment beside the way in. It says what the room needs when it is too small, or when there is none.
+buildings made with `systems`, in place of the apartment beside the way in. It says what the room needs when it is too small, or when there is none.
 
 **Added: `systems` on the massing generator**, off by default. It needs units, rooms, a core and the logistics plan.
 

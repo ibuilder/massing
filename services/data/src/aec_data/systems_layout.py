@@ -132,17 +132,17 @@ def short(path: list[Pt], gap: float) -> list[Pt]:
 def merge(paths: list[tuple[list[Pt], float]]) -> list[tuple[Pt, Pt, float]]:
     """Paths of one system on one level, as pipes: where they share a line they are one pipe that carries all of them.
     Each result is (from, to, load), split only where the load changes."""
-    lines: dict[tuple[int, float], list[tuple[float, float, float]]] = collections.defaultdict(list)
-    for path, load in paths:
+    lines: dict[tuple[int, float], list[tuple[float, float, int]]] = collections.defaultdict(list)
+    for k, (path, _) in enumerate(paths):
         for p, q in zip(path, path[1:], strict=False):
             axis = 0 if abs(q[0] - p[0]) > abs(q[1] - p[1]) else 1
-            lines[axis, round(p[1 - axis], 3)].append((*sorted((round(p[axis], 3), round(q[axis], 3))), load))
+            lines[axis, round(p[1 - axis], 3)].append((*sorted((round(p[axis], 3), round(q[axis], 3))), k))
     out = []
     for (axis, at), parts in sorted(lines.items()):
         stops = sorted({v for a, b, _ in parts for v in (a, b)})
         kept: list[list[float]] = []
         for a, b in zip(stops, stops[1:], strict=False):
-            load = sum(w for lo, hi, w in parts if lo <= a and hi >= b)
+            load = sum(paths[k][1] for k in {k for lo, hi, k in parts if lo <= a and hi >= b})      # a path that doubles back counts once
             if load <= 0:
                 continue
             if kept and kept[-1][1] == a and abs(kept[-1][2] - load) < 1e-9:
@@ -296,8 +296,9 @@ def _path(a: Pt, home: dict[str, Any], b: Pt, plan: dict[str, Any], blocks: list
     return [*first, *route(first[-1], home["in"], blocks)[1:], *route(home["in"], b, blocks)[1:]]
 
 
-def _gear_room(room: dict[str, Any] | None, homes: int, amps: float, standpipe: bool) -> dict[str, Any]:
-    """Meters, switchgear, water and fire entries along the two long walls of the service room, 3.5 ft clear between."""
+def _gear_room(room: dict[str, Any] | None, homes: int, amps: float, standpipe: bool, doors: Iterable[Pt] = ()) -> dict[str, Any]:
+    """Meters, switchgear, water and fire entries along the two long walls of the service room, 3.5 ft clear between them
+    and nothing in front of its `doors`."""
     meters = math.ceil(homes / 8)                          # stacks of up to eight meters
     electric = [("Service switch", "IfcElectricDistributionBoard", 0.9 * max(1, math.ceil(amps / 1200)), 0.6, 2.0), ("Electric meters", "IfcElectricDistributionBoard", 0.6 * meters, 0.3, 1.8)]
     wet = [("Water meter and backflow preventer", "IfcValve", 1.5, 0.45, 1.0), ("Fire water entry and valves", "IfcValve", 1.5, 0.45, 1.5)]
@@ -311,12 +312,24 @@ def _gear_room(room: dict[str, Any] | None, homes: int, amps: float, standpipe: 
     x0, y0, x1, y1 = _rect(room, -0.05)
     turn = y1 - y0 >= x1 - x0
     long, wide = (y1 - y0, x1 - x0) if turn else (x1 - x0, y1 - y0)
-    fits = long >= need["long_m"] - 1e-6 and wide >= need["wide_m"] - 1e-6
+    low, start = (x0, y0) if turn else (y0, x0)
+    # where along each long wall a door opens: that much of the wall stays clear
+    shut: list[list[tuple[float, float]]] = [[], []]
+    for p in doors:
+        across, along = (p[0], p[1]) if turn else (p[1], p[0])
+        for side, wall in enumerate((low, low + wide)):
+            if abs(across - wall) < 0.3 and 0 < along - start < long:
+                shut[side].append((along - start - 0.6, along - start + 0.6))
+    fits = wide >= need["wide_m"] - 1e-6
     gear = []
     if fits:
         for side, items in enumerate((electric, wet)):
             at = 0.3
             for name, cls, w, d, h in items:
+                for a, b in sorted(shut[side]):
+                    if at < b and at + w > a:
+                        at = b
+                need["long_m"] = max(need["long_m"], at + w + 0.3)
                 a, b = (d / 2, at + w / 2) if turn else (at + w / 2, d / 2)
                 cx, cy = x0 + a, y0 + b
                 if side:
@@ -324,6 +337,8 @@ def _gear_room(room: dict[str, Any] | None, homes: int, amps: float, standpipe: 
                 gear.append({"kind": "power" if not side else "cold" if "Water" in name else "fire", "cls": cls, "name": name, "at": (cx, cy, 0.05),
                              "size": (d, w, h) if turn else (w, d, h), "floor": 0})
                 at += w + 0.3
+    fits = fits and long >= need["long_m"] - 1e-6
+    gear = gear if fits else []
     return {"room": True, "fits": fits, "need": need, "gear": gear}
 
 
@@ -411,6 +426,7 @@ def design(plans: list[dict[str, Any]], *, fw: float, fd: float, f2f: float, sla
             run("power", (*home["panel"], ceil - KINDS["power"][1]), (*home["panel"], i * f2f + 1.9), 1.5, i, 1.0)
             lineset.append((_path((dry_at[0] + 0.2, dry_at[1]), {**home, "in": (way[0] + 0.12, way[1] + 0.12), "door": (home["door"][0] + 0.12, home["door"][1] + 0.12)},
                                   (home["heat"][0] + 0.12, home["heat"][1] + 0.12), plan, blocks, lane["refrigerant"]), 1.0))
+            run("refrigerant", (*lineset[-1][0][-1], ceil - KINDS["refrigerant"][1]), (*lineset[-1][0][-1], ceil - 0.26), 1.5, i, 1.0)      # down to the heat pump
             gear += [{"kind": "power", "cls": "IfcElectricDistributionBoard", "name": f"{tag} panel", "at": (*home["panel"], i * f2f + 1.1), "size": (0.1, 0.36, 0.8) if home["turn"] else (0.36, 0.1, 0.8), "floor": i},
                      {"kind": "supply", "cls": "IfcUnitaryEquipment", "name": f"{tag} heat pump", "at": (*home["heat"], ceil - 0.50), "size": (0.6, 0.6, 0.24), "floor": i},
                      {"kind": "air", "cls": "IfcAirToAirHeatRecovery", "name": f"{tag} ventilator", "at": (*home["vent"], ceil - 0.35), "size": (0.55, 0.55, 0.15), "floor": i}]
@@ -500,6 +516,7 @@ def design(plans: list[dict[str, Any]], *, fw: float, fd: float, f2f: float, sla
     for a, b, n in merge([(route(up, p, round_), 1.0) for p in spots[:n_homes]]):
         run("refrigerant", (*a, top), (*b, top), bundle(n), floors - 1, n)
     for x, y in spots[:n_homes]:
+        run("refrigerant", (x, y, top), (x, y, top + 0.05), 1.5, floors - 1, 1.0)
         gear.append({"kind": "refrigerant", "cls": "IfcUnitaryEquipment", "name": "Outdoor heat pump unit", "at": (x, y, roof + slab_m + 0.35), "size": (*ROOF_UNIT, 0.9), "floor": floors - 1})
 
     # loads past the end of the tables above keep the last size, and say so
@@ -510,7 +527,7 @@ def design(plans: list[dict[str, Any]], *, fw: float, fd: float, f2f: float, sla
         return r["load"] > HEADS[-1][0] if r["kind"] == "fire" else r["kind"] == "cold" and GPM_PER_IN2_FPS * r["in"] ** 2 * FASTEST < _demand(r["load"])
     beyond = sorted({r["kind"] for r in runs if past(r)})
 
-    room = _gear_room(plans[0].get("service"), n_homes, amps, standpipe)
+    room = _gear_room(plans[0].get("service"), n_homes, amps, standpipe, [(d["x"], d["y"]) for d in plans[0].get("doors") or ()])
     gear += room.pop("gear")
 
     # --- how low the ceilings come

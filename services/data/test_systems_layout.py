@@ -29,7 +29,8 @@ def touch(p, q):
 
 
 def joined(runs, box):
-    return any(touch(box, [(min(u, v) - 0.06, max(u, v) + 0.06) for u, v in zip(r["a"], r["b"], strict=True)]) for r in runs)
+    """A run that really reaches the box, by its own thickness."""
+    return any(touch(box, list(zip(b[:3], b[3:], strict=True))) for b in (sy.box(r, 0.003) for r in runs))
 
 
 def islands(runs):
@@ -89,6 +90,8 @@ for kind, w, d, floors, each in CASES:
         if g["name"].endswith("water heater"):
             seen["heater"] += 1
             assert joined(by["cold"], solid) and joined(by["hot"], solid), (tag, "a water heater joined to nothing", g)
+        elif g["name"].endswith(" heat pump"):
+            assert joined(by["refrigerant"], solid), (tag, "a heat pump joined to nothing", g)
         elif g["name"] == "Outdoor heat pump unit":
             assert joined(by["refrigerant"], solid), (tag, "a roof unit joined to nothing", g)
     assert ("fire" in s["beyond"]) == (s["sprinklers"] > 275), (tag, s["beyond"], s["sprinklers"])
@@ -130,6 +133,8 @@ for kind, w, d, floors, each in CASES:
         flat = [(g["at"][0] - g["size"][0] / 2, g["at"][1] - g["size"][1] / 2, g["at"][0] + g["size"][0] / 2, g["at"][1] + g["size"][1] / 2) for g in gear]
         assert gear and all(q[0] >= r[0] - 1e-6 and q[1] >= r[1] - 1e-6 and q[2] <= r[2] + 1e-6 and q[3] <= r[3] + 1e-6 for q in flat), (tag, "gear through a wall")
         assert not any(sy._meet(p, q) for p, q in itertools.combinations(flat, 2)), (tag, "gear on top of gear")
+        for x, y in ((q["x"], q["y"]) for q in plans[0]["doors"]):
+            assert not any(q[0] - 0.4 < x < q[2] + 0.4 and q[1] - 0.4 < y < q[3] + 0.4 for q in flat), (tag, "gear in the doorway")
         seen["room"] += 1
     seen["buildings"] += 1
 assert min(seen[k] for k in ("walkup", "compact", "corridor", "room", "heater", "beyond")) > 20, seen
@@ -137,6 +142,10 @@ MOST_TOUCHING = 0.115        # lower this when the routing improves; never raise
 assert crossed / total < MOST_TOUCHING, f"{crossed} of {total:,} runs touch another system"
 two = [{"kind": k, "a": (0, 0, z), "b": (4, 0, z), "in": 4.0, "wide": 0.0, "floor": 0} for k, z in (("cold", 1.0), ("fire", 1.05), ("cold", 1.6))]
 assert sy.touching(two) == 2 and sy.touching(two[:1] + two[2:]) == 0, "two pipes in one place went uncounted"
+
+near = [{"kind": "cold", "a": (0, 0, 1.0), "b": (4, 0, 1.0), "in": 1.5, "wide": 0.0, "floor": 0}]
+assert joined(near, [(1, 2), (-1, 1), (1.015, 2)]) and not joined(near, [(1, 2), (-1, 1), (1.05, 2)]), "30 mm apart is not joined"
+assert sy.merge([([(0, 0), (0, 5), (0, 2)], 3.0)]) == [((0, 0), (0, 5), 3.0)], "a path that doubles back was counted twice"
 
 # paths that share a line are one pipe, sized for what it carries
 assert sy.merge([([(0, 0), (5, 0)], 2.0), ([(0, 0), (3, 0), (3, 4)], 1.0)]) == [((0, 0), (3, 0), 3.0), ((3, 0), (5, 0), 2.0), ((3, 0), (3, 4), 1.0)]
