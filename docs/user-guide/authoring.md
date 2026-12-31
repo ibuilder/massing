@@ -125,7 +125,8 @@ buildings stand on their side walls. The tabs above the drawing show one buildin
 All of it is a first layout for an engineer to check and design.
 
 **Download the package** gives you the model, drawings, pro forma, site and systems sheets, and draft trade scopes. If the
-people who run your server have set a price, the plans and pro forma stay free and you pay for the rest
+people who run your server have set a price, **Download the free study** gives you the plans and pro forma, you pay for the rest,
+and **Save as a project** is not shown
 ([how to set that up](../deploy.md#selling-the-full-building-model)). **Save as a project** needs
 you to be signed in, and generates the same building so you can carry on in the app.
 

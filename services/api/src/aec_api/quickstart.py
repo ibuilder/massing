@@ -57,9 +57,16 @@ _OTHER_USE = re.compile(r"\b(hotels?|warehouses?|schools?|hospitals?|clinics?|ch
                         r"single[- ]family|house|townhouses?|duplex|office building|data cent(?:er|re)s?)\b", re.I)
 
 
-#: "in steel", "a steel-framed building". Not steel windows or stairs, and not "no steel".
-_STEEL = re.compile(r"(?<!no )(?<!not )(?<!not in )(?<!without )(?<!instead of )(?<!than )\bsteel\b"
-                    r"(?![ -](?:windows?|doors?|stairs?|panels?|cladding|siding|balcon\w+|railings?|appliances?|kitchens?|studs?))", re.I)
+#: "in steel", "a steel-framed building". Not steel windows or stairs.
+_STEEL = re.compile(r"\bsteel\b(?![ -](?:windows?|doors?|stairs?|panels?|cladding|siding|balcon\w+|railings?|appliances?|kitchens?|studs?))",
+                    re.I)
+#: What makes the "steel" right after it a no: "no steel", "not a steel frame", "without any steel", "we don't want steel".
+_NO_STEEL = re.compile(r"\b(?:no|non|not|never|without|avoid|instead of|rather than|(?:don['’]?t|do not) (?:want|use|need|like))"
+                       r"(?: (?:in|a|an|any|the|of|using|to use))*[ -]$", re.I)
+
+
+def _wants_steel(text: str) -> bool:
+    return any(not _NO_STEEL.search(text[:m.start()]) for m in _STEEL.finditer(text))
 
 
 def _number(text: str) -> int:
@@ -110,7 +117,7 @@ def read_brief(text: str) -> dict[str, Any]:
     if size:
         heard.append(f"about {round(size * M2_TO_SF / 10) * 10:,} sq ft each")
     other = _OTHER_USE.search(t)
-    return {"units": units or None, "floors": floors, "steel": bool(_STEEL.search(t)), "avg_unit_m2": round(size, 1) if size else None,
+    return {"units": units or None, "floors": floors, "steel": _wants_steel(t), "avg_unit_m2": round(size, 1) if size else None,
             "heard": heard, "not_drawn": [what for pat, what in _NOT_DRAWN if re.search(rf"\b(?:{pat})\b", t, re.I)],
             "other_use": other.group(1).lower() if other and not units else None}
 
