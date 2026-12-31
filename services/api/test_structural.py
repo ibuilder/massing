@@ -10,6 +10,8 @@ if _DATA_SRC not in sys.path:
 
 import ifcopenshell  # noqa: E402
 import ifcopenshell.api  # noqa: E402
+import ifcopenshell.geom as geom  # noqa: E402
+import ifcopenshell.util.shape as util_shape  # noqa: E402
 
 from aec_data import edit, steel  # noqa: E402
 from aec_data.ifc_loader import open_model  # noqa: E402
@@ -65,7 +67,31 @@ assert "W14x30" in refs, refs
 edit.apply_recipe(OUT, "add_steel_beam", {"start": [0, 0], "end": [6, 0], "section": "W16x40"}, OUT)
 m = open_model(OUT)
 assert len(m.by_type("IfcBeam")) == 1, m.by_type("IfcBeam")
-assert any(p.ProfileName == "W16x40" for p in m.by_type("IfcIShapeProfileDef")), "W16x40 profile"
+beam = m.by_type("IfcBeam")[0]
+section = beam.Representation.Representations[0].Items[0].SweptArea
+assert section.is_a("IfcIShapeProfileDef") and section.ProfileName == "W16x40", f"the beam is swept from {section}"
+solid = geom.create_shape(geom.settings(), beam)          # kept: its geometry is freed with it
+shape = solid.geometry
+xs, ys, zs = (shape.verts[i::3] for i in range(3))
+assert abs(max(ys) - min(ys) - 16.01 * 0.0254) < 1e-4 and abs(max(xs) - min(xs) - 6.995 * 0.0254) < 1e-4, "stands on its flange"
+# 40 lb/ft is what W16x40 means: the drawn steel must weigh that, less the fillets the profile leaves out
+lb_per_ft = util_shape.get_volume(shape) / 6.0 * 7850 * 0.671969
+assert 37.5 < lb_per_ft < 40.5, lb_per_ft
+
+# a section we have no dimensions for is refused, not drawn as another one under its name
+for recipe, params in (("add_steel_column", {"point": [1, 1]}), ("add_steel_beam", {"start": [0, 0], "end": [6, 0]})):
+    try:
+        edit.apply_recipe(OUT, recipe, {**params, "section": "W14x90"}, OUT + ".no")
+        raise SystemExit(f"{recipe} drew a W14x90 it has no dimensions for")
+    except ValueError as e:
+        assert "W14x90" in str(e) and "W14x30" in str(e), e
+assert not os.path.exists(OUT + ".no")
+edit.apply_recipe(OUT, "add_steel_beam", {"start": [0, 3], "end": [6, 3], "section": "w12X26"}, OUT)
+m = open_model(OUT)
+assert {p.ProfileName for p in m.by_type("IfcIShapeProfileDef")} == {"W14x30", "W16x40", "W12x26"}, "capitals do not matter"
+refs = {p.NominalValue.wrappedValue for ps in m.by_type("IfcPropertySet") if ps.Name == "Pset_BeamCommon"
+        for p in ps.HasProperties if p.Name == "Reference"}
+assert refs == {"W16x40", "W12x26"}, refs
 
 # --- rebar: IfcReinforcingBar, #5 nominal diameter, circular section -------------------------
 edit.apply_recipe(OUT, "add_rebar", {"start": [0, 0], "end": [1, 0], "size": "#5"}, OUT)

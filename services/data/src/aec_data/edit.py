@@ -783,7 +783,8 @@ RECIPES = {
     "place_content": lambda m, p: place_content(
         m, p["category"], p["point"], p.get("verts"), p.get("faces"), p.get("name"), p.get("storey")),
     "add_covering": lambda m, p: add_covering(m, p["points"], p.get("predefined", "CEILING"),
-                                              float(p.get("thickness", 0.02)), p.get("material"), p.get("storey")),
+                                              float(p.get("thickness", 0.02)), p.get("material"), p.get("storey"),
+                                              None if p.get("is_external") is None else bool(p["is_external"])),
     # R38-STAIR — a straight run placed exactly where it was drawn. Riser/tread and slope are
     # REPORTED by stair_geometry()/ramp_geometry(), never enforced by moving the geometry: a run
     # silently lengthened to satisfy a limit no longer arrives where the user put it.
