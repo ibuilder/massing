@@ -55,19 +55,24 @@ assert parked["ground_use"] == "retail" and parked["not_drawn"] == ["parking"], 
 base = MassingIn(**{**LOT, "units": True, "core": True, "unit_layout": "corridor", "envelope": True})
 plain_m, _ = built("")
 plain = _proforma_seed(base, plain_m)["assumptions"]["operations"]
-assert plain["other_income_annual"] == 0, "no shop, no other income"
+assert plain["commercial_income_annual"] == 0, "no shop, no commercial rent"
 
 for use, key in (("retail", "retail"), ("cafe", "retail"), ("office", "office")):
     body = base.model_copy(update={"ground_use": use})
     m, _ = built(use)
     ops = _proforma_seed(body, m)["assumptions"]["operations"]
     want = round(m["commercial_m2"] * M2_TO_SF * body.rent_psf_year)
-    assert ops["other_income_annual"] == want, (use, ops["other_income_annual"], want)
-    assert ops["other_income_annual"] > 0, use
+    # COMMERCIAL-OCC: base rent on a lease, so it seeds `commercial_income_annual`. It was seeded
+    # into `other_income_annual` until 2026-12-31, where three consumers multiplied it by the
+    # RESIDENTIAL occupancy curve.
+    assert ops["commercial_income_annual"] == want, (use, ops["commercial_income_annual"], want)
+    assert ops["commercial_income_annual"] > 0, use
+    assert ops.get("other_income_annual", 0) == 0, (use, "the shop is not ancillary income")
+    assert ops["commercial_occ"] == 1.0, (use, "one shop on one lease is let or it is not")
     # the apartment rent is unchanged by the shop: it is a second stream, not a redefinition
     assert ops["potential_rent_annual"] == m["units"] * body.rent_per_unit_month * 12, use
     # opex follows BOTH streams, because a shop has running costs too
-    assert ops["opex_annual"] == round((ops["potential_rent_annual"] + ops["other_income_annual"])
+    assert ops["opex_annual"] == round((ops["potential_rent_annual"] + ops["commercial_income_annual"])
                                       * body.opex_ratio), use
     # and the shop is built at its own rate, taken from this repo's own cost table
     lines = {ln["name"]: ln["amount"] for ln in _proforma_seed(body, m)["assumptions"]["cost_lines"]}

@@ -93,7 +93,7 @@ def _proforma_seed(p: MassingIn, m: dict) -> dict:
     transparent defaults the underwriter overrides — the point is an instant lot→deal first cut."""
     gfa_sf = m["buildable_gfa_sf"]
     hard = gfa_sf * p.hard_cost_psf
-    other_income = 0.0
+    commercial_income = 0.0
     if p.use_type == "commercial":
         net_lsf = m["net_sellable_m2"] * M2_TO_SF
         pgi = net_lsf * p.rent_psf_year
@@ -107,7 +107,12 @@ def _proforma_seed(p: MassingIn, m: dict) -> dict:
         # than on the ground floor's whole plate — the lobby, core and stair are not rentable.
         comm_sf = float(m.get("commercial_m2") or 0) * M2_TO_SF
         if comm_sf:
-            other_income = comm_sf * p.rent_psf_year
+            # COMMERCIAL-OCC: this is BASE RENT on a lease, so it seeds `commercial_income_annual`
+            # and not the ancillary bucket. GROUND-USE put it in the ancillary one, where three
+            # consumers multiply it by the RESIDENTIAL occupancy curve -- measured at $110,438 of
+            # year-1 NOI on a 5,000 sf shop. The ancillary field keeps meaning parking, laundry and
+            # storage, which genuinely do follow residents.
+            commercial_income = comm_sf * p.rent_psf_year
             # and it costs a different amount to build. The ratio comes from this repo's own
             # `conceptual_estimate.COST_PER_SF` table rather than a figure invented here, so the two
             # estimates cannot quietly disagree about what a square foot of shop costs.
@@ -129,8 +134,14 @@ def _proforma_seed(p: MassingIn, m: dict) -> dict:
         "equity": {"lp_pct": 0.9, "gp_pct": 0.1},
         "operations": {
             "potential_rent_annual": round(pgi),
-            "other_income_annual": round(other_income),
-            "opex_annual": round((pgi + other_income) * p.opex_ratio),
+            "commercial_income_annual": round(commercial_income),
+            # Stated rather than left to the schema default, so the seeded deal carries an occupancy
+            # the underwriter can SEE and lower. 1.0 is right for one shop on one lease; a landlord
+            # letting four suites sets it down, and nothing here infers that for them.
+            "commercial_occ": 1.0,
+            # unchanged in VALUE -- opex has always followed both streams, because a shop has running
+            # costs too, and this is the same figure under its proper name.
+            "opex_annual": round((pgi + commercial_income) * p.opex_ratio),
             "stabilized_occ": 0.95,
             "credit_loss_pct": 0.02,
         },

@@ -134,8 +134,13 @@ def statements(solve: dict, assumptions: dict) -> dict[str, Any]:
     pgr = float(ops_in["potential_rent_annual"])
     credit = float(ops_in.get("credit_loss_pct", 0))
     other_income = float(ops_in.get("other_income_annual", 0)) * occ
+    # COMMERCIAL-OCC: the third stream, on its own occupancy. This is the statement a lender reads,
+    # so the shop's rent appearing here at the residential vacancy factor was understating EGI in the
+    # one document underwriting is checked against.
+    commercial_income = round(float(ops_in.get("commercial_income_annual", 0))
+                              * float(ops_in.get("commercial_occ", 1.0)), 2)
     vacancy_credit = round(pgr - pgr * occ * (1 - credit), 2)         # lost rent (vacancy + credit)
-    egi = round(pgr - vacancy_credit + other_income, 2)
+    egi = round(pgr - vacancy_credit + other_income + commercial_income, 2)
     opex = float(ops_in["opex_annual"])
     reserves = float(ops_in.get("reserves_annual", 0))
     noi_stab = round(egi - opex - reserves, 2)
@@ -145,6 +150,15 @@ def statements(solve: dict, assumptions: dict) -> dict[str, Any]:
             {"label": "Potential gross rent", "amount": _r(pgr)},
             {"label": "Vacancy & credit loss", "amount": _r(-vacancy_credit)},
             {"label": "Other income", "amount": _r(other_income)},
+            # COMMERCIAL-OCC: its own line, and only when there is one. A deal with no shop keeps a
+            # byte-identical statement — a correction that adds a $0 row to every deal ever
+            # underwritten is a correction nobody can diff. It is separate rather than folded into
+            # "Other income" for the reason `income_basis.py` gives about recoveries: once netted,
+            # the component cannot be recovered and the ratios are wrong in a way that still looks
+            # sane. A lender reading this can see what share of EGI is retail, which is the first
+            # question a mixed-use credit memo asks.
+            *([{"label": "Commercial base rent", "amount": _r(commercial_income)}]
+              if commercial_income else []),
             {"label": "Effective gross income", "amount": _r(egi), "subtotal": True},
             {"label": "Operating expenses", "amount": _r(-opex)},
             {"label": "Capital reserves", "amount": _r(-reserves)},

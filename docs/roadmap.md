@@ -271,6 +271,50 @@ In the order to take them.
   the first call moved, so 42.0 × 30.0 at 32 floors re-optimises and moves 30 again — still with 0 columns in a
   doorway. Every production path builds its plans fresh, so this costs nothing today; it is written down because a
   function whose output depends on how many times it ran is the kind of thing a later caller discovers the hard way.
+- ✅ **COMMERCIAL-OCC — the shop GROUND-USE drew was paid rent in proportion to how many flats were let**
+  *(M — Lane D)* — **CLOSED 2026-12-31.** GROUND-USE seeded the ground-floor rent into
+  `operations.other_income_annual`, and **three** consumers multiply that bucket by the RESIDENTIAL
+  occupancy: the annual expression in `services/api/src/aec_api/proforma/solve.py` that sizes the debt and the
+  exit (by `stabilized_occ`), `services/api/src/aec_api/proforma/operations.py` that pays the distributions (by
+  the `leaseup_occupancy` ramp), and `services/api/src/aec_api/financials.py`'s stabilized income statement, which
+  is the document a lender checks the underwriting against. A shop on a ten-year lease pays whether
+  or not the flats above are let, and it pays from its own rent commencement.
+  **Measured on the engine before anything was written**, 5,000 sf at $45/sf over a 12-month lease-up
+  at `stabilized_occ` 0.94: year-1 NOI understated **$110,438**, stabilized NOI **$13,500/yr** —
+  **$245,455** of as-stabilized value at a 5.5% cap — and equity IRR **41 bps**. The loan was
+  unchanged *only because LTC was the binding constraint*; on an LTV-bound deal the value error
+  reaches the loan too.
+  **The lease-up half outweighs the vacancy half eight to one, and that is the finding.** The obvious
+  reading of the defect — "stop multiplying retail by 94%" — fixes the $13,500 and leaves the
+  $110,438, recovering **12%** of the error while looking like a repair. So the gate
+  (`services/api/test_commercial_occ.py`) asserts the two halves separately and carries a mutation for each:
+  mutation ② restores the residential ramp while leaving the stabilized factor correct, and arm ①
+  passes under it.
+  **The doctrine was already in the tree, stated and contradicted.**
+  `services/api/src/aec_api/proforma/income_basis.py` says *"Base rent and recovery income stay separate lines,
+  because they behave differently"*, and `services/api/src/aec_api/quickstart.py` has always published the figure
+  as `commercial_rent_year` beside a comment reading *"The shop is reported BESIDE the apartment
+  rent, not folded into it."* **The presentation layer named it honestly while the engine folded it
+  in** — a principle asserted in a docstring and broken by arithmetic two files away is why this is a
+  test and not a third docstring.
+  **Arm ⑤ is the one that stops the repair overshooting**, and it is the reason this is a split and
+  not a deletion: `other_income_annual` keeps meaning parking, laundry and storage, which genuinely
+  do follow residents. "Stop scaling income by occupancy" passes arms ①–④ and would overstate
+  **every** deal rather than understate the few with a shop — a worse error than the one it replaces.
+  **And the gate's own mutation harness leaked, which is recorded because it nearly produced a false
+  green about debt-sizing arithmetic.** The recompiled `solve` does `from . import operations as ops`,
+  so the namespace holds the *real* module; assigning `ns["ops"].operating_noi = <mutant>` rebound it
+  process-wide and every arm after the first mutation measured mutated code — arm ④ failed claiming
+  `commercial_occ` was ignored when it was in fact still reading arm ②'s mutant. *A leaking mutation
+  harness is worse than none, because it can make a later arm pass spuriously as easily as fail.*
+  The swap is now scoped per call and **the restoration is asserted** rather than trusted.
+  Three findings were disproved on the way and are recorded so nobody re-derives them: a configured
+  workflow cannot stop PM generation (`workflow_config._norm` validates against the module's declared
+  states, so transitions are configurable and state NAMES are not); the annual and monthly NOI
+  expressions do **not** disagree about other income; and `financials.py`'s statement was the third
+  consumer rather than a second disagreement. *Two of the three were killed by one measurement each,
+  which is cheaper than the entry they would have justified.*
+
 - ✅ **GROUND-USE — a shop, cafe or offices at street level** *(L — Lane D)* — **CLOSED 2026-12-30.** A second floor
   type (`services/data/src/aec_data/ground_layout.py`), its own rent and cost, and five code checks of its own. The
   start page said it would not draw a shop; it draws one now — a 4.3 m retail storey at grade, a shopfront, two street

@@ -24412,6 +24412,16 @@ export interface components {
              * @default 0
              */
             credit_loss_pct: number;
+            /**
+             * Commercial Income Annual
+             * @default 0
+             */
+            commercial_income_annual: number;
+            /**
+             * Commercial Occ
+             * @default 1
+             */
+            commercial_occ: number;
         };
         /**
          * OptimizeIn

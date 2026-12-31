@@ -463,7 +463,7 @@ def _public(key: str, title: str, c: dict, kept_shallow: bool) -> dict[str, Any]
         # apartment rent on every card ever rendered, and quietly widening it would change what an
         # existing number means rather than add the new one.
         **({"ground_use": m["ground_use"], "commercial_sf": round(m["commercial_m2"] * M2_TO_SF),
-            "commercial_rent_year": a["operations"]["other_income_annual"],
+            "commercial_rent_year": a["operations"]["commercial_income_annual"],
             "ground_floor_height_m": m.get("ground_floor_to_floor")} if m.get("ground_use") else {}),
         "steel": steel_sheet.page(m["steel"], m["erection"]) if m.get("steel") else None,
         "cost": _plain(su.get("total_uses")), "equity": _plain(su.get("equity")), "rent_year": a["operations"]["potential_rent_annual"],

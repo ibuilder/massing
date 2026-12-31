@@ -16,6 +16,27 @@ away the study, floor plans and pro forma, and sells the IFC model, engineering 
 - The bought package is kept, so the buyer always gets the same model. A lost link can be mailed again.
 - Setup steps are in `docs/deploy.md`.
 
+### GROUND-USE — a ground-floor shop now earns its rent whatever the flats above are doing
+
+**Fixed: the shop's rent was reduced in proportion to how many apartments were empty.** A retail tenant signs a lease
+and pays from their own rent commencement date; they do not pay less because a flat upstairs is between tenants, and they
+do not take a year to move in because the apartments do. The pro forma was treating the shop's rent as though it did
+both — docking it by the residential vacancy allowance, and ramping it up slowly along the apartment lease-up curve.
+- On a 5,000 sq ft shop at $45/sq ft this understated the first year's net operating income by **$110,438**, the
+  stabilized figure by **$13,500 a year** — about **$245,000** of value at a 5.5% cap rate — and the equity return by
+  **41 basis points**. The effect ran through the debt sizing, the sale price and the lender's income statement.
+- A deal with no commercial space is completely unaffected: every number is unchanged.
+- **Your numbers will go up if you have a shop, cafe or office at street level.** This is a correction, not a change of
+  assumption: the earlier figures were too low.
+
+**Added: retail rent and retail occupancy are now yours to set.** They are seeded from the drawn floor area and appear
+beside the other assumptions, so a landlord letting four suites rather than one can lower the occupancy, and anyone
+can override the rent. Ground-floor rent is also reported on its own line in the income statement, so a lender can see
+what share of income is retail.
+
+**Unchanged: "other income" still means parking, laundry and storage**, and still rises and falls with how many flats
+are let — empty flats rent no parking bays. Only base rent on a commercial lease moved.
+
 ### CMMS-OPS — maintenance work orders stop duplicating as the building ages
 
 **Fixed: after a few years of work orders, every PM schedule got a duplicate work order on every run.**
