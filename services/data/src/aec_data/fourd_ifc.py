@@ -34,6 +34,7 @@ Three behaviours are deliberate and each has a test:
 """
 from __future__ import annotations
 
+from datetime import date, datetime
 from typing import Any
 
 import ifcopenshell
@@ -66,7 +67,6 @@ def _iso(value: Any) -> str | None:
     s = str(value or "").strip()
     if not s:
         return None
-    from datetime import date, datetime
     for parse in (datetime.fromisoformat, lambda x: datetime.combine(date.fromisoformat(x[:10]),
                                                                      datetime.min.time())):
         try:
@@ -111,9 +111,14 @@ def write_work_schedule(model: ifcopenshell.file, tasks: list[dict[str, Any]],
             raise ValueError(f"task_type must be one of {sorted(TASK_TYPES)}, got {ttype!r}")
         types.append(ttype)
 
+    # IFC4 requires a creation date and a start. The start is the earliest dated task; with none dated
+    # it is the creation date, and `start_assumed` says so.
+    created = datetime.now().replace(microsecond=0).isoformat()
+    starts = [s for t in batch if (s := _iso(t.get("start"))) and _iso(t.get("finish"))]
     schedule = model.create_entity(
         "IfcWorkSchedule", GlobalId=ifcopenshell.guid.new(), OwnerHistory=owner,
-        Name=name, PredefinedType=predefined_type)
+        Name=name, PredefinedType=predefined_type, CreationDate=created,
+        StartTime=min(starts, default=created))
 
     written, missing, undated = [], [], []
     for t, ttype in zip(batch, types, strict=True):
@@ -121,7 +126,7 @@ def write_work_schedule(model: ifcopenshell.file, tasks: list[dict[str, Any]],
             "IfcTask", GlobalId=ifcopenshell.guid.new(), OwnerHistory=owner,
             Name=str(t.get("name") or t.get("id") or "Task"),
             Identification=str(t.get("id") or ""),
-            PredefinedType=ttype)
+            PredefinedType=ttype, IsMilestone=False)
 
         start, finish = _iso(t.get("start")), _iso(t.get("finish"))
         if start and finish:
@@ -151,6 +156,7 @@ def write_work_schedule(model: ifcopenshell.file, tasks: list[dict[str, Any]],
 
     return {"schedule": schedule, "tasks": written, "written": len(written),
             "missing_guids": sorted({g for g in missing if g}),
+            "start_assumed": not starts,
             "partial_dates": sorted(str(u) for u in undated),
             # STATED, not silent. This module argues two paragraphs up that dropping work "would make
             # a programme quietly shorter than the project, and the caller would find out from a

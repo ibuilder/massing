@@ -32,6 +32,7 @@ if _DATA_SRC not in sys.path:
     sys.path.insert(0, _DATA_SRC)
 
 import ifcopenshell  # noqa: E402
+import ifcopenshell.validate  # noqa: E402
 
 from aec_data import fourd_ifc, schedule  # noqa: E402
 
@@ -231,6 +232,24 @@ m14, _ = model_with(1)
 m14.create_entity("IfcTask", GlobalId=ifcopenshell.guid.new(), Identification="FOREIGN", Name="ext")
 _loose = [t for t in fourd_ifc.read_work_schedule(m14) if t["id"] == "FOREIGN"]
 assert len(_loose) == 1 and _loose[0]["schedule"] is None, _loose
+
+# ---- every field IFC4 requires is filled in, and a start nobody gave is declared -------------------
+def problems(f):
+    log = ifcopenshell.validate.json_logger()
+    ifcopenshell.validate.validate(f, log)
+    return [x["message"][:160] for x in log.statements if "IfcWorkSchedule" in str(x) or "IfcTask" in str(x)]
+
+
+m9 = ifcopenshell.file(schema="IFC4")
+made = fourd_ifc.write_work_schedule(m9, [{"id": "B", "start": "2026-09-01", "finish": "2026-09-05"},
+                                          {"id": "A", "start": "2026-08-03", "finish": "2026-08-14"},
+                                          {"id": "C", "start": "2026-01-01"}])
+assert not problems(m9), problems(m9)
+assert made["schedule"].StartTime.startswith("2026-08-03") and not made["start_assumed"], made["schedule"]
+assert not any(t.IsMilestone for t in made["tasks"])
+undated = fourd_ifc.write_work_schedule(m9, [{"id": "D"}])
+assert undated["start_assumed"] and undated["schedule"].StartTime == undated["schedule"].CreationDate, undated
+assert not problems(m9), problems(m9)
 
 print("R25-TASK-BIND OK - the 4D binding is now written INTO the model rather than held beside it. "
       "The asymmetry this closes is the point: schedule.from_ifc could always READ IfcTask and its "
