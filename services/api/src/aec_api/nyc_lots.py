@@ -87,7 +87,12 @@ def _normalize(row: dict, use_type: str) -> dict[str, Any]:
         notes.append("Height limit and setbacks are not known for this lot; enter them from the zoning district.")
     notes += envelope["notes"]
     if far is None:
-        notes.append(f"No {use_type} floor area ratio is recorded for this lot, so FAR was left for you to set.")
+        zero = opendata._f(row.get("commfar" if use_type == "commercial" else "residfar")) == 0
+        if zero and districts and any(fars.values()):      # another use has a ratio, so this 0 is an answer, not a gap
+            notes.append(f"The base district, {districts[0]}, allows no {use_type} floor area by the city's lot file. "
+                         "FAR was left for you to set.")
+        else:
+            notes.append(f"No {use_type} floor area ratio is recorded for this lot, so FAR was left for you to set.")
     if _truthy(row.get("splitzone")) or len(districts) > 1:
         notes.append(f"The lot is split between districts ({', '.join(districts)}); the FAR shown is for the first.")
     if overlays or special:

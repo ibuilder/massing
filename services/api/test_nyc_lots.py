@@ -67,6 +67,12 @@ with TestClient(app) as c:
     assert calls[-1] == "bbl=1000477501", calls[-1]
     split = c.get("/opendata/nyc-lot", params={"bbl": "3051500041", "use_type": "commercial"}).json()["lot"]
     assert "far" not in split["massing_inputs"] and any("split between" in n for n in split["notes"]), split
+    assert any("allows no commercial floor area" in n for n in split["notes"]), split["notes"]
+    park = {**EAST19, "zonedist1": "PARK", "zonedist2": None, "residfar": "0", "commfar": "0", "facilfar": "0"}
+    answer[:] = [[park], [{**EAST19, "commfar": None}]]
+    for _ in range(2):      # all zeros is a lot with no ratios to read, and a blank is a gap: neither is "not allowed"
+        notes = c.get("/opendata/nyc-lot", params={"bbl": "3051500041", "use_type": "commercial"}).json()["lot"]["notes"]
+        assert any("is recorded for this lot" in n for n in notes) and not any("allows no" in n for n in notes), notes
 
     # a district that settles its own height and yards fills them; one that depends on the street does not
     r7a = {**EAST19, "zonedist1": "R7A", "zonedist2": None, "splitzone": False, "residfar": "4"}

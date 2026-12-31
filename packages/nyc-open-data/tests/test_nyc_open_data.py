@@ -4,6 +4,7 @@ The rows in fixtures/rows.json were read from the live portal on 2026-12-30. The
 sent to the portal that day and answered."""
 import contextlib
 import email.message
+import http.client
 import io
 import json
 import sys
@@ -75,9 +76,36 @@ def test_lot():
     assert (r["bbl"], r["lot_area_sf"], r["lot_front_ft"], r["far_residential"], r["far_affordable"]) == (
         "2033340042", 7500, 75, 2.0, 2.4)
     assert r["corner"] is False and r["parking_zone"] == "Outer Transit Zone"
-    assert r["far_commercial"] is None and r["year_built"] is None, "the city writes 0 for not recorded"
+    assert r["year_built"] is None, "the city writes 0 for not recorded"
+    assert r["far_commercial"] == 0, "R6B allows no commercial floor area, and that is an answer"
     assert "ownername" not in r
     assert nyc.lot("2033340042", Portal({}).client()) is None
+
+
+def test_zero_is_kept_only_where_the_city_means_it():
+    def got(**row):
+        return nyc.lot("2033340042", Portal({"64uk-42ks": [{"bbl": "2033340042", **row}]}).client())
+    m1 = got(zonedist1="M1-1", residfar="0", affresfar="0", commfar="1", facilfar="2.4")
+    assert (m1["far_residential"], m1["far_affordable"], m1["far_commercial"]) == (0, 0, 1), "no housing in M1-1"
+    park = got(zonedist1="PARK", residfar="0", affresfar="0", commfar="0", facilfar="0")
+    assert park["far_residential"] is None and park["far_commercial"] is None, "a park has no ratio to read"
+    assert got(residfar="2")["far_commercial"] is None, "a blank stays unknown"
+    assert got(numbldgs="0", bldgarea="0", builtfar="0")["far_built"] == 0, "nothing is built on an empty lot"
+    assert got(numbldgs="1", bldgarea="0", builtfar="0")["far_built"] is None, "a building of unknown size"
+    assert got(numbldgs="1", bldgarea="900", builtfar="0.45")["far_built"] == 0.45
+
+
+def test_searches_do_not_stop_at_a_limit():
+    def many(n, **row):
+        def rows(q):
+            assert q["$order"] == ":id", "pages need a unique order"
+            o = int(q.get("$offset", 0))
+            return [{"physicalid": i, "bin": i, **row} for i in range(o, min(o + int(q["$limit"]), n))]
+        return rows
+    at = (40.8727749, -73.8797160)
+    assert len(nyc.streets_near(*at, client=Portal({"inkn-q76z": many(1201)}).client())) == 1201
+    assert len(nyc.buildings_near(*at, client=Portal({"5zhs-2jue": many(1001)}).client())) == 1001
+    assert len(nyc.buildings_on("2033340042", Portal({"5zhs-2jue": many(1001)}).client())) == 1001
 
 
 def test_find_lots_never_passes_a_neighbour_off_as_the_answer():
@@ -137,6 +165,8 @@ def test_sales():
     assert p.asked[0][1]["$where"] == ("zip_code='10467' AND sale_price >= 10000 AND "
                                        "building_class_category like '%VACANT LAND%'")
     assert (r["bbl"], r["land_sf"], r["price_per_land_sf"], r["building_sf"]) == ("2046490026", 3325, 299.25, None)
+    nyc.sales("10467", min_price=10000.5, client=p.client())
+    assert p.asked[1][1]["$where"].endswith("sale_price >= 10001"), "rounding down would admit a cheaper sale"
     raises(ValueError, nyc.sales, "10467' OR 1=1", client=p.client())
 
 
@@ -146,6 +176,15 @@ def test_site_names_a_failed_feed():
     assert r["zoning"]["zoning_districts"] == ["R6B"] and list(r["errors"]) == ["landmarks"]
     assert nyc.site("2033340042", Portal().client())["errors"] == {}
     raises(LookupError, nyc.site, "2033340042", Portal({}).client())
+    p, cut = Portal(), []
+
+    def cuts_off(url, headers, timeout):
+        if "ncre-qhxs" in url:
+            cut.append(url)
+            raise http.client.IncompleteRead(b"[{")
+        return p(url, headers, timeout)
+    r = nyc.site("2033340042", nyc.Client(transport=cuts_off, retries=1))
+    assert list(r["errors"]) == ["landmarks"] and r["zoning"] and len(cut) == 2, "tried again, then only that feed is lost"
 
 
 def test_client():
@@ -154,6 +193,9 @@ def test_client():
     c.query("64uk-42ks")[0]["bbl"] = "changed"
     assert c.query("64uk-42ks")[0]["bbl"] != "changed" and len(p.asked) == 1, "cached, and safe to edit"
     assert p.headers[0]["X-App-Token"] == "t0k"
+    n = Portal({"5zhs-2jue": [{"the_geom": {"coordinates": [1, 2]}}]}).client()
+    n.query("5zhs-2jue")[0]["the_geom"]["coordinates"][0] = 9
+    assert n.query("5zhs-2jue")[0]["the_geom"]["coordinates"] == [1, 2], "an outline is nested, and still safe to edit"
     raises(ValueError, c.query, "../secrets")
     raises(ValueError, c.query, "64uk-42ks", limit=5000)
 
@@ -172,6 +214,7 @@ def test_client():
     assert nyc.Client(transport=flaky, retries=1).query("64uk-42ks") == [] and len(calls) == 2
     raises(nyc.OpenDataError, nyc.Client(transport=lambda *a: b"<html>", retries=0).query, "64uk-42ks")
     raises(nyc.OpenDataError, nyc.Client(transport=lambda *a: b'{"a":1}', retries=0).query, "64uk-42ks")
+    raises(nyc.OpenDataError, nyc.Client(transport=lambda *a: b"[null]", retries=0).query, "64uk-42ks")
     raises(nyc.OpenDataError, _SameHost().redirect_request, None, None, 302, "", {}, "https://example.com/x")
 
 
@@ -183,6 +226,9 @@ def test_command_line():
         with contextlib.redirect_stdout(out):
             assert cli.main(["site", "3055 Perry Ave, Bronx"]) == 0
         assert json.loads(out.getvalue())["frontage"]["roadway_width_ft"] == 30
+        for bbl in ("2033340042", "2-3334-42", "2033340042.00000000"):
+            with contextlib.redirect_stdout(io.StringIO()):
+                assert cli.main(["lot", bbl]) == 0, bbl
         connectors.Client = lambda: Portal({}).client()
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             assert cli.main(["lot", "3055 Perry Ave, Bronx"]) == 2
