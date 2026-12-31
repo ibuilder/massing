@@ -81,10 +81,10 @@ assert 37.5 < lb_per_ft < 40.5, lb_per_ft
 # a section we have no dimensions for is refused, not drawn as another one under its name
 for recipe, params in (("add_steel_column", {"point": [1, 1]}), ("add_steel_beam", {"start": [0, 0], "end": [6, 0]})):
     try:
-        edit.apply_recipe(OUT, recipe, {**params, "section": "W14x90"}, OUT + ".no")
-        raise SystemExit(f"{recipe} drew a W14x90 it has no dimensions for")
+        edit.apply_recipe(OUT, recipe, {**params, "section": "W36x150"}, OUT + ".no")
+        raise SystemExit(f"{recipe} drew a W36x150 it has no dimensions for")
     except ValueError as e:
-        assert "W14x90" in str(e) and "W14x30" in str(e), e
+        assert "W36x150" in str(e) and "W14x30" in str(e), e
 assert not os.path.exists(OUT + ".no")
 edit.apply_recipe(OUT, "add_steel_beam", {"start": [0, 3], "end": [6, 3], "section": "w12X26"}, OUT)
 m = open_model(OUT)
