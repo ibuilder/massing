@@ -622,13 +622,17 @@ def add_systems(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -
     if body.frame and not plans[0].get("walkup") and not plans[0].get("compact"):
         side = max(c["side_mm"] for c in rec["column_schedule"]) / 1000
         columns = frame_layout.column_boxes(frame_layout.plan_frame(fw, fd, plans, bay=body.bay_m, side=side), side)
+    steel = metrics.get("steel")
+    if steel:
+        from aec_data import steel_frame  # type: ignore
     metrics["systems"] = systems_layout.design(
         plans, fw=fw, fd=fd, f2f=float(metrics["floor_to_floor"]), slab_m=rec["members_mm"]["slab"] / 1000,
         lines={n["kind"]: n["x"] for n in s["lines"]}, columns=columns, bulkheads=found.get("bulkheads"),
-        roof_paths=[tuple(p) for p in (s["roof"] or {}).get("paths") or [] if p], amps=s["electric"]["amps"], standpipe=bool(s["fire"]["standpipe"]))
-    if metrics.get("steel"):
-        from aec_data import steel_frame  # type: ignore
-        metrics["systems"]["through_beams"] = steel_frame.crossed(metrics["steel"], [systems_layout.box(r, -0.004) for r in metrics["systems"]["runs"]])
+        roof_paths=[tuple(p) for p in (s["roof"] or {}).get("paths") or [] if p], amps=s["electric"]["amps"], standpipe=bool(s["fire"]["standpipe"]),
+        beams=steel_frame.flanges(steel) if steel else None)
+    if steel:
+        runs = metrics["systems"]["runs"]
+        metrics["systems"]["beams"] = steel_frame.pierce(steel, runs, [systems_layout.box(r) for r in runs])
 
 
 def add_foundation(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -> None:

@@ -740,7 +740,7 @@ def _systems(model, body, storeys, s):
         cls, type_, name, *_ = _SYSTEMS[r["kind"]]
         a, b = (r["a"], r["b"]) if sum(r["a"]) <= sum(r["b"]) else (r["b"], r["a"])      # along +x, +y or +z
         axis = max(range(3), key=lambda k: abs(a[k] - b[k]))
-        shape = ("flat", r["wide"], systems_layout.DUCT_H) if r["wide"] else ("round", r["in"] * systems_layout.IN / 2)
+        shape = ("flat", r["wide"], r["tall"]) if r["wide"] else ("round", r["in"] * systems_layout.IN / 2)
         # the profile's own x is level, so a flat duct lies flat
         el = solid(cls, f"{name} {'riser' if axis == 2 else 'run'}", r["kind"], a, r["floor"], shape, math.dist(a, b), "xyz"[axis], "yxx"[axis], type_)
         sizes.setdefault((round(r["wide"] * 1000) or round(r["in"] * 25.4), "rect" if r["wide"] else "round"), []).append(el)

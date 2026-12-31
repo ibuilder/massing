@@ -6,6 +6,15 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### START-PROD — the start page behind a real front door
+
+**Fixed: every visitor counted as one visitor behind a proxy.** The per-address limits and the login lockout read the address
+of the web server in front of the API, so one busy visitor could use up everybody's allowance. The production compose file now
+says which proxies to believe (`FORWARDED_ALLOW_IPS`), and the go-live check refuses `*`.
+
+**Added: a limit on how many buildings are worked out at once**, 20 requests a minute for each caller, and a memory of the last
+answers, so asking for the same lot again costs nothing. Finding a route for the pipes is also faster.
+
 ### STEEL — a steel frame, and the order it goes up in
 
 **Added: a steel frame** as a choice on the start page, for buildings with a hall down the middle. Columns two stories long,
@@ -19,7 +28,10 @@ two stories or 30 ft below the work.
 - Where the crane stands for each zone, the heaviest and farthest lifts, whether the crane in the site plan is big enough,
   trucks, and working days at 30 lifts a day.
 - A new sheet, S-102, a notes file, and a list of every lift in the package. The start page plays it piece by piece.
-- It counts how many pipes and ducts run into a beam, and does not move them yet.
+- Pipes and air ducts go through holes in the middle of the beams, and heating ducts and drains go under them. Pipes, panels,
+  sprinklers and ceiling units stand beside a beam, not under it. `steel-holes.csv` lists every hole for the shop, and marks the
+  ones an engineer has to strengthen or move. Every beam is at least 16 in. deep to make room.
+- What no hole can let through is counted on the sheets. Across 103 test buildings that is none in 9 of 10, and never more than about 1 piece in 100.
 
 **Added: `steel` on the massing generator**, off by default. It needs planned apartments along a corridor and a core. Also 32 more wide-flange sections in the steel catalog.
 
@@ -36,7 +48,7 @@ to every bath, kitchen and apartment, and take the place of the stand-in risers 
 - A see-through "Pipes and ducts" view on the start page, where each system can be hidden.
 - Each system is a system of its own in the model, with its own color and material, so sprinkler pipe counts for the sprinkler trade.
 - **What is not done is said on every sheet**: fittings, valves, vents, slopes, lights and wiring are not drawn, pressure and heat
-  loss are not calculated, and it counts the pieces that still touch another system: about one in nine.
+  loss are not calculated, and it counts the pieces that still touch another system: about one in twelve.
 
 **Added: a lobby and a room for meters, main switch and the water and fire entries** on the ground floor of corridor and compact
 buildings made with `systems`, in place of the apartment beside the way in. It says what the room needs when it is too small, or when there is none.

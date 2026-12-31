@@ -1,5 +1,5 @@
-"""Write a `steel_frame.design` into an IFC model: one element for each piece that is lifted, with its section, piece mark
-and, when the erection is planned, its place in the order."""
+"""Write a `steel_frame.design` into an IFC model: one element for each piece that is lifted, with its section, piece mark, how
+many holes its web needs (counted, not cut out of the solid) and, when the erection is planned, its place in the order."""
 from __future__ import annotations
 
 import math
@@ -36,6 +36,8 @@ def write(model: Any, body: Any, storeys: list, frame: dict[str, Any], erection:
         made.append(el)
         inside.setdefault(min(q["level"], len(storeys) - 1), []).append(el)
         facts = [("PieceMark", "IfcLabel", q["mark"]), ("Section", "IfcLabel", q["section"]), ("Weight_kg", "IfcReal", q["kg"]), ("FieldBolts", "IfcInteger", q["bolts"])]
+        if q.get("holes"):
+            facts += [("WebHoles", "IfcInteger", len(q["holes"])), ("WebHolesForEngineer", "IfcInteger", sum(bool(h["why"]) for h in q["holes"]))]
         if n := lifts.get(q["mark"]):
             facts += [("LiftNumber", "IfcInteger", n["n"]), ("Step", "IfcInteger", n["step"]), ("Zone", "IfcInteger", n["zone"]), ("WorkingDay", "IfcInteger", n["day"]),
                       ("Truck", "IfcInteger", n["truck"]), ("CraneRadius_m", "IfcReal", n["radius_m"])]

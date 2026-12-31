@@ -6,7 +6,7 @@ import collections
 import itertools
 import math
 
-from aec_data import floor_layout, room_layout
+from aec_data import floor_layout, frame_layout, room_layout, steel_frame
 from aec_data import systems_layout as sy
 
 F2F, SLAB = 3.1, 0.2
@@ -47,6 +47,17 @@ def islands(runs):
             todo += near
         sets.append(got)
     return sets
+
+
+def steel(w, d, floors, homes):
+    """The same corridor building on a steel frame: its plans, its columns as boxes and the frame."""
+    plans = floor_layout.plan_floors({"plate_w": w, "plate_d": d, "floors": floors, "units": homes, "net_sellable_m2": w * d * floors * 0.8, "floor_to_floor": F2F, "ground_rooms": True}, core=True)
+    if not all(p["units"] and p["stair2"] for p in plans):
+        return None
+    frame = frame_layout.plan_frame(w, d, plans, bay=7.5, side=0.45)
+    posts = frame_layout.column_boxes(frame, 0.45)
+    blocks = [frame_layout._rect(plans[0]["core"], plans[0]["core"]["wall"] / 2), frame_layout._rect(plans[0]["stair2"])]
+    return [room_layout.add_rooms(p, posts) for p in plans], posts, steel_frame.design(frame, blocks, floors=floors, f2f=F2F)
 
 
 seen, crossed, total = collections.Counter(), 0, 0
@@ -140,7 +151,7 @@ for kind, w, d, floors, each in CASES:
         seen["room"] += 1
     seen["buildings"] += 1
 assert min(seen[k] for k in ("walkup", "compact", "corridor", "room", "heater", "beyond")) > 20, seen
-MOST_TOUCHING = 0.115        # lower this when the routing improves; never raise it to make a change pass
+MOST_TOUCHING = 0.09        # lower this when the routing improves; never raise it to make a change pass
 assert crossed / total < MOST_TOUCHING, f"{crossed} of {total:,} runs touch another system"
 two = [{"kind": k, "a": (0, 0, z), "b": (4, 0, z), "in": 4.0, "wide": 0.0, "floor": 0} for k, z in (("cold", 1.0), ("fire", 1.05), ("cold", 1.6))]
 assert sy.touching(two) == 2 and sy.touching(two[:1] + two[2:]) == 0, "two pipes in one place went uncounted"
@@ -158,5 +169,25 @@ assert [sy.stack_in(n, up) for n, up in ((9, 2), (240, 3), (241, 3), (500, 5), (
 assert len(sy.heads([(0, 0, 4.5, 4.0)])) == 1 and len(sy.heads([(0, 0, 4.5, 4.5)])) == 2 and len(sy.heads([(0, 0, 9.2, 3)])) == 3
 tight = sy._gear_room({"cx": 0, "cy": 0, "w": 1.9, "d": 6}, 40, 800, False)
 assert tight["room"] and not tight["fits"] and not tight["gear"], tight
+# under steel beams: a pipe goes through a hole in the web or misses the beam, and nothing that hangs from the ceiling hits one
+holes, bad, met, pieces, tried, clear = 0, 0, 0, 0, 0, 0
+for w, d, floors, each in itertools.product((22, 30, 30.48, 38, 45, 60, 75), (17, 18.3, 20), (2, 5), (4, 6, 8, 14)):
+    if not (made := steel(w, d, floors, floors * each)) or w * d * floors > 180 * sum(len(p["units"]) for p in made[0]):
+        continue
+    plans, posts, frame = made
+    s = design(plans, w, d, columns=posts, beams=steel_frame.flanges(frame))
+    got = steel_frame.pierce(frame, s["runs"], [sy.box(r) for r in s["runs"]])
+    assert sum(len(q.get("holes", ())) for q in frame["pieces"]) == got["holes"] > 0, ((w, d, floors, each), "holes counted that no beam has")
+    hung = steel_frame.pierce(frame, [{"kind": g["name"], "a": (0, 0, 0), "b": (0, 0, 1)} for g in s["gear"]],
+                              [[g["at"][0] - g["size"][0] / 2, g["at"][1] - g["size"][1] / 2, g["at"][2], g["at"][0] + g["size"][0] / 2, g["at"][1] + g["size"][1] / 2, g["at"][2] + g["size"][2]] for g in s["gear"]])
+    tag = (w, d, floors, each)
+    assert not hung["clash"] and not hung["holes"], (tag, "a unit, grille or sprinkler inside a beam", hung)
+    assert got["clash"] <= 0.012 * len(s["runs"]), (tag, "pipes that no hole can let through", got)
+    assert len({g["at"] for g in s["gear"] if g["name"] == "Sprinkler"}) == s["sprinklers"], (tag, "two sprinklers in one place")
+    tried, holes, bad = tried + 1, holes + got["holes"], bad + got["strengthen"]
+    clear, met, pieces = clear + (not got["clash"]), met + s["touching"], pieces + len(s["runs"])
+assert tried > 60 and clear / tried > 0.85, (clear, tried)
+assert bad / holes < 0.25 and met / pieces < 0.16, (bad / holes, met / pieces)
+print(f"STEEL PIPES OK - {tried} steel buildings, {clear} with nothing left in a beam; {holes:,} holes, {bad / holes:.0%} for an engineer; {met / pieces:.1%} of runs touch another system")
 print(f"SYSTEMS OK - {seen['buildings']} buildings ({seen['walkup']} walk-ups, {seen['compact']} compact, {seen['corridor']} corridor), {total:,} runs; every system "
       f"connected and clear of the shafts, every room sprinklered; {crossed / total:.1%} of runs touch another system")

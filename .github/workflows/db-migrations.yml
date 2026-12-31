@@ -192,6 +192,14 @@ jobs:
           PGDATABASE: mig_runtime
         run: PYTHONPATH=src:../data/src python test_pid_lock_pgxproc.py
 
+      # FIRST-START. The production compose file starts four workers together on an empty database, and each
+      # one creates the tables. It makes and drops databases of its own, so it leaves nothing behind.
+      - name: Four workers can start together on an empty database (Postgres)
+        working-directory: services/api
+        env:
+          AEC_PG_REQUIRED: "1"
+        run: PYTHONPATH=src:../data/src python test_first_start.py
+
       # RMW-LOCKBOUND. The step above asks whether the advisory lock EXCLUDES; this one asks whether
       # a writer it excludes eventually STOPS. Opposite failure directions -- a lock that excluded
       # nobody passes this file's positive control, and a lock that excluded everybody for ever

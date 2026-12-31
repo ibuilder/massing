@@ -44,6 +44,7 @@ GOOD = {
     "AEC_CSP": "1",
     "AEC_ALLOWED_HOSTS": "app.example.com,localhost",
     "AEC_RATE_LIMIT_RPM": "120",
+    "FORWARDED_ALLOW_IPS": "172.16.0.0/12",
     "UVICORN_WORKERS": "1",
     "STORAGE_DIR": "/data/storage",
 }
@@ -58,6 +59,9 @@ MUTATIONS = [
                               "S3_SECRET_KEY": "minioadmin"}, "S3_SECRET_KEY"),
     ("default postgres password",
      {"DATABASE_URL": "postgresql://postgres:postgres@db:5432/aec"}, "DATABASE_URL"),
+    ("anybody may name their own address", {"FORWARDED_ALLOW_IPS": "*"}, "FORWARDED_ALLOW_IPS"),
+    ("every IPv4 address is a proxy", {"FORWARDED_ALLOW_IPS": "127.0.0.1, 0.0.0.0/0"}, "FORWARDED_ALLOW_IPS"),
+    ("every IPv6 address is a proxy", {"FORWARDED_ALLOW_IPS": "::/0"}, "FORWARDED_ALLOW_IPS"),
     ("per-worker rate limit", {"UVICORN_WORKERS": "4", "AEC_REDIS_URL": ""}, "AEC_REDIS_URL"),
 ]
 

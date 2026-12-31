@@ -1,6 +1,7 @@
 """Database setup. SQLite for dev; set DATABASE_URL to a Postgres DSN for prod (guide §7)."""
 from __future__ import annotations
 
+import contextlib
 import os
 from collections.abc import Iterator
 
@@ -111,7 +112,36 @@ def _ensure_indexes() -> None:
                 pass
 
 
+@contextlib.contextmanager
+def _one_at_a_time() -> Iterator[None]:
+    """Hold off every other process that is starting against the same Postgres database.
+
+    `create_all` looks for each table and then creates it, so workers that start together on a new database all
+    find nothing and all create, and every one but the first dies: measured, 3 of 4. The lock belongs to the
+    connection, so a worker that is killed while holding it lets go. SQLite is one process and needs none."""
+    if engine.dialect.name != "postgresql":
+        yield
+        return
+    from sqlalchemy import NullPool, text
+    # a connection of its own: one from the pool would leave nothing to work with where the pool holds one
+    with create_engine(DATABASE_URL, connect_args=_connect_args, poolclass=NullPool).connect().execution_options(isolation_level="AUTOCOMMIT") as held:
+        held.execute(text("SELECT pg_advisory_lock(:k)"), {"k": _SCHEMA_LOCK})
+        try:
+            yield
+        finally:
+            held.execute(text("SELECT pg_advisory_unlock(:k)"), {"k": _SCHEMA_LOCK})
+
+
+#: any fixed number the per-project locks (`pid_lock.advisory_key`) are not going to land on
+_SCHEMA_LOCK = 7_206_110_734_551_203
+
+
 def init_db() -> None:
+    with _one_at_a_time():
+        _init_db()
+
+
+def _init_db() -> None:
     from sqlalchemy import inspect
 
     from . import (

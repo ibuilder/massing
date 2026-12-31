@@ -7,13 +7,15 @@ their concrete walls: those brace the building, and beams that meet them bear on
 
 Sizes by the load and resistance factors of AISC 360: full plastic bending with the deck bracing the top flange, web shear,
 live load deflection of a 360th of the span, and column buckling between floors. The slab is not counted as helping, and a
-girder and the beam lines beside it both count the load where they meet, so sizes lean heavy. NOT here: braces or moment
+girder and the beam lines beside it both count the load where they meet, so sizes lean heavy. Pipes go through holes in the
+webs, kept inside the proportions of AISC Design Guide 2 (read 2026-12-31) or marked for an engineer. NOT here: braces or moment
 frames, uplift, connections beyond a bolt count, camber, vibration, base plates, or fireproofing. An engineer has to design it.
 """
 from __future__ import annotations
 
 import collections
 import functools
+import itertools
 import math
 from typing import Any
 
@@ -28,7 +30,10 @@ DEAD, LIVE = (60 + 25 + 5) * PSF, 40 * PSF                 # slab and deck, then
 FACADE = 50 * PSF                                          # per m2 of outside wall: brick veneer, until the wall is chosen
 FACTORED = 1.2 * DEAD + 1.6 * LIVE
 FILLER = 3.05                                              # farthest the deck spans without shoring
+PIERCED = 15.5                                             # inches: every beam is at least this deep, so the pipes of a floor pass through one row of holes
 DEEPEST = 18.5                                             # inches; deeper beams only where nothing else works
+AROUND = 0.006                                             # room round a pipe in its hole
+GRAZE = 0.004                                              # a pipe has to be this far into a beam to count as hitting it
 SPLICE = 1.22                                              # columns stop 48 in. over the floor, so safety cables can go on them (OSHA 1926.756(e))
 DECK_BELOW = 9.14                                          # 30 ft: the farthest a decked floor may be under the work
 BOLT_KN = 79.6                                             # a 3/4 in. A325 bolt in single shear
@@ -60,7 +65,7 @@ def beam(span: float, w: float, live: float) -> str:
     fits = [n for n in _BEAMS if 0.9 * FY * (s := section(n))["zx"] >= m and 0.9 * 0.6 * FY * s["web"] >= v and s["ix"] >= need_i]
     if not fits:
         raise ValueError(f"A steel beam {span:.1f} m long is too far for the sections this carries. Bring the columns closer.")
-    return next((n for n in fits if W_SHAPES[n]["d"] <= DEEPEST), fits[0])
+    return next((n for n in fits if PIERCED <= W_SHAPES[n]["d"] <= DEEPEST), fits[0])
 
 
 def column_kn(name: str, height: float) -> float:
@@ -99,20 +104,75 @@ def fillers(frame: dict[str, Any], blocks: list[Rect]) -> list[tuple[float, floa
     return out
 
 
-def crossed(steel: dict[str, Any], boxes: list[list[float]]) -> int:
-    """How many of `boxes` (low x, y, z, then high) run into a beam."""
-    if not boxes:
-        return 0
-    b, hit = np.array(boxes), np.zeros(len(boxes), dtype=bool)
+def flanges(steel: dict[str, Any]) -> list[Rect]:
+    """The beams of one floor from above, as wide as their flanges. Every floor has the same ones."""
+    out = []
+    for q in steel["pieces"]:
+        if q["kind"] != "column" and q["level"] == 1:
+            half, (x0, y0, _), (x1, y1, _) = section(q["section"])["bf"] / 2, q["a"], q["b"]
+            out.append((min(x0, x1), y0 - half, max(x0, x1), y0 + half) if y0 == y1 else (x0 - half, min(y0, y1), x0 + half, max(y0, y1)))
+    return out
+
+
+def _faults(q: dict[str, Any], at: float, wide: float, top: float, tall: float) -> list[str]:
+    """Why a hole centred `at` along beam `q` needs an engineer to strengthen or move it. Empty when it can be plain."""
+    s, shape = section(q["section"]), W_SHAPES[q["section"]]
+    d, web, thin = s["d"], (shape["d"] - 2 * shape["tf"]) / shape["tw"], math.sqrt(29_000 / 50)
+    out = []
+    if min(top, d - top - tall) < 0.15 * d - 1e-6:
+        out.append("too near a flange")
+    if min(at, q["length_m"] - at) - wide / 2 < d:
+        out.append("too near the end of the beam")
+    # a slender web may only have a shorter hole
+    if tall > 0.7 * d or wide / tall > (3.0 if web <= 420 / math.sqrt(50) else 2.2) or wide / tall + 6 * tall / d > 5.6 or web > 520 / math.sqrt(50) or web > 3.76 * thin:
+        out.append("too long or too deep")
+    if 0.9 * 0.6 * FY * (d - tall) * shape["tw"] * IN < q["load_kn"]:
+        out.append("too little web left")
+    return out
+
+
+def pierce(steel: dict[str, Any], runs: list[dict[str, Any]], boxes: list[list[float]]) -> dict[str, Any]:
+    """Cut the holes that `runs` need. `boxes` is the space each run fills (low x, y, z, then high). Each beam gets its
+    `holes`; what no hole can let through, because it runs along a beam, drops through one or cuts a flange, is a clash."""
+    holes, through, clash = 0, set(), set()
+    faults: collections.Counter = collections.Counter()
+    b = np.array(boxes) if boxes else np.zeros((0, 6))
     for q in steel["pieces"]:
         if q["kind"] == "column":
             continue
+        q["holes"] = []
         s, along = section(q["section"]), 0 if q["a"][1] == q["b"][1] else 1
         half = [s["bf"] / 2, s["bf"] / 2, s["d"] / 2]
         half[along] = 0.0
         low, high = [min(q["a"][k], q["b"][k]) - half[k] for k in range(3)], [max(q["a"][k], q["b"][k]) + half[k] for k in range(3)]
-        hit |= np.all(b[:, :3] < high, axis=1) & np.all(b[:, 3:] > low, axis=1)
-    return int(hit.sum())
+        tf, cuts = W_SHAPES[q["section"]]["tf"] * IN, []
+        for i in np.flatnonzero(np.all(b[:, :3] + GRAZE < high, axis=1) & np.all(b[:, 3:] - GRAZE > low, axis=1)):
+            r, x = runs[i], boxes[i]
+            top, bottom = high[2] - x[5] - AROUND, high[2] - x[2] + AROUND
+            if abs(r["a"][1 - along] - r["b"][1 - along]) < 1e-6 or top < tf or bottom > s["d"] - tf:
+                clash.add(int(i))
+                continue
+            through.add(int(i))
+            cuts.append([x[along] - AROUND - low[along], x[along + 3] + AROUND - low[along], top, bottom, {r["kind"]}])
+        # holes closer than the longer of them is long act as one, so they are cut as one
+        cuts.sort(key=lambda c: c[:4])
+        done = False
+        while not done:
+            done = True
+            for i, j in itertools.combinations(range(len(cuts)), 2):
+                c, e = cuts[i], cuts[j]
+                if max(c[0], e[0]) - min(c[1], e[1]) < max(c[1] - c[0], e[1] - e[0]):
+                    cuts[i] = [min(c[0], e[0]), max(c[1], e[1]), min(c[2], e[2]), max(c[3], e[3]), c[4] | e[4]]
+                    del cuts[j]
+                    done = False
+                    break
+        for x0, x1, top, bottom, kinds in cuts:
+            why = _faults(q, (x0 + x1) / 2, x1 - x0, top, bottom - top)
+            faults.update(why)
+            q["holes"].append({"at": round((x0 + x1) / 2, 3), "wide": round(x1 - x0, 3), "top": round(top, 3), "tall": round(bottom - top, 3), "for": sorted(kinds), "why": why})
+        holes += len(cuts)
+    beams = [q for q in steel["pieces"] if q.get("holes")]
+    return {"holes": holes, "beams": len(beams), "strengthen": sum(bool(h["why"]) for q in beams for h in q["holes"]), "why": dict(faults), "through": len(through - clash), "clash": len(clash)}
 
 
 def design(frame: dict[str, Any], blocks: list[Rect], *, floors: int, f2f: float) -> dict[str, Any]:
