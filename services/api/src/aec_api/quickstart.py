@@ -21,6 +21,8 @@ from typing import Any
 M2_TO_SF = 10.7639
 #: Net apartment sizes the page plans to, by bedroom count (m2).
 SIZE_BY_BEDS = {0: 42.0, 1: 60.0, 2: 85.0, 3: 105.0}
+#: What the workbook calls each kind of apartment `room_layout.mix` counts.
+KINDS = {"Studio": "Studio", "1BR": "One-bedroom", "2BR": "Two-bedroom", "3BR": "Three-bedroom", "Open": "Not laid out"}
 
 #: Deepest and shallowest double-loaded floor the options will plan (about 65 and 43 ft). Any deeper and rooms
 #: sit too far from a window; a lot shallower than the second figure still gets what depth it has.
@@ -125,7 +127,27 @@ def _plans(metrics: dict, rec: dict, body: Any) -> list[dict]:
                                             compact=body.unit_layout == "compact"), rec, body)
 
 
-def _candidate(base: dict, avg_m2: float, rent_psf: float) -> dict[str, Any] | None:
+#: Rent per square foot a month, and the monthly rents given for particular sizes ("Studio", "1BR", ...).
+Rents = tuple[float, dict[str, float]]
+
+
+def _sizes(plans: list[dict]) -> dict[str, tuple[int, float]]:
+    """How many apartments of each kind the plans hold, and their average size in square feet."""
+    from aec_data import room_layout  # type: ignore
+    areas: dict[str, list[float]] = {}
+    for p in plans:
+        for u in p["units"]:
+            areas.setdefault(next(iter(room_layout.mix([{"units": [u]}]))), []).append((u.get("area") or u["w"] * u["d"]) * M2_TO_SF)
+    return {k: (len(areas[k]), sum(areas[k]) / len(areas[k])) for k in room_layout.mix(plans)}
+
+
+def _rent_roll(plans: list[dict], body: Any) -> list[dict[str, Any]]:
+    """One row for each kind of apartment, priced as `_proforma_seed` prices it."""
+    return [{"kind": k, "units": n, "avg_sf": round(sf), "rent_month": body.rent_by_beds.get(k, body.rent_per_unit_month)}
+            for k, (n, sf) in _sizes(plans).items()]
+
+
+def _candidate(base: dict, avg_m2: float, rents: Rents) -> dict[str, Any] | None:
     from aec_data.massing import compute_massing  # type: ignore
 
     from .routers.generate import MassingIn, _proforma_seed, _structure_and_units
@@ -152,13 +174,17 @@ def _candidate(base: dict, avg_m2: float, rent_psf: float) -> dict[str, Any] | N
     plans = _plans(metrics, rec, body)
     if not _fits(plans):
         return None
-    # rent follows the apartments as drawn, so a layout with small units does not earn big-unit rent
+    # rent follows the apartments as drawn: the figure given for that many bedrooms, or else the area
     unit_sf = metrics["avg_unit_drawn_m2"] * M2_TO_SF
-    body = body.model_copy(update={"rent_per_unit_month": round(rent_psf * unit_sf)})
+    psf, given = rents
+    sizes = _sizes(plans)
+    by_beds = {k: given.get(k) or round(psf * sf) for k, (_, sf) in sizes.items()}
+    month = sum(n * by_beds[k] for k, (n, _) in sizes.items())
+    body = body.model_copy(update={"rent_by_beds": by_beds, "rent_per_unit_month": round(month / metrics["units"])})
     pf = _proforma_seed(body, metrics)
     if "returns" not in pf:
         return None
-    return {"body": body, "metrics": metrics, "proforma": pf, "unit_sf": unit_sf, "plans": plans, "rec": rec,
+    return {"body": body, "metrics": metrics, "proforma": pf, "unit_sf": unit_sf, "plans": plans, "rec": rec, "given": given,
             "yoc": pf["returns"].get("yield_on_cost") or 0.0}
 
 
@@ -186,7 +212,12 @@ def _shapes(lot: dict, max_floors: int, want_floors: int | None, least_depth: fl
     return out
 
 
-def _walkups(base: dict, want: dict, size: float, rent_psf: float) -> list[dict]:
+def _same(m: dict) -> tuple:
+    """Two layouts are one building only when they also hold the same sizes, which can rent for different amounts."""
+    return (m["floors"], m["units"], round(m["footprint_m2"]), tuple(sorted(m["mix"].items())))
+
+
+def _walkups(base: dict, want: dict, size: float, rents: Rents) -> list[dict]:
     """One-stair walk-ups for a narrow lot. New York allows four floors; elsewhere the model code most places
     start from stops at three."""
     from aec_data import walkup_layout  # type: ignore
@@ -198,14 +229,13 @@ def _walkups(base: dict, want: dict, size: float, rent_psf: float) -> list[dict]
     for shape in _shapes(base, min(top, want.get("floors") or top), want.get("floors"), 0.0):
         for avg in sorted({size, 45.0, 75.0, 110.0}):
             # windows only at the two ends, so they are taller there: a room is as deep as the apartment
-            c = _candidate({**shape, "unit_layout": "walkup", "frame": False, "wwr": 0.5}, avg, rent_psf)
+            c = _candidate({**shape, "unit_layout": "walkup", "frame": False, "wwr": 0.5}, avg, rents)
             if c:
-                m = c["metrics"]
-                found.setdefault((m["floors"], m["units"], round(m["footprint_m2"])), c)
+                found.setdefault(_same(c["metrics"]), c)
     return list(found.values())
 
 
-def _compacts(base: dict, want: dict, size: float, rent_psf: float) -> list[dict]:
+def _compacts(base: dict, want: dict, size: float, rents: Rents) -> list[dict]:
     """Elevator buildings with the stair and lift mid-floor, for a New York lot too narrow for a good corridor."""
     from aec_data import compact_layout  # type: ignore
     from aec_data.floor_layout import EXT_WALL  # type: ignore
@@ -217,15 +247,15 @@ def _compacts(base: dict, want: dict, size: float, rent_psf: float) -> list[dict
     for shape in _shapes(base, min(top, want.get("floors") or top), want.get("floors"), 16.0):
         for avg in sorted({size, 38.0, 45.0, 60.0, 75.0, 90.0}):
             # all the daylight comes in at the two ends, so those walls get taller windows than usual
-            c = _candidate({**shape, "unit_layout": "compact", "frame": False, "wwr": 0.5}, avg, rent_psf)
+            c = _candidate({**shape, "unit_layout": "compact", "frame": False, "wwr": 0.5}, avg, rents)
             if c:
-                m = c["metrics"]
-                found.setdefault((m["floors"], m["units"], round(m["footprint_m2"])), c)
+                found.setdefault(_same(c["metrics"]), c)
     return list(found.values())
 
 
-def options(base: dict, want: dict, rent_psf: float) -> list[dict[str, Any]]:
+def options(base: dict, want: dict, rent_psf: float, rent_by_beds: dict[str, float] | None = None) -> list[dict[str, Any]]:
     """Up to three buildings that differ in something a person can see. Fewer when the lot allows fewer."""
+    rents = (rent_psf, rent_by_beds or {})
     base = {**base, "use_type": "residential", "units": True, "core": True, "envelope": True, "frame": True,
             "rooms": True, "unit_layout": "corridor", "walls_inside_lot": True, "systems": True}
     allowed = int(base["height_limit"] // base["floor_to_floor"])
@@ -233,12 +263,11 @@ def options(base: dict, want: dict, rent_psf: float) -> list[dict[str, Any]]:
     found: dict[tuple, dict] = {}
     for shape in _shapes(base, min(allowed, want.get("floors") or allowed), want.get("floors")):
         for avg in sorted({size, 40.0, 45.0, 52.0, 60.0, 64.0, 75.0, 90.0, 110.0}):
-            c = _candidate(shape, avg, rent_psf)
+            c = _candidate(shape, avg, rents)
             if c:
-                m = c["metrics"]
-                found.setdefault((m["floors"], m["units"], round(m["footprint_m2"])), c)
+                found.setdefault(_same(c["metrics"]), c)
     # a narrow lot may only take one stair and no lift, and where both fit they are worth comparing
-    pool = [*found.values(), *_walkups(base, want, size, rent_psf), *_compacts(base, want, size, rent_psf)]
+    pool = [*found.values(), *_walkups(base, want, size, rents), *_compacts(base, want, size, rents)]
     if not pool:
         return []
     from .routers.generate import add_foundation, add_logistics, add_systems
@@ -375,6 +404,8 @@ def _public(key: str, title: str, c: dict, kept_shallow: bool) -> dict[str, Any]
     return {
         "id": key, "title": title, "units": m["units"], "floors": m["floors"],
         "mix": room_layout.mix(c["plans"]),
+        # `given` is false where the rent came from the size and the rent per square foot
+        "rents": [{**row, "given": row["kind"] in c["given"]} for row in _rent_roll(c["plans"], body)],
         "height_ft": round(m["building_height_m"] / 0.3048), "gross_sf": m["buildable_gfa_sf"],
         "avg_unit_sf": round(c["unit_sf"]), "far_used": m["far_achieved"], "notes": _notes(m, kept_shallow, body.unit_layout, stairs), "walkup": walkup,
         "compact": compact, "stairs": stairs,
@@ -402,7 +433,7 @@ What is in here
   drawings.pdf         A plan of each different floor, two elevations, the foundation in plan and
                        section, the site logistics plan, the fire access and utilities plan, and plans of the
                        plumbing, sprinklers, heating and cooling, and electric feeders.
-  pro-forma.xlsx       Costs, income and returns, with every assumption listed.
+  pro-forma.xlsx       Costs, rent for each size of apartment, and returns, with every assumption listed.
   site-logistics.txt   How it goes up: fence, sidewalk shed, concrete pump, crane, and the permits to get.
   fire-and-utilities.txt  Fire truck, hydrant and roof access, and first sizes for water, sewer, stormwater and electric.
   building-systems.txt Pipes, sprinklers, ducts and feeders: what is drawn and what is not.
@@ -416,7 +447,7 @@ be confirmed with the city, and each trade scope needs a contractor's review bef
 """
 
 
-def _workbook(name: str, option_body: Any, metrics: dict, pf: dict) -> bytes:
+def _workbook(name: str, option_body: Any, metrics: dict, pf: dict, roll: list[dict] | None = None) -> bytes:
     from openpyxl import Workbook
     from openpyxl.styles import Font
 
@@ -445,12 +476,23 @@ def _workbook(name: str, option_body: Any, metrics: dict, pf: dict) -> bytes:
     interest = float((pf["sources_uses"] or {}).get("total_uses") or 0) - sum(ln["amount"] for ln in a["cost_lines"])
     if round(interest):
         costs.append(("financing", "Loan interest while building (calculated)", round(interest)))
+    if roll:
+        rent = wb.create_sheet("Rent")
+        rent.append(("Apartment", "Number", "Average size (sq ft)", "Rent each per month", "Rent per year"))
+        for i, row in enumerate(roll, 2):
+            rent.append((KINDS[row["kind"]], row["units"], row["avg_sf"], row["rent_month"], f"=B{i}*D{i}*12"))
+        end = len(roll) + 1
+        rent.append(("Total", f"=SUM(B2:B{end})", None, None, f"=SUM(E2:E{end})"))
+        for i in range(2, end + 2):
+            rent[f"C{i}"].number_format, rent[f"D{i}"].number_format, rent[f"E{i}"].number_format = "#,##0", "$#,##0", "$#,##0"
+        for col in "DE":
+            rent.column_dimensions[col].width = 20
     ask = wb.create_sheet("Assumptions")
     ask.append(("Assumption", "Value"))
     for label, value in (("Land cost", option_body.land_cost), ("Hard cost per gross sq ft", option_body.hard_cost_psf),
                          ("Soft cost, share of hard", option_body.soft_cost_pct),
                          ("Contingency, share of hard", option_body.contingency_pct),
-                         ("Rent per apartment per month", option_body.rent_per_unit_month),
+                         ("Average rent per apartment per month", option_body.rent_per_unit_month),
                          ("Operating costs, share of rent", option_body.opex_ratio),
                          ("Occupancy once leased", a["operations"]["stabilized_occ"]),
                          ("Exit cap rate", option_body.exit_cap), ("Loan to cost", option_body.ltc),
@@ -463,7 +505,7 @@ def _workbook(name: str, option_body: Any, metrics: dict, pf: dict) -> bytes:
         ask.append((label, value))
     for sheet in wb:
         sheet.column_dimensions["A"].width, sheet.column_dimensions["B"].width = 34, 44 if sheet is costs else 22
-        sheet.column_dimensions["C"].width = 16
+        sheet.column_dimensions["C"].width = 22
         if sheet is not ws:
             for cell in sheet[1]:
                 cell.font = Font(bold=True)
@@ -558,7 +600,7 @@ def package(body: Any, name: str) -> bytes:
         z.writestr("building-systems.txt", systems_sheet.text(metrics["systems"], body.jurisdiction == "nyc"))
         z.writestr("footings.csv", _footings(metrics["foundation"]))
         if "returns" in pf:
-            z.writestr("pro-forma.xlsx", _workbook(name, body, metrics, pf))
+            z.writestr("pro-forma.xlsx", _workbook(name, body, metrics, pf, _rent_roll(plans, body)))
         for t in trade_scopes.needed(facts):
             ctx = {"project": name, "vendor": t["name"], "trade": t["trade"], "owner": "the Owner",
                    "scope_clauses": trade_scopes.clauses_for(t["division"], facts),

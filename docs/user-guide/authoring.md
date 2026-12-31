@@ -105,7 +105,8 @@ step-free kitchens and baths are not worked out.
 sentence, give the lot size or a New York address, and press **Show buildings**. You get up to three that fit. A lot
 about 18 to 33 ft wide can get a walk-up with one stair and no elevator. In New York, a lot about 20 to 55 ft wide can
 also get an elevator building with its stairs in the middle. The building department must confirm either one. Apartments
-are laid out with bedrooms, a living room, kitchen, baths and storage, and the bedroom mix counts what was drawn. Read the
+are laid out with bedrooms, a living room, kitchen, baths and storage, and the bedroom mix counts what was drawn. Under
+**Rent by bedrooms**, enter a monthly rent for each size you know. A blank one uses the rent per square foot. Read the
 list under **Check before relying on this** first: it names every limit and price that is still a starting value.
 **Download the package** gives you the model, drawings, pro forma and draft trade scopes. **Save as a project** needs
 you to be signed in, and generates the same building so you can carry on in the app.

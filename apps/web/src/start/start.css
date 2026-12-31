@@ -73,6 +73,10 @@ body { margin: 0; background: var(--desk); color: var(--ink);
 .st-facts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem 1rem; margin: 0 0 1rem; }
 .st-facts dt { font-size: .9375rem; color: var(--soft); }
 .st-facts dd { margin: 0; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+.st-rents { width: 100%; max-width: 40rem; border-collapse: collapse; margin: 0 0 1rem; font-size: .9375rem; font-variant-numeric: tabular-nums; }
+.st-rents caption { text-align: left; color: var(--soft); padding-bottom: .25rem; }
+.st-rents :is(th, td) { font-weight: 400; text-align: right; padding: .35rem 0 .35rem .75rem; border-bottom: 1px solid var(--desk-line); vertical-align: bottom; }
+.st-rents :is(th, td):first-child { text-align: left; padding-left: 0; }
 .st-verdict { font-size: 1.125rem; max-width: 40rem; margin: 0 0 1rem; }
 .st-check { margin: 0 0 1.25rem; padding: 0 0 0 1.1rem; max-width: 40rem; }
 .st-check li { margin: .3rem 0; }

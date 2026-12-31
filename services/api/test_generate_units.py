@@ -35,6 +35,15 @@ with TestClient(app) as c:
     drawn = [s for s in ifcopenshell.open(gen["source_ifc"]).by_type("IfcSpace")
              if (s.LongName or "").startswith("Unit")]
     assert len(drawn) == n, (len(drawn), n)
+    # rent by bedrooms: each kind drawn earns its own figure, a kind left out earns the flat one, and without rooms it is unused
+    beds = {**BODY, "rooms": True, "rent_by_beds": {"Studio": 2500, "2BR": 4400}}
+    for got in (c.post("/generate/massing/preview", json=beds).json(), c.post(f"/projects/{pid}/generate/massing", json=beds).json()):
+        mix = got["metrics"]["mix"]
+        assert got["proforma"]["assumptions"]["operations"]["potential_rent_annual"] == 12 * sum(
+            k * {"Studio": 2500, "2BR": 4400}.get(kind, 3000) for kind, k in mix.items()), mix
+    assert mix.keys() & {"Studio", "2BR"}, mix
+    flat = c.post("/generate/massing/preview", json={**beds, "rooms": False}).json()
+    assert flat["proforma"]["assumptions"]["operations"]["potential_rent_annual"] == flat["metrics"]["units"] * 36000
     # not subdividing: there is nothing drawn to agree with, so the program figure stands untouched
     plain = c.post("/generate/massing/preview", json={**BODY, "units": False}).json()["metrics"]
     assert plain["units"] == gen["metrics"]["units_program"] and "units_program" not in plain, plain

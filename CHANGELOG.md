@@ -24,6 +24,16 @@ buildings, in place of the apartment beside the way in. It says what the room ne
 
 **Added: `systems` on the massing generator**, off by default. It needs units, rooms, a core and the logistics plan.
 
+### RENT-BY-BEDS — rent for each number of bedrooms
+
+**Added: rent by bedrooms on the start page.** One rent per square foot made a studio and a three-bedroom earn the same
+per foot. A monthly rent can now be entered for each size, and "Best return" compares buildings on it. A size left blank
+still uses the rent per square foot, though a yearly total can move slightly because each size is now rounded on its own.
+The page shows a table of apartments, sizes and rents, and the package's workbook gains a Rent sheet that adds up to the
+yearly figure.
+
+**Added: `rent_by_beds` on the massing generator**, a monthly rent by drawn bedrooms, used when `rooms` is on.
+
 ### LOGISTICS — how the building goes up
 
 **Added: a site logistics plan** for each building on the start page and in its package. It lays out the fence and
