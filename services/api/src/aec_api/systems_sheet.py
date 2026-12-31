@@ -50,6 +50,8 @@ def notes(s: dict[str, Any]) -> dict[str, list[str]]:
               f"The roof only holds {s['roof_units']} of {homes}, clear of the stairs and the fire path. The others need a unit that serves several apartments."),
            "Each apartment has its own ventilator. It takes 20 cubic feet of air a minute from each bath and 25 from the kitchen, and brings in as much fresh air through the outside wall.",
            "Ducts carry 0.6 cubic feet of air a minute for each square foot. That is a guess until a heat loss calculation is made."]
+    if s["roof"]["paths"]:
+        air.append("Lines on the roof may cross the Fire Department's clear path. Route them around it, or cover them with a ramp.")
     if s["soffits"]:
         air.append(f"In {_n(s['soffits'], 'room')} a duct or drain hangs low enough to leave less than 8 ft, or 7 ft in a hall or bath. Move it, or raise the floor height.")
     power = [f"A feeder runs from the meters to a panel in each apartment. Where they share a path, one line stands for the whole bundle: {feet.get('power', 0):,} ft of path.",
