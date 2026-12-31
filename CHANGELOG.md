@@ -6,6 +6,24 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### START-SHOP-DEAD — asking for a street-level shop on the start page never worked
+
+**Fixed: you can now actually order a building with a shop, cafe or office at street level.** The
+feature was built and the start page offered it, but asking for one answered nothing on every lot we
+measured — eight out of eight, either with a confusing refusal or an error. The same lots without a
+shop each returned three buildings.
+
+Two separate causes, both now fixed:
+
+- The page tries several shapes and picks the best three. A shop needs a taller ground floor, so the
+  *shortest* shape it tries no longer fits a shop plus apartments — and that one shape's refusal was
+  being returned for the whole request. So you could ask for a seven-storey building and be told a
+  shop "needs at least two floors". Shapes that cannot take a shop are now simply not offered. If no
+  shape can, you still get told why rather than an empty page.
+- With a shop on the ground floor there are no apartments there, and the drains coming down from the
+  flats above had nothing to connect to, which stopped the building services being worked out at all.
+  They now run straight down through the shop to the sewer, which is how it is actually plumbed.
+
 ### GROUND-SILENT — asking for a shop took the apartments and added no shop rent
 
 **Fixed: on the default request, adding a street-level shop made the deal worse for no reason.** The

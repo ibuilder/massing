@@ -305,9 +305,28 @@ def options(base: dict, want: dict, rent_psf: float, rent_by_beds: dict[str, flo
     allowed = int(base["height_limit"] // base["floor_to_floor"])
     size = want.get("avg_unit_m2") or 70.0
     found: dict[tuple, dict] = {}
+    # START-SHOP-DEAD: one refused SHAPE must not refuse the whole request. `_shapes` always offers a
+    # short scheme first -- on a 30x30 m lot at FAR 3 that is a 2-storey building under a 6.21 m
+    # limit -- and a street-level shop needs a 4.3 m ground storey, which leaves 1.91 m: less than one
+    # apartment floor. `_structure` rightly refuses that shape, and the refusal came straight out of
+    # `options()`, so the caller was told "a shop at street level needs at least two floors" about a
+    # building they had asked to be seven storeys tall. Measured before this change: a shop was
+    # refused or 500d on 8 of 8 lots, while the same lots without one returned three options each.
+    #
+    # A shape the engine refuses is dropped, not reported -- the page offers the schemes that work.
+    # But if NOTHING survives, the first refusal is re-raised rather than returning an empty list: the
+    # reason is the only useful thing left, and "no options" with no reason is the silence this repo
+    # keeps paying for. `_candidate` already returns falsy for a shape that merely does not suit;
+    # this handles the stronger case where it refuses outright.
+    refusal: HTTPException | None = None
     for shape in _shapes(base, min(allowed, want.get("floors") or allowed), want.get("floors")):
         for avg in sorted({size, 40.0, 45.0, 52.0, 60.0, 64.0, 75.0, 90.0, 110.0}):
-            c = _candidate(shape, avg, rents)
+            try:
+                c = _candidate(shape, avg, rents)
+            except HTTPException as e:
+                if refusal is None:
+                    refusal = e
+                continue
             if c:
                 found.setdefault(_same(c["metrics"]), c)
     # a narrow lot may only take one stair and no lift, and where both fit they are worth comparing
@@ -319,6 +338,8 @@ def options(base: dict, want: dict, rent_psf: float, rent_by_beds: dict[str, flo
                                            *_compacts(base, want, size, rents)]
     pool = [*found.values(), *extra]
     if not pool:
+        if refusal is not None:
+            raise refusal
         return []
     from .routers.generate import add_foundation, add_logistics, add_systems
     for c in pool:                                         # before the filter, which also asks whether the soil can carry it

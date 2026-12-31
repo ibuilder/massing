@@ -1,0 +1,183 @@
+"""START-SHOP-DEAD — the street-level shop could not be ordered from the start page, ever.
+
+GROUND-USE built the engine: `plan_ground` lays out a shop, cafe or office on the ground storey,
+`ground_layout.problem` refuses a frontage too narrow for one, and `_structure` raises a readable 422
+when the building is too short to hold a shop and apartments both. All of that works.
+
+`quickstart.options` is the door — `/start/options` passes `ground_use` straight to it — and with a
+shop asked for it answered **0 of 8 lots**: a 422 on three and a 500 on five, while the SAME lots with
+no shop each returned three buildings. Two unrelated causes, in two services:
+
+1. **One refused shape refused the whole request.** `_shapes` always offers a short scheme first; on a
+   30x30 m lot at FAR 3 that is a 2-storey building under a 6.21 m height limit. A shop needs a 4.3 m
+   ground storey, leaving 1.91 m -- less than one apartment floor -- so `_structure` rightly refuses
+   THAT SHAPE. The refusal came straight out of `options()`, so the caller was told "a shop at street
+   level needs at least two floors" about a building they had asked to be seven storeys tall. *The
+   engine was right and the caller turned a shape's refusal into the request's refusal.*
+   `_candidate` already dropped a refused shape when `body.steel` -- "too much for the steel sections
+   there are" -- so the author knew the case existed and scoped the handling to one cause of it.
+
+2. **The drain stacks had nowhere to land.** `systems_layout.design` walks the floors top-down and
+   ties each falling stack to the nearest wet fixture on the floor below. A street-level shop means
+   `homes[0]` is EMPTY while every floor above holds apartments, so `min(here, ...)` over an empty
+   list raised `ValueError` -- a 500, from a function whose refusals are otherwise careful 422s. The
+   repair is what a plumber does: the stack drops straight through the shop's ceiling in a chase and
+   ties into nothing, because there is nothing on that floor to tie into.
+
+**Why nothing caught it.** `apps/web/src/start/start.test.ts` has a fixture carrying
+`ground_use: "retail", commercial_sf: 3278, commercial_rent_year: 124_549` -- so the client renders
+the shop correctly against input the server has never once produced. *A test that supplies its own
+input cannot discover that nothing upstream supplies it*, which is the same shape as CLASH-TRUNC: the
+guard was sound and the evidence handed to it was not.
+
+Both fixes are proved by reinstating the defect in the shipped source and watching this file red.
+Either alone leaves the feature dead, so both mutations are run.
+"""
+import importlib
+import os
+import pathlib
+import sys
+
+os.environ.setdefault("DATABASE_URL", "sqlite:///./test_start_shop.db")
+sys.path.insert(0, "src")
+sys.path.insert(0, "../data/src")
+
+from fastapi import HTTPException  # noqa: E402
+
+FAILED: list[str] = []
+
+LOTS = [(30, 30, 3.0, 25.0), (30, 30, 2.0, 20.0), (20, 40, 4.0, 30.0), (40, 40, 3.0, 28.0),
+        (25, 35, 2.5, 22.0), (30, 30, 5.0, 40.0), (50, 50, 6.0, 45.0), (18, 30, 3.5, 24.0)]
+BASE = {"coverage_max": 0.6, "front_setback": 0.0, "rear_setback": 0.0, "side_setback": 0.0,
+        "land_cost": 2_000_000, "hard_cost_psf": 300, "exit_cap": 0.055, "floor_to_floor": 3.1}
+
+QUICKSTART = pathlib.Path("src/aec_api/quickstart.py")
+SYSTEMS = pathlib.Path("../data/src/aec_data/systems_layout.py")
+
+
+def check(label: str, ok: bool, detail: str = "") -> None:
+    print(f"  {'ok  ' if ok else 'FAIL'} {label}")
+    if not ok:
+        print(f"       {detail}")
+        FAILED.append(label)
+
+
+def sweep(shop: bool) -> tuple[int, list[str]]:
+    """How many of the eight lots are served, and how the rest failed."""
+    from aec_api import quickstart as Q
+    want = {"units": True, **({"ground_use": "retail"} if shop else {})}
+    served, how = 0, []
+    for w, d, far, hl in LOTS:
+        lot = {**BASE, "lot_width": float(w), "lot_depth": float(d), "far": far, "height_limit": hl}
+        try:
+            opts = Q.options(lot, want, 3.5)
+        except HTTPException as e:
+            how.append(f"{w}x{d}: 422 {str(e.detail)[:40]}")
+            continue
+        except Exception as e:  # noqa: BLE001
+            how.append(f"{w}x{d}: {type(e).__name__} (a 500)")
+            continue
+        if opts:
+            served += 1
+        else:
+            how.append(f"{w}x{d}: no options, no reason")
+    return served, how
+
+
+def reload_all() -> None:
+    for name in [m for m in list(sys.modules) if m.startswith(("aec_api", "aec_data"))]:
+        sys.modules.pop(name, None)
+    importlib.invalidate_caches()
+
+
+# ------------------------------------------------------------------ the door works, on every lot
+served, how = sweep(shop=True)
+check("(1) every one of the 8 lots is served WITH a street-level shop",
+      served == len(LOTS), f"{served}/{len(LOTS)} served; failures: {how}")
+
+served_plain, how_plain = sweep(shop=False)
+check("(1) ...and the no-shop path is unchanged, so the fix did not buy this with a regression",
+      served_plain == len(LOTS), f"{served_plain}/{len(LOTS)} served; failures: {how_plain}")
+
+from aec_api import quickstart as Q  # noqa: E402
+
+lot = {**BASE, "lot_width": 30.0, "lot_depth": 30.0, "far": 3.0, "height_limit": 25.0}
+opts = Q.options(lot, {"units": True, "ground_use": "retail"}, 3.5)
+check("(2) each option actually carries the shop, with an area and a rent",
+      bool(opts) and all((o.get("commercial_sf") or 0) > 0 and o.get("ground_use") == "retail"
+                         for o in opts),
+      f"{[(o.get('ground_use'), o.get('commercial_sf')) for o in opts]}")
+
+check("(2) ...and the ground storey is taller than a residential one, which is why it was refused",
+      bool(opts) and all((o.get("ground_floor_height_m") or 0) > lot["floor_to_floor"] for o in opts),
+      f"{[o.get('ground_floor_height_m') for o in opts]} vs f2f {lot['floor_to_floor']}")
+
+# A shop a lot genuinely cannot hold must still say WHY. Returning [] here would trade a wrong
+# refusal for a silent one, which is the trade this repository keeps finding.
+try:
+    Q.options({**BASE, "lot_width": 30.0, "lot_depth": 30.0, "far": 3.0, "height_limit": 5.0,
+               "floor_to_floor": 3.1}, {"units": True, "ground_use": "retail"}, 3.5)
+    check("(3) a lot too short for ANY shop scheme reports why, rather than an empty list",
+          False, "no refusal raised at all")
+except HTTPException as e:
+    check("(3) a lot too short for ANY shop scheme reports why, rather than an empty list",
+          "shop" in str(e.detail).lower() or "floor" in str(e.detail).lower(), f"422 said: {e.detail}")
+except Exception as e:  # noqa: BLE001
+    check("(3) a lot too short for ANY shop scheme reports why, rather than an empty list",
+          False, f"{type(e).__name__}: {e} -- a 500, not a reason")
+
+
+# ------------------------------------------------------------------------------- the mutations
+def mutate(path: pathlib.Path, old: str, new: str, label: str, expect: str) -> None:
+    """Reinstate a shipped defect in real source, re-import, and require the sweep to notice."""
+    original = path.read_text()
+    if old not in original:
+        check(label, False, f"mutation does not apply -- {path.name} no longer holds the fixed form; "
+                            "a mutation that does not apply proves nothing")
+        return
+    try:
+        path.write_text(original.replace(old, new, 1))
+        reload_all()
+        got, fails = sweep(shop=True)
+        check(label, got < len(LOTS),
+              f"the defect was reinstated and all {got}/{len(LOTS)} lots still served -- this file "
+              "is not measuring the fix")
+        if got < len(LOTS):
+            print(f"       (reinstated: {got}/{len(LOTS)} served; expected {expect}; "
+                  f"first failure: {fails[0] if fails else 'none'})")
+    finally:
+        path.write_text(original)
+        reload_all()
+    check(f"{label} -- source restored byte-for-byte",
+          path.read_text() == original, f"{path} was left mutated")
+
+
+mutate(QUICKSTART,
+       """            try:
+                c = _candidate(shape, avg, rents)
+            except HTTPException as e:
+                if refusal is None:
+                    refusal = e
+                continue
+            if c:""",
+       """            c = _candidate(shape, avg, rents)
+            if c:""",
+       "(M1) letting one refused SHAPE refuse the whole request reds the sweep",
+       "a 422 about two floors")
+
+mutate(SYSTEMS,
+       "        if not here and falling:",
+       "        if False:",
+       "(M2) taking the drain pass-through away reds the sweep",
+       "a ValueError 500 from systems_layout")
+
+# After both mutations the tree is restored; prove the sweep is green again rather than assuming it.
+served_after, how_after = sweep(shop=True)
+check("(4) the tree is green again once both mutations are undone",
+      served_after == len(LOTS), f"{served_after}/{len(LOTS)} served; failures: {how_after}")
+
+print(f"\nstart_shop: {'FAILED — ' + '; '.join(FAILED) if FAILED else 'all checks passed'} — a "
+      f"street-level shop can be ordered from the start page on {served}/{len(LOTS)} measured lots; "
+      "it was 0 of 8 before, by a 422 on three and a 500 on five.")
+if FAILED:
+    sys.exit(1)
