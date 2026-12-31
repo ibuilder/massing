@@ -18,7 +18,7 @@ RUN npm init -y >/dev/null 2>&1 && npm install --no-audit --no-fund \
 # --- python build stage (B3): a full toolchain compiles any source-only wheel HERE, then we lift only
 # the installed packages into the runtime image below. gcc + headers never ship to production, so the
 # runtime image is smaller and carries no compiler in its attack surface. ---
-FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS pybuild
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS pybuild
 # build toolchain + the same shared libs, so wheels that need to compile can link during install
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libgl1 libglib2.0-0 build-essential python3-dev \
@@ -42,7 +42,7 @@ RUN pip install --prefix=/install --require-hashes -r /tmp/req/requirements.lock
 COPY services/api/src/aec_api/supply_chain.py /tmp/purge/aec_api/supply_chain.py
 RUN touch /tmp/purge/aec_api/__init__.py  && PYTHONPATH=/tmp/purge python -m aec_api.supply_chain --purge  && rm -rf /tmp/purge
 
-FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS runtime
+FROM python:3.15-slim@sha256:0f67aa500f18586fe4e9bb124c4431661e28e5254fddab76027fc8b8fc751b8a AS runtime
 
 WORKDIR /app
 ENV PYTHONUNBUFFERED=1 \
