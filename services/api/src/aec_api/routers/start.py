@@ -75,11 +75,19 @@ def start_brief(body: BriefIn):
 def start_options(body: StartIn):
     """Up to three buildings for the lot, each with its floor plan, cost and return. An empty list with a
     `reason` when none fits. A narrow lot is offered a one-stair walk-up and, in New York, a compact elevator building."""
+    found = _worked_out(body)
+    return {"options": found, "reason": None if found else
+            "No apartment building fits inside these limits, not even a walk-up with one stair, which needs about 18 ft "
+            "of width and 40 ft of depth after setbacks. Check the lot size and setbacks. Houses are not covered yet."}
+
+
+def _worked_out(body: StartIn) -> list:
+    """The options for this lot, from memory when the same thing was asked a moment ago. Kept as text, which is a tenth the size."""
     key = body.model_dump_json()
     with _LOCK:
         if key in _ANSWERS:
             _ANSWERS.move_to_end(key)
-            return Response(_ANSWERS[key], media_type="application/json")
+            return json.loads(_ANSWERS[key])
     lot = body.model_dump(include={"lot_width", "lot_depth", "lot_area", "far", "coverage_max", "front_setback",
                                    "rear_setback", "side_setback", "jurisdiction", "land_cost", "hard_cost_psf", "exit_cap", "steel"},
                           exclude_none=True)
@@ -92,15 +100,11 @@ def start_options(body: StartIn):
                                    body.rent_psf_month, body.rent_by_beds)
     finally:
         _PLANNING.release()
-    said = {"options": found, "reason": None if found else
-            "No apartment building fits inside these limits, not even a walk-up with one stair, which needs about 18 ft "
-            "of width and 40 ft of depth after setbacks. Check the lot size and setbacks. Houses are not covered yet."}
-    answer = json.dumps(jsonable_encoder(said), separators=(",", ":"), ensure_ascii=False).encode()
     with _LOCK:
-        _ANSWERS[key] = answer
+        _ANSWERS[key] = json.dumps(jsonable_encoder(found), separators=(",", ":")).encode()
         while len(_ANSWERS) > _KEEP:
             _ANSWERS.popitem(last=False)
-    return Response(answer, media_type="application/json")
+    return found
 
 
 @router.post("/start/package", dependencies=[Depends(rate_limited("start_package", 6))])
