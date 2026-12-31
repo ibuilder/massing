@@ -35,7 +35,8 @@ any other dataset on the portal; wrap your values in `quote()`.
 
 ## Read this before relying on a number
 
-- **Unknown is `None`, never 0.** The city writes 0 for "not recorded".
+- **Unknown is `None`.** The city often writes 0 for "not recorded", and those are removed. A 0 that comes back is real:
+  no homes, an empty lot, or a floor area ratio of 0 for a use the district does not allow.
 - **A failed feed raises an error.** `site` lists failures under `errors`, so an outage never looks like "no landmarks".
 - **Large buildings are often filed under another address.** The Empire State Building, 350 5 Avenue, is filed as 338.
   `find_lots` returns those as `nearby`. Let a person choose.
@@ -43,7 +44,8 @@ any other dataset on the portal; wrap your values in `quote()`.
 - **Street width is curb to curb.** Zoning's "wide street" test uses the mapped width on the City Map instead.
 - **Flood flags are true or absent.** A `False` means the lot file has no flag. Check the official flood map.
 - **Filed construction cost is rarely usable.** Most recent new-building filings record $0.
-- **Owner and applicant names are left out** of the results on purpose.
+- **Owner and applicant names are left out** of these functions' results on purpose. `Client().query` returns the city's
+  rows as they are, names included.
 
 This is data lookup, not a zoning analysis or legal advice. It is not affiliated with or endorsed by the City of New
 York. Anonymous use is rate limited; a free [app token](https://dev.socrata.com/docs/app-tokens.html) in
@@ -52,6 +54,8 @@ York. Anonymous use is rate limited; a free [app token](https://dev.socrata.com/
 ## Tests
 
 ```bash
+git clone https://github.com/ibuilder/massing
+cd massing/packages/nyc-open-data
 python tests/test_nyc_open_data.py
 ```
 

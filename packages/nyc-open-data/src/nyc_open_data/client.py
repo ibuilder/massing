@@ -1,6 +1,8 @@
 """A small client for the city's data portal. Standard library only."""
 from __future__ import annotations
 
+import copy
+import http.client
 import json
 import os
 import re
@@ -68,13 +70,13 @@ class Client:
         url = f"https://{HOST}/resource/{dataset}.json?{urllib.parse.urlencode(params)}"
         hit = self._cache.get(url)
         if hit and time.monotonic() - hit[0] < self.cache_seconds:
-            return [dict(r) for r in hit[1]]
+            return copy.deepcopy(hit[1])
         rows = self._get(url)
         if self.cache_seconds > 0:
             if len(self._cache) >= 256:
                 self._cache.pop(next(iter(self._cache)))
             self._cache[url] = (time.monotonic(), rows)
-        return [dict(r) for r in rows]
+        return copy.deepcopy(rows)      # outlines are nested, so a shallow copy would let a caller edit the cache
 
     def pages(self, dataset: str, order: str, page: int = MAX_ROWS, **kw: Any) -> Iterator[dict[str, Any]]:
         """Every matching row. `order` is required: without it the portal may repeat or skip rows between pages."""
@@ -97,11 +99,11 @@ class Client:
             except urllib.error.HTTPError as e:
                 if e.code not in _RETRY or attempt == self.retries:
                     raise OpenDataError(f"the portal answered {e.code}: {_reason(e)}") from e
-            except (OSError, ValueError) as e:
+            except (OSError, ValueError, http.client.HTTPException) as e:      # the last is a reply cut off midway
                 if attempt == self.retries:
                     raise OpenDataError(f"the portal could not be read: {e}") from e
             time.sleep(0.5 * 2 ** attempt)
-        if not isinstance(rows, list):
+        if not isinstance(rows, list) or not all(isinstance(r, dict) for r in rows):
             raise OpenDataError("the portal sent an unexpected reply")
         return rows
 
@@ -109,5 +111,5 @@ class Client:
 def _reason(e: urllib.error.HTTPError) -> str:
     try:
         return str(json.loads(e.read(4096).decode("utf-8")).get("message") or e.reason)[:300]
-    except (OSError, ValueError, AttributeError):
+    except (OSError, ValueError, AttributeError, http.client.HTTPException):
         return str(e.reason)
