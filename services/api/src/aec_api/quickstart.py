@@ -536,18 +536,50 @@ def _workbook(name: str, option_body: Any, metrics: dict, pf: dict, roll: list[d
     ws = wb.active
     ws.title = "Summary"
     r, a = pf["returns"], pf["assumptions"]
+    # GROUND-SILENT (workbook half): the JSON payload reports the shop BESIDE the apartment rent and
+    # says why; this sheet is the artifact a lender or a buyer actually opens, and it carried one
+    # "Rent, full year" row holding `potential_rent_annual` alone. `solve.operating_noi` adds
+    # `commercial_income_annual` as its OWN stream, so the returns three rows below already include
+    # shop income the rent row does not show — the sheet did not add up to its own yield. Worse on
+    # the unpriced path: the ground floor is out of the apartment program, so the rent row is the
+    # REDUCED figure with nothing beside it to say what replaced it.
+    #
+    # The existing label is qualified only where a shop exists, because for `use_type="commercial"`
+    # `potential_rent_annual` IS the whole building's commercial rent and "(apartments)" would be a
+    # new wrong statement in place of an incomplete one.
+    shop = (pf.get("commercial_basis") or {}) if metrics.get("ground_use") else {}
+    rent_label = "Rent, full year (apartments)" if shop else "Rent, full year"
     rows = [(csv_cell(name), None), (None, None), ("Apartments", metrics["units"]), ("Floors", metrics["floors"]),
             ("Gross floor area (sq ft)", metrics["buildable_gfa_sf"]),
-            ("Total cost", "=SUM(Costs!C2:C200)"), ("Rent, full year", a["operations"]["potential_rent_annual"]),
-            ("Yield on cost", r.get("yield_on_cost")), ("Project IRR", r.get("project_irr")),
-            ("Equity multiple", r.get("equity_multiple")), (None, None),
-            ("Total cost adds up the Costs sheet. The returns were calculated by Massing and do not "
-             "recalculate if you edit this file.", None)]
+            ("Total cost", "=SUM(Costs!C2:C200)"), (rent_label, a["operations"]["potential_rent_annual"])]
+    if shop:
+        if shop.get("state") == "priced":
+            rows.append(("Shop rent, full year", a["operations"]["commercial_income_annual"]))
+        else:
+            # A blank would read as zero, and 0 is what the defect looked like. The sheet says the
+            # figure is MISSING, in the cell where a number belongs.
+            rows.append(("Shop rent, full year", "not priced - see note below"))
+    rows += [("Yield on cost", r.get("yield_on_cost")), ("Project IRR", r.get("project_irr")),
+             ("Equity multiple", r.get("equity_multiple")), (None, None)]
+    if shop.get("note"):
+        rows.append((csv_cell(f"Street-level shop: {shop['note']}"), None))
+    rows.append(("Total cost adds up the Costs sheet. The returns were calculated by Massing and do not "
+                 "recalculate if you edit this file.", None))
     for row in rows:
         ws.append(row)
     ws["A1"].font = Font(bold=True, size=14)
-    for cell, fmt in {"B5": "#,##0", "B6": "$#,##0", "B7": "$#,##0", "B8": "0.00%", "B9": "0.00%", "B10": '0.00"x"'}.items():
-        ws[cell].number_format = fmt
+    # Formats are looked up by LABEL, not by cell address. They were keyed "B5".."B10", so inserting
+    # any row above them silently moved every format onto the wrong value -- a percentage rendered as
+    # a multiple, with no error. A row added here must not be able to do that again.
+    # ("Apartments" is deliberately absent: it carried no number format before this change, and a
+    # fix for the rent row is not a licence to restyle a cell nobody complained about.)
+    _fmt = {"Gross floor area (sq ft)": "#,##0", "Total cost": "$#,##0",
+            rent_label: "$#,##0", "Shop rent, full year": "$#,##0", "Yield on cost": "0.00%",
+            "Project IRR": "0.00%", "Equity multiple": '0.00"x"'}
+    for i, row in enumerate(rows, start=1):
+        fmt = _fmt.get(row[0])
+        if fmt and isinstance(row[1], int | float):
+            ws.cell(row=i, column=2).number_format = fmt
     costs = wb.create_sheet("Costs")
     costs.append(("Category", "Item", "Amount"))
     for ln in a["cost_lines"]:

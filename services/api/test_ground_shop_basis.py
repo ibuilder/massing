@@ -51,12 +51,21 @@ def check(label: str, ok: bool, detail: str = "") -> None:
 
 
 def seed(**kw) -> tuple[dict, dict]:
+    """(metrics, proforma) for one building. `seed_body` returns the request beside them, for the
+    workbook arms, which need it -- so every arm in this file measures the SAME building."""
+    base = {"lot_width": 30, "lot_depth": 30, "far": 3.0, "height_limit": 25,
+            "floor_to_floor": 3.2, "units": False, "unit_layout": "grid"}
+    base.update(kw)
+    return seed_body(**kw)[1:]
+
+
+def seed_body(**kw) -> tuple[object, dict, dict]:
     base = {"lot_width": 30, "lot_depth": 30, "far": 3.0, "height_limit": 25,
             "floor_to_floor": 3.2, "units": False, "unit_layout": "grid"}
     base.update(kw)
     b = G.MassingIn(**base)
     m = G.compute_massing_only(b)
-    return m, G._proforma_seed(b, m)
+    return b, m, G._proforma_seed(b, m)
 
 
 # ---------------------------------------------------------------- the shipped defect, by the numbers
@@ -167,6 +176,70 @@ check("(M3) the unpriced path charges no shop rent at all",
 check("(M3) ...and specifically not the gross plate, which would be a 73% overstatement",
       _ops["commercial_income_annual"] != _gross_would_be and _gross_would_be > 0,
       f"pricing {m_grid['commercial_gross_m2']} m2 gross at $38/sf would read ${_gross_would_be:,}")
+
+# ------------------------------------------- (5) the WORKBOOK, which is what a lender actually opens
+# The JSON payload already reported the shop beside the apartment rent. The xlsx did not, and it is
+# the artifact that leaves the building. `solve.operating_noi` adds `commercial_income_annual` as its
+# own stream, so the returns rows already carried shop income the rent row did not show.
+try:
+    import io
+
+    from openpyxl import load_workbook
+
+    from aec_api.quickstart import _workbook
+
+    def _summary(**kw):
+        # `seed()` is the file's own builder, so the workbook arms cannot drift from the money arms
+        # above by constructing a different building.
+        body, m, pf = seed_body(**kw)
+        ws = load_workbook(io.BytesIO(_workbook("Probe", body, m, pf)))["Summary"]
+        out = {}
+        for row in ws.iter_rows(min_row=1, max_col=2):
+            if isinstance(row[0].value, str):
+                out[row[0].value] = (row[1].value, row[1].number_format)
+        return out
+
+    unp = _summary(ground_use="retail")
+    pri = _summary(ground_use="retail", units=True, unit_layout="corridor")
+    none_ = _summary()
+
+    check("(5) an UNPRICED shop names itself in the sheet rather than being absent",
+          any(k.startswith("Shop rent") for k in unp),
+          f"summary labels: {sorted(unp)}")
+    shop_u = next((v for k, v in unp.items() if k.startswith("Shop rent")), (None, None))
+    check("(5) ...and its cell says MISSING, not 0 -- 0 is what the defect looked like",
+          isinstance(shop_u[0], str) and "not priced" in shop_u[0].lower(),
+          f"cell holds {shop_u[0]!r}")
+    shop_p = next((v for k, v in pri.items() if k.startswith("Shop rent")), (None, None))
+    check("(5) a PRICED shop carries the figure, formatted as money",
+          isinstance(shop_p[0], int | float) and shop_p[0] > 0 and "$" in (shop_p[1] or ""),
+          f"cell holds {shop_p[0]!r} formatted {shop_p[1]!r}")
+    check("(5) the rent row is qualified only where a shop exists -- for use_type=commercial "
+          "`potential_rent_annual` IS the commercial rent and '(apartments)' would be a new wrong claim",
+          "Rent, full year (apartments)" in unp and "Rent, full year (apartments)" in pri
+          and "Rent, full year" in none_ and "Rent, full year (apartments)" not in none_,
+          f"unpriced={[k for k in unp if k.startswith('Rent')]} none={[k for k in none_ if k.startswith('Rent')]}")
+    check("(5) the no-shop sheet gained no shop row at all",
+          not any(k.startswith("Shop rent") for k in none_), f"labels: {sorted(none_)}")
+    check("(5) the basis note reaches the sheet, so the number carries its reason",
+          any(k.startswith("Street-level shop:") for k in unp)
+          and any(k.startswith("Street-level shop:") for k in pri),
+          "no note row found")
+
+    # (M4) the formats were keyed "B5".."B10" -- absolute cell addresses. Inserting the shop row above
+    # them would have moved a percentage onto a multiple's format with no error at all. They are keyed
+    # by LABEL now, and this is the arm that would have caught the old keying.
+    check("(M4) every formatted row still has its OWN format after a row was inserted above it",
+          none_["Yield on cost"][1] == "0.00%" and unp["Yield on cost"][1] == "0.00%"
+          and pri["Equity multiple"][1] == '0.00"x"' and unp["Equity multiple"][1] == '0.00"x"',
+          f"unpriced yield fmt={unp['Yield on cost'][1]!r} multiple fmt={unp['Equity multiple'][1]!r}")
+
+    # The sheet must not imply the shop is free money: the unpriced yield is the REDUCED one.
+    check("(5) the unpriced sheet's yield is below the no-shop yield, matching the deduction it reports",
+          unp["Yield on cost"][0] < none_["Yield on cost"][0],
+          f"unpriced {unp['Yield on cost'][0]} vs no-shop {none_['Yield on cost'][0]}")
+except Exception as e:  # noqa: BLE001
+    check("(5) the workbook arms could be built", False, f"{type(e).__name__}: {e}")
 
 print(f"\nground_shop_basis: {'FAILED — ' + '; '.join(FAILED) if FAILED else 'all checks passed'} "
       f"— a deducted shop that no plan priced now reports `unpriced` instead of a shop worth zero; "
