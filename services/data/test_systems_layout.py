@@ -87,7 +87,9 @@ for kind, w, d, floors, each in CASES:
     for g in s["gear"]:
         (x, y, z), (gw, gd, gh) = g["at"], g["size"]
         solid = [(x - gw / 2, x + gw / 2), (y - gd / 2, y + gd / 2), (z, z + gh)]
-        if g["name"].endswith("water heater"):
+        if g["name"] == "Sprinkler":
+            assert joined([r for r in by["fire"] if r["floor"] == g["floor"]], solid), (tag, "a sprinkler joined to nothing", g)
+        elif g["name"].endswith("water heater"):
             seen["heater"] += 1
             assert joined(by["cold"], solid) and joined(by["hot"], solid), (tag, "a water heater joined to nothing", g)
         elif g["name"].endswith(" heat pump"):
@@ -142,6 +144,7 @@ MOST_TOUCHING = 0.115        # lower this when the routing improves; never raise
 assert crossed / total < MOST_TOUCHING, f"{crossed} of {total:,} runs touch another system"
 two = [{"kind": k, "a": (0, 0, z), "b": (4, 0, z), "in": 4.0, "wide": 0.0, "floor": 0} for k, z in (("cold", 1.0), ("fire", 1.05), ("cold", 1.6))]
 assert sy.touching(two) == 2 and sy.touching(two[:1] + two[2:]) == 0, "two pipes in one place went uncounted"
+assert sy.touching([two[0], {**two[1], "floor": 1}]) == 2, "a riser is on one floor and what it meets can be on the next"
 
 near = [{"kind": "cold", "a": (0, 0, 1.0), "b": (4, 0, 1.0), "in": 1.5, "wide": 0.0, "floor": 0}]
 assert joined(near, [(1, 2), (-1, 1), (1.015, 2)]) and not joined(near, [(1, 2), (-1, 1), (1.05, 2)]), "30 mm apart is not joined"

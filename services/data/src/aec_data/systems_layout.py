@@ -251,14 +251,17 @@ def box(r: dict[str, Any], grow: float = 0.0) -> list[float]:
 
 
 def touching(runs: list[dict[str, Any]]) -> int:
-    """Runs that run into one of another system."""
+    """Runs that run into one of another system, on their own floor or, for the risers, the ones next to it."""
+    levels: dict[int, list[dict[str, Any]]] = collections.defaultdict(list)
+    for r in runs:
+        levels[r["floor"]].append(r)
     count = 0
-    for floor in {r["floor"] for r in runs}:
-        here = [r for r in runs if r["floor"] == floor]
-        b = np.array([box(r, -0.004) for r in here])
-        kind = np.array([r["kind"] for r in here])
-        for i in range(len(here)):
-            count += bool(np.any((kind != kind[i]) & np.all(b[:, :3] < b[i, 3:], axis=1) & np.all(b[:, 3:] > b[i, :3], axis=1)))
+    for floor, mine in levels.items():
+        near = [r for f in (floor - 1, floor, floor + 1) for r in levels.get(f, ())]
+        b, kind = np.array([box(r, -0.004) for r in near]), np.array([r["kind"] for r in near])
+        for r in mine:
+            q = np.array(box(r, -0.004))
+            count += bool(np.any((kind != r["kind"]) & np.all(b[:, :3] < q[3:], axis=1) & np.all(b[:, 3:] > q[:3], axis=1)))
     return count
 
 
@@ -396,12 +399,12 @@ def design(plans: list[dict[str, Any]], *, fw: float, fd: float, f2f: float, sla
             shared.append((-fw / 2 + EXT_WALL / 2, -cw / 2, fw / 2 - EXT_WALL / 2, cw / 2))
         for r in shared:
             for h in heads([r]):
-                gear.append({"kind": "fire", "cls": "IfcFireSuppressionTerminal", "name": "Sprinkler", "at": (*h, ceil - 0.16), "size": (0.06, 0.06, 0.09), "floor": i})
+                gear.append({"kind": "fire", "cls": "IfcFireSuppressionTerminal", "name": "Sprinkler", "at": (*h, ceil - 0.16), "size": (0.06, 0.06, 0.12), "floor": i})
                 fire.append(([fire_at, *route((fire_at[0], lane["fire"]), h, blocks)] if corridor else route(fire_at, h, blocks), 1.0))
         for k, home in enumerate(flat_homes, 1):
             tag, way = f"L{i + 1} Unit {k:02d}", home["in"]
             for h in heads(home["parts"]):
-                gear.append({"kind": "fire", "cls": "IfcFireSuppressionTerminal", "name": "Sprinkler", "at": (*h, ceil - 0.16), "size": (0.06, 0.06, 0.09), "floor": i})
+                gear.append({"kind": "fire", "cls": "IfcFireSuppressionTerminal", "name": "Sprinkler", "at": (*h, ceil - 0.16), "size": (0.06, 0.06, 0.12), "floor": i})
                 fire.append((_path(fire_at, home, h, plan, blocks, lane["fire"]), 1.0))
             # the water heater goes in a storage room or beside the last wet place, and cold water passes it on the way
             store = next((tuple(r["rect"]) for r in home["rooms"] if r["name"] == "Storage" and min(r["rect"][2] - r["rect"][0], r["rect"][3] - r["rect"][1]) > 0.7), None)
