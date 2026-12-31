@@ -95,7 +95,35 @@ assert min(seen[k] for k in ("homes", "grid", "moves", "Tower crane")) > 5, seen
 girder = next(q for q in s["pieces"] if q["kind"] == "girder")
 (x, y, z), (x2, *_) = girder["a"], girder["b"]
 mid = (x + x2) / 2
-assert sf.crossed(s, [[mid - 0.1, y - 1, z - 0.05, mid + 0.1, y + 1, z + 0.05], [mid - 0.1, y - 1, z - 1.0, mid + 0.1, y + 1, z - 0.9]]) == 1, "a pipe under a beam is clear of it, and one through it is not"
+deep, half = sf.section(girder["section"])["d"], sf.section(girder["section"])["bf"]
+top, at = z + deep / 2, min(x, x2)
+
+
+def cut(*runs):
+    """Runs given as (kind, from, to, half their thickness) against one girder."""
+    boxes = [[min(p, q) - (0 if abs(p - q) > 1e-6 else r) for p, q in zip(a, b, strict=True)] + [max(p, q) + (0 if abs(p - q) > 1e-6 else r) for p, q in zip(a, b, strict=True)] for _, a, b, r in runs]
+    return sf.pierce({"pieces": [girder]}, [{"kind": k, "a": a, "b": b} for k, a, b, _ in runs], boxes), girder["holes"]
+
+
+def across(v, down, r=0.02, kind="cold"):
+    return kind, (v, y - 1, top - down), (v, y + 1, top - down), r
+
+
+got, holes = cut(across(mid, deep / 2))
+assert got["holes"] == got["through"] == 1 and not got["clash"] and not got["strengthen"] and abs(holes[0]["at"] - (mid - at)) < 0.002 and abs(holes[0]["tall"] - 0.052) < 0.002, (got, holes)
+got, _ = cut(across(mid, deep + 0.1), across(mid, -0.3))
+assert not got["holes"] and not got["clash"], "a pipe under a beam or over it is clear of it"
+got, _ = cut(across(mid, 0.0), ("cold", (mid, y, 0.0), (mid, y, top + 1), 0.02), ("cold", (x, y, top - deep / 2), (x2, y, top - deep / 2), 0.02))
+assert got["clash"] == 3 and not got["holes"], ("a pipe through a flange, one down through a beam and one along it cannot be let through", got)
+got, holes = cut(across(mid, 0.12), across(mid + 0.03, 0.17, kind="fire"), across(mid + 1.0, deep / 2))
+assert got["holes"] == 2 and holes[0]["for"] == ["cold", "fire"] and got["through"] == 3, ("two pipes side by side share a hole", holes)
+got, holes = cut(across(at + 0.2, deep / 2))
+assert holes[0]["why"] == ["too near the end of the beam"], holes
+got, holes = cut(across(mid, 0.05, 0.01))
+assert "too near a flange" in holes[0]["why"], holes
+got, holes = cut(across(mid, deep / 2, deep * 0.38))
+assert "too long or too deep" in holes[0]["why"], holes
+girder.pop("holes")
 
 one = sf.beam(6.0, 10.0, 5.0)
 assert sf.section(one)["zx"] * 0.9 * sf.FY >= 10 * 36 / 8

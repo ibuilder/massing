@@ -443,6 +443,7 @@ def _public(key: str, title: str, c: dict, kept_shallow: bool) -> dict[str, Any]
 # --- the package -------------------------------------------------------------
 STEEL_READ_ME = """  steel-erection.txt   The order the steel goes up in, step by step, and what has to be true first.
   steel-lifts.csv      Every piece: when it is lifted, its weight and how far from the crane. Sheet S-102 shows the zones.
+  steel-holes.csv      Every hole the pipes and ducts need in a beam, and which ones an engineer has to look at.
 """
 READ_ME = """{name}
 
@@ -620,6 +621,7 @@ def package(body: Any, name: str) -> bytes:
         if metrics.get("steel"):
             z.writestr("steel-erection.txt", steel_sheet.text(metrics["steel"], metrics["erection"]))
             z.writestr("steel-lifts.csv", steel_sheet.lifts_csv(metrics["erection"]))
+            z.writestr("steel-holes.csv", steel_sheet.holes_csv(metrics["steel"]))
         z.writestr("building-systems.txt", systems_sheet.text(metrics["systems"], body.jurisdiction == "nyc"))
         z.writestr("footings.csv", _footings(metrics["foundation"]))
         if "returns" in pf:

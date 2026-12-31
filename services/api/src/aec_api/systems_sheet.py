@@ -29,6 +29,11 @@ def _inch(d: float) -> str:
     return ((str(whole) if whole else "") + _FRACTIONS.get(round(d - whole, 2), f"{d - whole:.2f}"[1:])).strip() + " in."
 
 
+def _holes(b: dict[str, Any]) -> str:
+    return (f"Pipes and air ducts go through {_n(b['holes'], 'hole')} in {_n(b['beams'], 'steel beam')}, cut in the shop. Heating ducts and drains go under the beams. "
+            "The package lists every hole in steel-holes.csv.")
+
+
 def notes(s: dict[str, Any]) -> dict[str, list[str]]:
     """What the design works out and where it falls short, by sheet."""
     feet, homes, room = s["feet"], s["homes"], s["service_room"]
@@ -36,6 +41,7 @@ def notes(s: dict[str, Any]) -> dict[str, list[str]]:
     none = s["no_closet"]
     short = "No apartment has a" if none == homes else f"{_n(none, 'apartment')} {'has' if none == 1 else 'have'} no"
     plumbing = [f"Cold water: {feet.get('cold', 0):,} ft of pipe from the meter at the front to every bath, kitchen and washer.",
+                *([_holes(s["beams"])] if s.get("beams") else []),
                 "Hot water: each apartment has its own electric water heater."
                 + (f" {short} closet big enough for one, so it is not drawn there. Add a closet, or heat water for the whole building." if none else ""),
                 f"Drains: {_n(s['stacks'], 'stack')}, 4 in. or larger, fall to the ground floor and join one line under it to the sewer. "
@@ -62,11 +68,15 @@ def notes(s: dict[str, Any]) -> dict[str, list[str]]:
 
 
 def unknowns(s: dict[str, Any]) -> list[str]:
-    n, beams = len(s["runs"]), s.get("through_beams")
+    n, beams = len(s["runs"]), s.get("beams")
     out = ["Fittings, valves, vents, pipe slopes, wall chases, sleeves through walls and footings, lights, outlets and wiring are not drawn.",
            f"Water pressure{', ' if beams is None else ' and '}heat loss{' and clearance to beams' if beams is None else ''} are not checked. Engineers have to design and stamp these systems."]
     if beams:
-        out.insert(0, f"{beams:,} pieces of pipe and duct cross a steel beam. Each needs a hole in the beam, or a lower path.")
+        if beams["strengthen"]:
+            out.insert(0, f"{_n(beams['strengthen'], 'beam hole')} of {beams['holes']:,} {'is' if beams['strengthen'] == 1 else 'are'} too near a flange or the end of the beam, or too big for a plain hole. "
+                          "An engineer has to strengthen the beam there or move the pipe.")
+        if beams["clash"]:
+            out.insert(0, f"{_n(beams['clash'], 'piece')} of pipe or duct still {'runs' if beams['clash'] == 1 else 'run'} into a steel beam where no hole can go.")
     if s["beyond"]:
         names = {"fire": "sprinkler", "drain": "drain", "cold": "cold water"}
         out.insert(0, f"The largest {' and '.join(names[k] for k in s['beyond'])} pipes carry more than the sizing tables cover. Their sizes are placeholders until an engineer calculates them.")
@@ -90,7 +100,7 @@ def page(s: dict[str, Any], floors: int, f2f: float) -> dict[str, Any]:
     for r in s["runs"]:
         i = r["floor"]
         a, b = ([round(p[0], 2), round(p[1], 2), round(p[2] - i * f2f, 2)] for p in (r["a"], r["b"]))
-        where["runs", (kinds.index(r["kind"]), *a, *b, round(r["wide"], 2), 0.13 if r["wide"] else round(r["in"] * 0.0254, 3))].append(i)
+        where["runs", (kinds.index(r["kind"]), *a, *b, round(r["wide"], 2), round(r["tall"], 2) if r["wide"] else round(r["in"] * 0.0254, 3))].append(i)
     for g in s["gear"]:
         i, (x, y, z) = g["floor"], g["at"]
         where["gear", (kinds.index(g["kind"]), round(x, 2), round(y, 2), round(z - i * f2f, 2), *(round(v, 2) for v in g["size"]))].append(i)

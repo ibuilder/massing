@@ -9,7 +9,10 @@ system, paths that share a line become one pipe, sized for what flows through it
 elevator shaft. Drains fall straight down where the bath below lines up, and step across under the slab where it does not.
 
 First sizes for a study. NOT here: fittings, valves, vents, slopes, chases in the walls, lights, outlets and wiring,
-pressure and heat-loss calculations, or a check against beams. An engineer has to design it.
+pressure and heat-loss calculations. An engineer has to design it.
+
+Under steel beams the pipes and air ducts keep to the middle of the beam's height, where a hole may be cut, and the wide
+ducts and drains go below it. Nothing stands under a beam or runs along one if it can stand beside it.
 
 Read 2026-12-30: NYC Plumbing Code tables 709.1, 710.1 and appendix E; sprinklers at most 15 ft and 200 sq ft apart with
 the light-hazard pipe schedule of NFPA 13; NYC Mechanical Code table 403.3 (20 cfm from a bath, 25 from a kitchen).
@@ -49,6 +52,9 @@ KINDS: dict[str, tuple[str, float]] = {
     "hot": ("Hot water", 0.205), "air": ("Fresh air and exhaust", 0.285), "supply": ("Heating and cooling ducts", 0.415), "drain": ("Drains", 0.54)}
 #: how each system is coloured, in the model, on the sheets and on the start page
 COLORS = {"drain": "#4f5d2f", "cold": "#1769aa", "hot": "#c1440e", "fire": "#c1121f", "supply": "#2c7a5b", "air": "#6aa9c9", "refrigerant": "#8a5a9e", "power": "#b8860b"}
+#: the same, below a steel floor: from 0.15 to 0.85 of the height of a 16 in. beam for what goes through it, and the rest under it
+UNDER_STEEL = {"fire": 0.083, "power": 0.134, "hot": 0.152, "refrigerant": 0.171, "cold": 0.196, "air": 0.27, "supply": 0.457, "drain": 0.54}
+STEEL_DUCT_H = 0.10
 DUCT_H = 0.125                                             # supply ducts are this flat, and as wide as the air needs
 SPACING, PER_HEAD_M2, OFF_WALL = 15 * FT, 200 * FT * FT, 0.15
 HEADS = ((2, 1.0), (3, 1.25), (5, 1.5), (10, 2.0), (30, 2.5), (60, 3.0), (100, 3.5), (275, 4.0))      # (most sprinklers, inches)
@@ -90,35 +96,73 @@ def _hits(a: Pt, b: Pt, r: Rect) -> bool:
     return max(a[0], b[0]) > r[0] + e and min(a[0], b[0]) < r[2] - e and max(a[1], b[1]) > r[1] + e and min(a[1], b[1]) < r[3] - e
 
 
-def route(a: Pt, b: Pt, blocks: list[Rect]) -> list[Pt]:
-    return list(_route(a, b, tuple(blocks)))
+def _along(a: Pt, b: Pt, strips: Iterable[Rect]) -> float:
+    """How much of the straight line from `a` to `b` runs lengthwise under a beam."""
+    way = 0 if abs(a[0] - b[0]) > abs(a[1] - b[1]) else 1
+    low, high, at = min(a[way], b[way]), max(a[way], b[way]), a[1 - way]
+    return sum(max(0.0, min(high, r[2 + way]) - max(low, r[way])) for r in strips
+               if (r[2 + way] - r[way] > r[3 - way] - r[1 - way]) and r[1 - way] < at < r[3 - way])
+
+
+def beside(p: Pt, strips: Iterable[Rect], within: Rect | None = None, room: float = 0.0) -> Pt:
+    """The place nearest `p` that no beam is over, `room` from its edge, and inside `within`."""
+    strips = [(r[0] - room, r[1] - room, r[2] + room, r[3] + room) for r in strips]
+
+    def over(q: Pt) -> bool:
+        return any(r[0] + 1e-6 < q[0] < r[2] - 1e-6 and r[1] + 1e-6 < q[1] < r[3] - 1e-6 for r in strips)
+    if not over(p):
+        return p
+    near = [r for r in strips if r[0] - 1 < p[0] < r[2] + 1 and r[1] - 1 < p[1] < r[3] + 1]
+    xs, ys = [p[0], *(v for r in near for v in (r[0], r[2]))], [p[1], *(v for r in near for v in (r[1], r[3]))]
+    free = [q for q in itertools.product(xs, ys) if not over(q) and (within is None or within[0] <= q[0] <= within[2] and within[1] <= q[1] <= within[3])]
+    x, y = min(free or [p], key=lambda q: (round(math.dist(p, q), 4), q))
+    return round(x, 3), round(y, 3)
+
+
+def route(a: Pt, b: Pt, blocks: list[Rect], strips: list[Rect] | None = None) -> list[Pt]:
+    x0, y0, x1, y1 = min(a[0], b[0]) - 1, min(a[1], b[1]) - 1, max(a[0], b[0]) + 1, max(a[1], b[1]) + 1
+    return list(_route(a, b, tuple(blocks), tuple(r for r in strips or () if r[0] < x1 and r[2] > x0 and r[1] < y1 and r[3] > y0)))
 
 
 @functools.lru_cache(maxsize=20_000)
-def _route(a: Pt, b: Pt, blocks: tuple[Rect, ...]) -> tuple[Pt, ...]:
+def _route(a: Pt, b: Pt, blocks: tuple[Rect, ...], strips: tuple[Rect, ...] = ()) -> tuple[Pt, ...]:
     """The shortest square path from `a` to `b` that crosses no block, with as few turns as it can. `a` or `b` may
-    themselves stand in a block (a riser in the core), which then does not count."""
+    themselves stand in a block (a riser in the core), which then does not count. It crosses `strips`, the beams
+    overhead, but goes a long way round before it runs along one."""
     solid = [r for r in blocks if not any(r[0] < p[0] < r[2] and r[1] < p[1] < r[3] for p in (a, b))]
-    xs = sorted({a[0], b[0], *(v for r in solid for v in (r[0] - 0.15, r[2] + 0.15))})
-    ys = sorted({a[1], b[1], *(v for r in solid for v in (r[1] - 0.15, r[3] + 0.15))})
+    best = _cheapest(a, b, solid, (), ())
+    if best and strips and any(_along(p, q, strips) for p, q in itertools.pairwise(best)):
+        best = _cheapest(a, b, solid, strips, [r for r in strips if r[3] - r[1] > r[2] - r[0]])
+    return tuple(best or (a, (a[0], b[1]), b))
+
+
+def _cheapest(a: Pt, b: Pt, solid: list[Rect], strips: tuple[Rect, ...], upright: Iterable[Rect]) -> list[Pt] | None:
+    level = [r for r in strips if r not in upright]
+    xs = sorted({a[0], b[0], *(v for r in solid for v in (r[0] - 0.15, r[2] + 0.15)), *(v for r in upright for v in (r[0], r[2]))})
+    ys = sorted({a[1], b[1], *(v for r in solid for v in (r[1] - 0.15, r[3] + 0.15)), *(v for r in level for v in (r[1], r[3]))})
     tries = [[a, (a[0], b[1]), b], [a, (b[0], a[1]), b], *([a, (x, a[1]), (x, b[1]), b] for x in xs), *([a, (a[0], y), (b[0], y), b] for y in ys),
              *([a, (x, a[1]), (x, y), (b[0], y), b] for x in xs for y in ys), *([a, (a[0], y), (x, y), (x, b[1]), b] for x in xs for y in ys)]
-    best: tuple[float, int, list[Pt]] | None = None
+    paths = []
     for t in tries:
         path = [t[0]]
         for p in t[1:]:
-            if math.dist(p, path[-1]) > 1e-6:
+            if abs(p[0] - path[-1][0]) + abs(p[1] - path[-1][1]) > 1e-6:
                 path.append(p)
-        if any(_hits(p, q, r) for p, q in zip(path, path[1:], strict=False) for r in solid):
-            continue
-        cost = (round(sum(math.dist(p, q) for p, q in zip(path, path[1:], strict=False)), 4), len(path), path)
-        if best is None or cost[:2] < best[:2]:
-            best = cost
-    return tuple(best[2] if best else (a, (a[0], b[1]), b))
+        long = sum(abs(p[0] - q[0]) + abs(p[1] - q[1]) + (3 * _along(p, q, strips) if strips else 0.0) for p, q in itertools.pairwise(path))
+        paths.append((round(long, 4), len(path), path))
+    # cheapest first, so the first one that clears every block is the answer
+    paths.sort(key=lambda c: c[:2])
+    return next((path for _, _, path in paths if not any(_hits(p, q, r) for p, q in itertools.pairwise(path) for r in solid)), None)
 
 
-def short(path: list[Pt], gap: float) -> list[Pt]:
-    """The path, ending `gap` before its last point: a water pipe stops beside a drain, not in it."""
+def short(path: list[Pt], gap: float, strips: list[Rect] | None = None) -> list[Pt]:
+    """The path, ending `gap` before its last point: a water pipe stops beside a drain, not in it. It stops up to 16 in.
+    sooner where that would drop it through a beam."""
+    ends = [_short(path, gap + k * 0.04) for k in range(11 if strips else 1)]
+    return next((p for p in ends if beside(p[-1], strips or []) == p[-1]), ends[0])
+
+
+def _short(path: list[Pt], gap: float) -> list[Pt]:
     path = list(path)
     while len(path) > 1:
         (x0, y0), (x1, y1) = path[-2:]
@@ -181,9 +225,12 @@ def _panel_spot(parts: list[Rect], way: Pt, doorways: list[Pt], columns: list[Re
     return way, False
 
 
-def _homes(plan: dict[str, Any], columns: list[Rect]) -> list[dict[str, Any]]:
+def _homes(plan: dict[str, Any], columns: list[Rect], strips: list[Rect] | None = None) -> list[dict[str, Any]]:
     """Each apartment's wet places (x, y, drainage units, supply units, where its exhaust grille goes), its rooms, the
-    point just inside its door, and where the panel and the two ceiling units go beside it."""
+    point just inside its door, and where the panel and the two ceiling units go beside it. All of it keeps out from under
+    `strips`, the beams overhead."""
+    strips = strips or []
+    solid = [*columns, *((r[0] - 0.02, r[1] - 0.02, r[2] + 0.02, r[3] + 0.02) for r in strips)]
     out = []
     for i, u in enumerate(plan["units"]):
         d = next(d for d in plan["doors"] if d["unit"] == i + 1)
@@ -199,12 +246,14 @@ def _homes(plan: dict[str, Any], columns: list[Rect]) -> list[dict[str, Any]]:
         along = (0.0, 1.0) if w[0] == w[2] else (1.0, 0.0)
         mine_at = next((r for r in inside if r[0] <= way[0] <= r[2] and r[1] <= way[1] <= r[3]), inside[0])
 
-        def beside(k: float, way: Pt = way, along: Pt = along, r: Rect = mine_at) -> Pt:
+        way = beside(way, strips, mine_at)
+
+        def by_door(k: float, way: Pt = way, along: Pt = along, r: Rect = mine_at) -> Pt:
             """A point `k` along the wall from the door, kept in the room the door opens into."""
             return (min(max(way[0] + along[0] * k, r[0] + 0.3), r[2] - 0.3), min(max(way[1] + along[1] * k, r[1] + 0.3), r[3] - 0.3))
-        room_after = max((1, -1), key=lambda s: math.dist(beside(s * 2.0), way))
+        room_after = max((1, -1), key=lambda s: math.dist(by_door(s * 2.0), way))
         doorways = [(d["x"], d["y"]), *((q["x"], q["y"]) for q in (u.get("rooms") or {}).get("doors", []))]
-        panel, turn = _panel_spot([mine_at, *inside], way, doorways, columns)
+        panel, turn = _panel_spot([mine_at, *inside], way, doorways, solid)
         wet: list[tuple[float, float, float, float, Pt]] = []
         fixtures = (u.get("rooms") or {}).get("fixtures", [])
         for r in rooms:
@@ -212,30 +261,32 @@ def _homes(plan: dict[str, Any], columns: list[Rect]) -> list[dict[str, Any]]:
                 box = tuple(r["rect"])
                 mine = [f for f in fixtures if _meet(tuple(f["rect"]), box)]
                 pan = next((f["rect"] for f in mine if f["name"] == "Toilet"), box)
-                at = _by_wall(box, ((pan[0] + pan[2]) / 2, (pan[1] + pan[3]) / 2), [*(tuple(f["rect"]) for f in mine), *columns])
-                wet.append((*at, BATH_DFU, BATH_WSFU, ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2)))
+                at = _by_wall(box, ((pan[0] + pan[2]) / 2, (pan[1] + pan[3]) / 2), [*(tuple(f["rect"]) for f in mine), *solid])
+                wet.append((*at, BATH_DFU, BATH_WSFU, beside(((box[0] + box[2]) / 2, (box[1] + box[3]) / 2), strips, box, 0.1)))
         for f in fixtures:
             if f["name"] == "Kitchen counter":
                 a, b, c, e = f["rect"]
                 near = wet[0][:2] if wet else way
                 at = min(((x, y) for x in (a + 0.1, c - 0.1) for y in (b + 0.1, e - 0.1)), key=lambda p: (round(math.dist(p, near), 3), p))
-                wet.append((round(at[0], 3), round(at[1], 3), KITCHEN_DFU + WASHER_DFU, KITCHEN_WSFU + WASHER_WSFU, ((a + c) / 2, (b + e) / 2)))
+                at = beside(at, strips, (a + 0.05, b + 0.05, c - 0.05, e - 0.05), 0.07)
+                wet.append((round(at[0], 3), round(at[1], 3), KITCHEN_DFU + WASHER_DFU, KITCHEN_WSFU + WASHER_WSFU, beside(((a + c) / 2, (b + e) / 2), strips, None, 0.1)))
         if not wet:                                        # drawn as an open shell: everything wet beside the door
             wet = [(round(way[0], 3), round(way[1], 3), BATH_DFU + KITCHEN_DFU + WASHER_DFU, BATH_WSFU + KITCHEN_WSFU + WASHER_WSFU, way)]
-        out.append({"door": (d["x"], d["y"]), "in": way, "panel": panel, "turn": turn, "heat": beside(room_after * 0.5), "vent": beside(room_after * -0.5), "wet": wet, "rooms": rooms, "parts": inside, "area": floor_layout.unit_area(u),
+        out.append({"door": (d["x"], d["y"]), "in": way, "panel": panel, "turn": turn, "heat": beside(by_door(room_after * 0.5), strips, mine_at, 0.3), "vent": beside(by_door(room_after * -0.5), [(r[0] - 0.3, *r[1:]) for r in strips], mine_at, 0.28), "wet": wet, "rooms": rooms, "parts": inside, "area": floor_layout.unit_area(u),
                     "end": u.get("end") or (-1 if y0 < -abs(y1) + 1e-6 or u["cy"] < 0 else 1)})
     return out
 
 
-def heads(parts: list[Rect]) -> list[Pt]:
-    """Sprinklers over a room made of rectangles: none more than 15 ft from the next, 7.5 ft from a wall or 200 sq ft each."""
+def heads(parts: list[Rect], spare: float = 0.0) -> list[Pt]:
+    """Sprinklers over a room made of rectangles: none more than 15 ft from the next, 7.5 ft from a wall or 200 sq ft each,
+    even after one moves `spare` to clear a beam."""
     out = []
     for x0, y0, x1, y1 in parts:
         w, d = x1 - x0, y1 - y0
         if min(w, d) < 0.5:                                # a sliver the head beside it covers
             continue
-        nx, ny = math.ceil(w / SPACING - 1e-9), math.ceil(d / SPACING - 1e-9)
-        while w * d / (nx * ny) > PER_HEAD_M2:
+        nx, ny = math.ceil(w / (SPACING - 2 * spare) - 1e-9), math.ceil(d / (SPACING - 2 * spare) - 1e-9)
+        while (w / nx + spare) * (d / ny + spare) > PER_HEAD_M2:
             nx, ny = (nx + 1, ny) if w / nx >= d / ny else (nx, ny + 1)
         out += [(round(x0 + w * (i + 0.5) / nx, 3), round(y0 + d * (j + 0.5) / ny, 3)) for i in range(nx) for j in range(ny)]
     return out
@@ -243,7 +294,7 @@ def heads(parts: list[Rect]) -> list[Pt]:
 
 def box(r: dict[str, Any], grow: float = 0.0) -> list[float]:
     """The space a run fills: low x, y, z, then high x, y, z."""
-    half = (DUCT_H if r["wide"] else r["in"] * IN) / 2 + grow
+    half = (r["tall"] if r["wide"] else r["in"] * IN) / 2 + grow
     across = max(half, r["wide"] / 2 + grow)
     axis = max(range(3), key=lambda k: abs(r["a"][k] - r["b"][k]))
     g = [grow if k == axis else half if k == 2 or axis == 2 else across for k in range(3)]
@@ -289,14 +340,14 @@ def _lifts(plan: dict[str, Any]) -> list[Rect]:
     return [_rect(plan["lift"])] if plan.get("compact") else [_cores(plan)[0][1]]
 
 
-def _path(a: Pt, home: dict[str, Any], b: Pt, plan: dict[str, Any], blocks: list[Rect], nudge: float) -> list[Pt]:
+def _path(a: Pt, home: dict[str, Any], b: Pt, plan: dict[str, Any], blocks: list[Rect], nudge: float, strips: list[Rect] | None = None) -> list[Pt]:
     """From a riser to somewhere in an apartment: along the middle of the hall, in over the front door, then across."""
     if plan.get("stair2"):                # a corridor: every branch shares one line down it
-        out = (home["door"][0], nudge)
+        out = (beside((home["door"][0], home["in"][1]), strips or [])[0], nudge)
         first = [a, (a[0], nudge), out]
     else:
-        first = route(a, home["in"], blocks)
-    return [*first, *route(first[-1], home["in"], blocks)[1:], *route(home["in"], b, blocks)[1:]]
+        first = route(a, home["in"], blocks, strips)
+    return [*first, *route(first[-1], home["in"], blocks, strips)[1:], *route(home["in"], b, blocks, strips)[1:]]
 
 
 def _gear_room(room: dict[str, Any] | None, homes: int, amps: float, standpipe: bool, doors: Iterable[Pt] = ()) -> dict[str, Any]:
@@ -346,10 +397,14 @@ def _gear_room(room: dict[str, Any] | None, homes: int, amps: float, standpipe: 
 
 
 def design(plans: list[dict[str, Any]], *, fw: float, fd: float, f2f: float, slab_m: float, lines: dict[str, float], columns: list[Rect] | None = None,
-           bulkheads: list[Rect] | None = None, roof_paths: list[Rect] | None = None, amps: float = 0.0, standpipe: bool = False) -> dict[str, Any]:
+           bulkheads: list[Rect] | None = None, roof_paths: list[Rect] | None = None, amps: float = 0.0, standpipe: bool = False,
+           beams: list[Rect] | None = None) -> dict[str, Any]:
     """Every run and piece of gear. `plans` carry their rooms, `lines` are where the street connections cross the front
     wall (x of "electric", "water", "fire" and "sewer"), `columns` stand in the apartments, and the roof units keep off
-    `bulkheads` and `roof_paths`."""
+    `bulkheads` and `roof_paths`. `beams` are the flanges of steel beams, the same over every floor."""
+    strips = [(r[0] - 0.05, r[1] - 0.05, r[2] + 0.05, r[3] + 0.05) for r in beams or ()]
+    deep = UNDER_STEEL if beams else {k: v[1] for k, v in KINDS.items()}
+    tall = STEEL_DUCT_H if beams else DUCT_H
     floors, front = len(plans), -fd / 2
     runs: list[dict[str, Any]] = []
     gear: list[dict[str, Any]] = []
@@ -361,10 +416,10 @@ def design(plans: list[dict[str, Any]], *, fw: float, fd: float, f2f: float, sla
 
     def run(kind: str, a: tuple, b: tuple, size: float, floor: int, load: float = 0.0, wide: float = 0.0) -> None:
         if math.dist(a, b) > 0.005:
-            runs.append({"kind": kind, "a": tuple(round(v, 3) for v in a), "b": tuple(round(v, 3) for v in b), "in": size, "wide": wide, "floor": floor, "load": round(load, 1)})
+            runs.append({"kind": kind, "a": tuple(round(v, 3) for v in a), "b": tuple(round(v, 3) for v in b), "in": size, "wide": wide, "tall": tall if wide else 0.0, "floor": floor, "load": round(load, 1)})
 
     def flat(kind: str, floor: int, paths: list[tuple[list[Pt], float]], size: Any, most: float = math.inf) -> None:
-        z = (floor + 1) * f2f - KINDS[kind][1]
+        z = (floor + 1) * f2f - deep[kind]
         for a, b, load in ((a, b, min(n, most)) for a, b, n in merge(paths)):
             got = size(load)
             run(kind, (*a, z), (*b, z), 0.0 if kind == "supply" else got, floor, load, got if kind == "supply" else 0.0)
@@ -373,18 +428,21 @@ def design(plans: list[dict[str, Any]], *, fw: float, fd: float, f2f: float, sla
         """One pipe from the ground floor's ceiling up, that feeds `loads[i]` on floor i."""
         for i in range(1, floors):
             above = sum(loads[i:])
-            run(kind, (*at, i * f2f - KINDS[kind][1]), (*at, (i + 1) * f2f - KINDS[kind][1]), size(above), i, above)
+            run(kind, (*at, i * f2f - deep[kind]), (*at, (i + 1) * f2f - deep[kind]), size(above), i, above)
 
     corridor = bool(plans[0].get("stair2"))
     cw = plans[0]["corridor_w"]
     lane = {k: cw * f if corridor else 0.0 for k, f in (("fire", 0.0), ("power", 0.3), ("refrigerant", 0.2), ("cold", -0.25))}
-    homes = [_homes(p, columns if corridor else [(x - 0.3, y - 0.3, x + 0.3, y + 0.3) for x, y in p.get("columns") or ()]) for p in plans]
+    homes = [_homes(p, columns if corridor else [(x - 0.3, y - 0.3, x + 0.3, y + 0.3) for x, y in p.get("columns") or ()], strips) for p in plans]
     n_homes = sum(len(h) for h in homes)
     head_count = 0
     head_loads, water_loads, power_loads = [0.0] * floors, [0.0] * floors, [0.0] * floors
 
     # --- floor by floor: sprinklers, water, air and power
     soffits, no_closet, streets = 0, 0, []
+
+    def spread(parts: list[Rect]) -> list[Pt]:
+        return [beside(h, strips, None, 0.05) for h in heads(parts, 0.2 if strips else 0.0)]
 
     def feeder(n: float) -> float:
         return min(2.5, math.ceil(2 * (1.5 + 0.1 * (n - 1)) - 1e-6) / 2)
@@ -398,38 +456,39 @@ def design(plans: list[dict[str, Any]], *, fw: float, fd: float, f2f: float, sla
         if corridor:
             shared.append((-fw / 2 + EXT_WALL / 2, -cw / 2, fw / 2 - EXT_WALL / 2, cw / 2))
         for r in shared:
-            for h in heads([r]):
+            for h in spread([r]):
                 gear.append({"kind": "fire", "cls": "IfcFireSuppressionTerminal", "name": "Sprinkler", "at": (*h, ceil - 0.16), "size": (0.06, 0.06, 0.12), "floor": i})
-                fire.append(([fire_at, *route((fire_at[0], lane["fire"]), h, blocks)] if corridor else route(fire_at, h, blocks), 1.0))
+                fire.append(([fire_at, *route((fire_at[0], lane["fire"]), h, blocks, strips)] if corridor else route(fire_at, h, blocks, strips), 1.0))
         for k, home in enumerate(flat_homes, 1):
             tag, way = f"L{i + 1} Unit {k:02d}", home["in"]
-            for h in heads(home["parts"]):
+            for h in spread(home["parts"]):
                 gear.append({"kind": "fire", "cls": "IfcFireSuppressionTerminal", "name": "Sprinkler", "at": (*h, ceil - 0.16), "size": (0.06, 0.06, 0.12), "floor": i})
-                fire.append((_path(fire_at, home, h, plan, blocks, lane["fire"]), 1.0))
+                fire.append((_path(fire_at, home, h, plan, blocks, lane["fire"], strips), 1.0))
             # the water heater goes in a storage room or beside the last wet place, and cold water passes it on the way
             store = next((tuple(r["rect"]) for r in home["rooms"] if r["name"] == "Storage" and min(r["rect"][2] - r["rect"][0], r["rect"][3] - r["rect"][1]) > 0.7), None)
-            tank = ((store[0] + store[2]) / 2, (store[1] + store[3]) / 2) if store else short(route(way, home["wet"][-1][:2], blocks), 0.4)[-1]
+            tank = ((store[0] + store[2]) / 2, (store[1] + store[3]) / 2) if store else short(route(way, home["wet"][-1][:2], blocks, strips), 0.4)[-1]
             no_closet += not store
+            tank = beside(tank, [(r[0], r[1], r[2] + 0.17, r[3]) for r in strips], store, 0.03)
             if store:
                 gear.append({"kind": "hot", "cls": "IfcElectricAppliance", "name": f"{tag} water heater", "at": (*tank, i * f2f + slab_m), "size": (0.5, 0.5, 1.4), "floor": i})
                 # its cold supply, beside the lines to the taps, which already count this water; and both drop to its top
                 asks = sum(w[3] for w in home["wet"]) * 0.75
-                feed = route(way, (tank[0] - 0.15, tank[1]), blocks)
+                feed = route(way, (tank[0] - 0.15, tank[1]), blocks, strips)
                 for a, b in itertools.pairwise(feed):
-                    run("cold", (*a, ceil - KINDS["cold"][1]), (*b, ceil - KINDS["cold"][1]), water_in(asks), i, asks)
+                    run("cold", (*a, ceil - deep["cold"]), (*b, ceil - deep["cold"]), water_in(asks), i, asks)
                 for kind, at in (("cold", feed[-1]), ("hot", tank)):
-                    run(kind, (*at, i * f2f + slab_m + 1.4), (*at, ceil - KINDS[kind][1]), water_in(asks), i, asks)
+                    run(kind, (*at, i * f2f + slab_m + 1.4), (*at, ceil - deep[kind]), water_in(asks), i, asks)
             for x, y, _, wsfu, _ in home["wet"]:
-                pipes = {"cold": short(_path(wet_at, home, (x, y), plan, blocks, lane["cold"]), 0.1), "hot": short(route(tank, (x, y), blocks), 0.18)}
+                pipes = {"cold": short(_path(wet_at, home, (x, y), plan, blocks, lane["cold"], strips), 0.1, strips), "hot": short(route(tank, (x, y), blocks, strips), 0.18, strips)}
                 cold.append((pipes["cold"], wsfu))
                 hot.append((pipes["hot"], wsfu * 0.75))
                 for kind, path in pipes.items():
-                    run(kind, (*path[-1], i * f2f + slab_m + 0.5), (*path[-1], ceil - KINDS[kind][1]), water_in(wsfu * 0.75), i, wsfu * 0.75)
-            power.append((_path(dry_at, home, home["panel"], plan, blocks, lane["power"]), 1.0))
-            run("power", (*home["panel"], ceil - KINDS["power"][1]), (*home["panel"], i * f2f + 1.9), 1.5, i, 1.0)
+                    run(kind, (*path[-1], i * f2f + slab_m + 0.5), (*path[-1], ceil - deep[kind]), water_in(wsfu * 0.75), i, wsfu * 0.75)
+            power.append((_path(dry_at, home, home["panel"], plan, blocks, lane["power"], strips), 1.0))
+            run("power", (*home["panel"], ceil - deep["power"]), (*home["panel"], i * f2f + 1.9), 1.5, i, 1.0)
             lineset.append((_path((dry_at[0] + 0.2, dry_at[1]), {**home, "in": (way[0] + 0.12, way[1] + 0.12), "door": (home["door"][0] + 0.12, home["door"][1] + 0.12)},
-                                  (home["heat"][0] + 0.12, home["heat"][1] + 0.12), plan, blocks, lane["refrigerant"]), 1.0))
-            run("refrigerant", (*lineset[-1][0][-1], ceil - KINDS["refrigerant"][1]), (*lineset[-1][0][-1], ceil - 0.26), 1.5, i, 1.0)      # down to the heat pump
+                                  (home["heat"][0] + 0.12, home["heat"][1] + 0.12), plan, blocks, lane["refrigerant"], strips), 1.0))
+            run("refrigerant", (*lineset[-1][0][-1], ceil - deep["refrigerant"]), (*lineset[-1][0][-1], ceil - 0.26), 1.5, i, 1.0)      # down to the heat pump
             gear += [{"kind": "power", "cls": "IfcElectricDistributionBoard", "name": f"{tag} panel", "at": (*home["panel"], i * f2f + 1.1), "size": (0.1, 0.36, 0.8) if home["turn"] else (0.36, 0.1, 0.8), "floor": i},
                      {"kind": "supply", "cls": "IfcUnitaryEquipment", "name": f"{tag} heat pump", "at": (*home["heat"], ceil - 0.50), "size": (0.6, 0.6, 0.24), "floor": i},
                      {"kind": "air", "cls": "IfcAirToAirHeatRecovery", "name": f"{tag} ventilator", "at": (*home["vent"], ceil - 0.35), "size": (0.55, 0.55, 0.15), "floor": i}]
@@ -438,17 +497,19 @@ def design(plans: list[dict[str, Any]], *, fw: float, fd: float, f2f: float, sla
             for r in live:
                 x0, y0, x1, y1 = r["rect"]
                 to = (min(max(home["heat"][0], x0 + 0.2), x1 - 0.2), min(max(home["heat"][1], y0 + 0.2), y1 - 0.2))
-                supply.append((route(home["heat"], to, blocks), r["area"] / FT ** 2 * CFM_SF))
-                gear.append({"kind": "supply", "cls": "IfcAirTerminal", "name": "Supply grille", "at": (*to, ceil - 0.47), "size": (0.3, 0.12, 0.15), "floor": i})
+                to = beside(to, strips, (x0, y0, x1, y1), 0.15)
+                supply.append((route(home["heat"], to, blocks, strips), r["area"] / FT ** 2 * CFM_SF))
+                gear.append({"kind": "supply", "cls": "IfcAirTerminal", "name": "Supply grille", "at": (*to, ceil - deep["supply"] - 0.055), "size": (0.3, 0.12, 0.15), "floor": i})
             baths = [w for w in home["wet"] if w[2] == BATH_DFU]
             vent = home["vent"]
+            round_pipes = [*blocks, *((w[0] - 0.13, w[1] - 0.13, w[0] + 0.13, w[1] + 0.13) for w in home["wet"])]
             for *_, dfu, _, (x, y) in home["wet"]:
-                air.append((route((x, y), vent, blocks), BATH_CFM if dfu == BATH_DFU else KITCHEN_CFM))
+                air.append((route((x, y), vent, round_pipes, strips), BATH_CFM if dfu == BATH_DFU else KITCHEN_CFM))
                 gear.append({"kind": "air", "cls": "IfcAirTerminal", "name": "Exhaust grille", "at": (x, y, ceil - 0.33), "size": (0.2, 0.2, 0.04), "floor": i})
             cfm = len(baths) * BATH_CFM + KITCHEN_CFM
             face = home["end"] * (fd / 2 + 0.1)
             for off in (0.0, 0.3):                         # out, and in
-                air.append((route((vent[0] + off, vent[1]), (vent[0] + off, face), blocks), cfm))
+                air.append((route((vent[0] + off, vent[1]), (vent[0] + off, face), round_pipes, strips), cfm))
         water_loads[i] = sum(w[3] for h in flat_homes for w in h["wet"])
         power_loads[i] = float(len(flat_homes))
         head_loads[i] = float(len(fire))
@@ -461,22 +522,22 @@ def design(plans: list[dict[str, Any]], *, fw: float, fd: float, f2f: float, sla
         flat("hot", i, hot, water_in)
         flat("refrigerant", i, lineset, bundle)
         flat("air", i, air, lambda c: 5.0 if c > 60 else 4.0)
-        flat("supply", i, supply, lambda c: max(0.15, round(c / DUCT_FPM * FT ** 2 / DUCT_H, 2)))
+        flat("supply", i, supply, lambda c: max(0.15, round(c / DUCT_FPM * FT ** 2 / tall, 2)))
 
     # --- risers, from the street line up
     for kind, at, loads, size, line, branches in (("cold", wet_at, water_loads, water_in, "water", streets[0][1]), ("fire", fire_at, head_loads, lambda n: _size(n, HEADS), "fire", streets[0][0]),
                                                   ("power", dry_at, power_loads, feeder, "electric", streets[0][2])):
-        x, z, every = lines[line], f2f - KINDS[kind][1], sum(loads)
+        x, z, every = lines[line], f2f - deep[kind], sum(loads)
         total = size(every)
         run(kind, (x, front - 0.1, 0.4), (x, front + 0.5, 0.4), total, 0, sum(loads))      # through the front wall, then up in the room behind it
         run(kind, (x, front + 0.5, 0.4), (x, front + 0.5, z), total, 0, sum(loads))
         # the ground floor's branches and the main to the riser are one set of pipes, and none carries more than comes in
-        flat(kind, 0, [*branches, (route((x, front + 0.5), at, blocks), every)], size, most=every)
+        flat(kind, 0, [*branches, (route((x, front + 0.5), at, blocks, strips), every)], size, most=every)
         riser(kind, at, loads, size)
     for i in range(floors):                                # the lines collect on the way up to the outdoor units
         gathered = sum(power_loads[:i + 1])
-        run("refrigerant", (dry_at[0] + 0.2, dry_at[1], (i + 1) * f2f - KINDS["refrigerant"][1]),
-            (dry_at[0] + 0.2, dry_at[1], roof + slab_m + 0.3 if i == floors - 1 else (i + 2) * f2f - KINDS["refrigerant"][1]), bundle(gathered), i, gathered)
+        run("refrigerant", (dry_at[0] + 0.2, dry_at[1], (i + 1) * f2f - deep["refrigerant"]),
+            (dry_at[0] + 0.2, dry_at[1], roof + slab_m + 0.3 if i == floors - 1 else (i + 2) * f2f - deep["refrigerant"]), bundle(gathered), i, gathered)
 
     # --- drains, from the top floor down
     falling: list[list[float]] = []                        # x, y, drainage units, floors above
@@ -488,8 +549,8 @@ def design(plans: list[dict[str, Any]], *, fw: float, fd: float, f2f: float, sla
             to = min(here, key=lambda s: (round(abs(s[0] - x) + abs(s[1] - y), 3), s[0], s[1]))
             if abs(to[0] - x) + abs(to[1] - y) > 0.05:
                 offsets += 1
-                moved.append((route((x, y), (to[0], to[1]), blocks), dfu))
-                run("drain", (x, y, (i + 1) * f2f), (x, y, (i + 1) * f2f - KINDS["drain"][1]), stack_in(dfu, up), i, dfu)
+                moved.append((route((x, y), (to[0], to[1]), blocks, strips), dfu))
+                run("drain", (x, y, (i + 1) * f2f), (x, y, (i + 1) * f2f - deep["drain"]), stack_in(dfu, up), i, dfu)
             to[2], to[3] = to[2] + dfu, max(to[3], up)
             to.append(dfu)                                 # what comes down past this floor's own fixtures
         flat("drain", i, moved, lambda n: max(4.0, _size(n, BRANCHES)))
@@ -538,7 +599,7 @@ def design(plans: list[dict[str, Any]], *, fw: float, fd: float, f2f: float, sla
     for r in runs:
         if r["a"][2] != r["b"][2] or r["a"][2] < 0:
             continue
-        depth = (r["floor"] + 1) * f2f - r["a"][2] + (DUCT_H / 2 if r["wide"] else r["in"] * IN / 2)
+        depth = (r["floor"] + 1) * f2f - r["a"][2] + (r["tall"] / 2 if r["wide"] else r["in"] * IN / 2)
         for k, home in enumerate(homes[r["floor"]]):
             for m, rm in enumerate(home["rooms"]):
                 if any(_hits((min(r["a"][0], r["b"][0]) - 0.01, min(r["a"][1], r["b"][1]) - 0.01), (max(r["a"][0], r["b"][0]) + 0.01, max(r["a"][1], r["b"][1]) + 0.01),

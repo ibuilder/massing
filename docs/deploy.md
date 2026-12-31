@@ -37,6 +37,8 @@ API=http://localhost:8000 bash scripts/smoke-stack.sh samples/school_str.ifc
 | `AEC_AUTH_SECRET` | api | **set in prod** — signs auth tokens; unset = forgeable dev secret (logs a warning) |
 | `AEC_RATE_LIMIT_RPM` | api | global per-IP request cap/min (0/unset = off); needs `AEC_REDIS_URL` to share across workers |
 | `AEC_REDIS_URL` | api | Redis for the shared rate-limit + login-lockout counters (fail-open to in-process) |
+| `FORWARDED_ALLOW_IPS` | api | the proxies allowed to say who the visitor is (addresses or networks, never `*`). Without it every visitor behind a proxy shares one per-IP limit. The production compose file sets the private ranges Docker uses |
+| `AEC_THROTTLE_START_OPTIONS_RPM` / `AEC_THROTTLE_START_PACKAGE_RPM` | api | per-caller caps on the public start page (default 20 and 6; each is seconds of CPU) |
 | `AEC_THROTTLE_REVIEW_RPM` | api | per-caller cap on AI-review endpoints (default 30; 0 disables) |
 | `AEC_THROTTLE_START_RPM` | api | per-caller cap on the public start page's reading and options calls (default 60; 0 disables) |
 | `AEC_THROTTLE_START_PACKAGE_RPM` | api | per-caller cap on start page downloads, each several seconds of CPU (default 6; 0 disables) |

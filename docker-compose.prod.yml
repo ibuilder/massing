@@ -60,6 +60,10 @@ services:
       AEC_SIGNED_URL_TTL: "${AEC_SIGNED_URL_TTL:-3600}"
       AEC_MAX_UPLOAD_MB: "${AEC_MAX_UPLOAD_MB:-1024}"
       AEC_RATE_LIMIT_RPM: "${AEC_RATE_LIMIT_RPM:-600}"  # per-IP throttle (shared via Redis below)
+      # Which hops may say who the visitor is. Behind Caddy and nginx every request arrives from nginx, so without
+      # this the whole internet is ONE address: a single busy visitor uses up everybody's rate limit, and the login
+      # lockout with it. These are the private ranges Docker uses; the firewall must keep 8000 and 8080 closed.
+      FORWARDED_ALLOW_IPS: "${FORWARDED_ALLOW_IPS:-127.0.0.1,10.0.0.0/8,172.16.0.0/12,192.168.0.0/16}"
       AEC_REDIS_URL: "redis://redis:6379/0"             # shared rate-limit + login-lockout across workers
       AEC_ADMIN_EMAILS: "${AEC_ADMIN_EMAILS:-}"         # platform admins (Settings/audit/user mgmt)
       # Host-header pinning (opt-in): e.g. "app.example.com,localhost" — include localhost so the
