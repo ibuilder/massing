@@ -52,6 +52,8 @@ export interface StartOption {
   foundation?: { system: string; soil_tsf: number; depth_ft: number; borings: number; boxes: number[][]; bulkheads: number[][] };
   /** How it goes up: plan shapes in metres (street along the bottom), and what the plan works out in sentences. */
   site?: { shapes: SiteShape[]; notes: string[]; needs: string[]; unknown: string[] };
+  /** Fire access and the lines to the street. `key` names each kind of line or box, with its size. */
+  services?: { shapes: SiteShape[]; key: [string, string][]; notes: string[]; needs: string[]; unknown: string[] };
   request: MassingParams; walkup: boolean; compact?: boolean; stairs?: number;
 }
 
