@@ -58,14 +58,16 @@ assert floors, "flooring covering"
 assert any(mat.Name == "Wood" for mat in m.by_type("IfcMaterial")), [x.Name for x in m.by_type("IfcMaterial")]
 
 # --- cladding + railing ----------------------------------------------------------------------
-edit.apply_recipe(OUT, "add_covering", {"points": SQUARE, "predefined": "CLADDING"}, OUT)
+edit.apply_recipe(OUT, "add_covering", {"points": SQUARE, "predefined": "CLADDING", "is_external": True}, OUT)
 edit.apply_recipe(OUT, "add_railing", {"start": [0, 0], "end": [4, 0], "height": 1.1}, OUT)
 m = open_model(OUT)
 assert any(c.PredefinedType == "CLADDING" for c in m.by_type("IfcCovering")), "cladding"
 assert len(m.by_type("IfcRailing")) == 1, m.by_type("IfcRailing")
-common = {c.PredefinedType: element.get_pset(c, "Pset_CoveringCommon") or {} for c in m.by_type("IfcCovering")}
-assert {k: v.get("IsExternal") for k, v in common.items()} == {"CEILING": False, "FLOORING": False, "CLADDING": True}, common
-assert common["FLOORING"].get("Finish") == "Wood" and "Finish" not in common["CEILING"], common
+common = {c.PredefinedType: element.get_pset(c, "Pset_CoveringCommon") for c in m.by_type("IfcCovering")}
+for props in common.values():
+    (props or {}).pop("id", None)
+# only what the caller said: whether it is outdoors is not guessed from its type, and no empty set is written
+assert common == {"CEILING": None, "FLOORING": {"Finish": "Wood"}, "CLADDING": {"IsExternal": True}}, common
 
 for f in (TMP, OUT):
     if os.path.exists(f):

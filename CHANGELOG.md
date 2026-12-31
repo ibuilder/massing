@@ -10,9 +10,11 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 **Fixed: steel beams were drawn as solid 300 x 500 mm blocks.** `add_steel_beam` now sweeps the real W-shape, as columns
 already did, so weights and clashes read from the model are right. Beams already in a model stay as they are. A section with
-no listed dimensions is now refused with the list of those available; it used to be drawn as a W12x26 under the name asked for.
+no listed dimensions is now refused with the list of those available. It used to be labelled with the name asked for but drawn
+as something else: a W12x26 for a column, the block for a beam.
 
-**Fixed: `add_covering` wrote an empty property set.** It now says whether the covering is external, and its finish.
+**Fixed: `add_covering` wrote an empty property set.** It now records the finish when a
+material is given, and whether the covering is external when `is_external` is given.
 
 **Fixed: generated apartments were checked as offices.** The generator wrote no occupancy, so the code check assumed Business
 at 150 sq ft a person. A building generated with units now states Residential on each apartment and on the building, which
