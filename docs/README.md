@@ -46,7 +46,7 @@ list — the useful path through these documents is not alphabetical.
 | [roles-views.md](roles-views.md) | Which role owns which room, and the rule used to place a new tool. |
 | [mcp.md](mcp.md) | Driving the model from an AI agent over MCP. |
 | [mcp-skills/](mcp-skills/) | Drop-in Claude skill pack — draft an RFI, run a takeoff, drive a recipe. |
-| [NYC Open Data package](../packages/nyc-open-data/README.md) | New York zoning, street, building, permit, sale and landmark lookups in Python, usable without Massing. |
+| [NYC Open Data package](https://github.com/ibuilder/massing/tree/main/packages/nyc-open-data) | New York zoning, street, building, permit, sale and landmark lookups in Python, usable without Massing. |
 | [engineering/](engineering/) | Internal standards: [backend](engineering/backend-standards.md) · [web](engineering/web-standards.md) · [calculation precision](engineering/calculation-precision.md) |
 | [adr/](adr/) | Architecture decision records. |
 
