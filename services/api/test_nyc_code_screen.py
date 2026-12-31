@@ -46,6 +46,9 @@ with TestClient(app) as c:
     assert run(wwr=0.4)[1]["window_share"]["status"] == "verify"
     assert run(lot_depth=40, coverage_max=1.0)[1]["room_depth"]["status"] == "verify"
     assert run(front_setback=15, lot_depth=35)[1]["fire_access"]["status"] == "verify"
+    # 27.1 ft to the wall's centre line is 39.8 ft from the curb to its face, and 40.1 ft when the setback runs to the face
+    curb = [run(front_setback=27.1 * 0.3048, lot_depth=35, walls_inside_lot=inside)[1]["fire_access"] for inside in (False, True)]
+    assert [round(x["value"], 1) for x in curb] == [39.8, 40.1] and [x["status"] for x in curb] == ["ok", "verify"], curb
     assert "single_stair" in run(lot_width=15, lot_depth=12, height_limit=18)[1] and "single_stair" not in ok
 
     # geometry rules, driven with plans that break them
