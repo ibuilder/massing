@@ -35,8 +35,8 @@ WORKDIR /app
 
 # install just what the converter needs; web-ifc ships its own WASM. Pin to the SAME versions as the
 # client parser (apps/web/package.json) — CI enforces this via scripts/check-fragments-version.mjs.
-ARG FRAGMENTS_VERSION=3.4.7
-ARG WEBIFC_VERSION=0.0.77
+ARG FRAGMENTS_VERSION=3.4.8
+ARG WEBIFC_VERSION=0.0.81
 RUN npm init -y >/dev/null 2>&1 \
     && npm install --no-audit --no-fund \
        @thatopen/fragments@${FRAGMENTS_VERSION} web-ifc@${WEBIFC_VERSION} \
