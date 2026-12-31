@@ -70,7 +70,19 @@ Phase 0 smoke tests → 1 conversion → 2 large-model → 3 viewer/tools → 4 
   | pyhanko | 0.35.2 | **0.35.2** ✓ | 0.35.1 |
 
   **109 lock pins, 0 version mismatches.** Verified by comparing every pin against `pip list`, not by
-  reading the installer's "Successfully installed". Full suite: **640/641 on 3.12**, the one failure
+  reading the installer's "Successfully installed".
+
+  **RE-MEASURED 2026-12-31: 118 pins, and FIVE now mismatch** — `anthropic` (lock 1.6.0 / installed
+  1.2.0), `boto3` and `botocore` (1.43.97 / 1.43.75), `lxml` (6.2.1 / 6.1.1), `pyarrow` (26.0.1 /
+  25.0.0). The line above is kept as the dated measurement it was, not corrected in place: the claim
+  "0 version mismatches" was true on 2026-08-27 and the drift since is the finding, so overwriting
+  the old number would delete the evidence that this venv drifts. *A verification is a statement
+  about a moment, and a moment does not get edited.* What follows for a reader: a local green is
+  still worth having, but on five packages it is no longer measuring the versions CI runs — and all
+  five moved in the direction of the venv lagging the lock, which is what `pip install` without
+  `--require-hashes` does when a transitive resolution finds an installed version acceptable.
+  Re-measure by comparing every pin against `pip list`; the count 118 came from
+  `grep -cE "^[a-zA-Z0-9_.-]+==" requirements.lock`. Full suite: **640/641 on 3.12**, the one failure
   being an unrelated lane's uncommitted work-in-progress, which fails identically on the old venv.
 
   **WHY IT HAD DRIFTED — not "nobody installed 3.12".** `requirements.lock` **cannot be installed on
