@@ -11,7 +11,7 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 **Added: a price for the full package.** Off by default, so nothing changes where no price is set. With one, the start page gives
 away the study, floor plans and pro forma, and sells the IFC model, engineering sheets and trade scopes.
 - Buyers pay on Stripe's page and get a private link instead of an account. No card number reaches the server.
-- An order counts as paid only on a signed message from Stripe, or by asking Stripe about that checkout.
+- What an order's state is comes from asking Stripe, never from a message or the buyer's browser.
 - With a price set and anything else missing, the full package is held back. Refunds close the download.
 - The bought package is kept, so the buyer always gets the same model. A lost link can be mailed again.
 - Setup steps are in `docs/deploy.md`.

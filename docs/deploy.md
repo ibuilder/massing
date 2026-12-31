@@ -68,21 +68,25 @@ pro forma, and pay for the full package: the IFC model, the engineering and logi
 
 1. In Stripe, add a webhook to `https://$DOMAIN/api/start/stripe` for `checkout.session.completed`,
    `checkout.session.async_payment_succeeded`, `charge.refunded`, `charge.dispute.created` and `charge.dispute.closed`.
-2. Set the five values above, and email (`AEC_SMTP_HOST` and the rest) so buyers are sent their link. Restart, and run the go-live check.
+2. Set the five values above, and email (`AEC_SMTP_HOST` and the rest) so buyers are sent their link, all in `.env`. Run
+   the same `docker compose ... up -d` command as for the first start, which recreates the API with them (a plain restart keeps
+   the old ones), then the go-live check.
 3. Buy one with a [Stripe test card](https://docs.stripe.com/testing), download it, refund it in Stripe, and see the download close.
-4. Switch both Stripe values to the live ones.
+4. Switch both Stripe values to the live ones and run `up -d` again. The go-live check warns while a test key is still in use.
+   Then buy one yourself with a real card and refund it.
 
 How it behaves:
 
 - Buyers pay on Stripe's page, so no card number reaches this server. They get a private link, not an account. Anyone with the
   link can download, and it can be mailed again to the address that paid.
 - If any value is missing, the full package is held back and cannot be bought. It is never given away by mistake.
-- A full refund closes the download. A disputed payment puts it on hold until the bank decides.
+- Every visit to a link asks Stripe how the order stands, so a missed message heals itself. A full refund closes the download. A disputed payment puts it on hold until the bank decides.
 - Changing `AEC_AUTH_SECRET` breaks every link already sent. Buyers can have theirs mailed again from the start page.
 - The bought package is kept in object storage under `start-orders/`, so include that in backups.
 - People who can sign in can still generate models in projects. Keep sign-up closed on a server that sells.
-- Orders hold the buyer's email address, the lot and the price. Orders nobody paid for are deleted after 30 days.
-- Sales tax is not worked out. Ask an accountant whether you have to collect it, and turn on Stripe Tax if so.
+- Orders hold the buyer's email address, the lot and the price. Orders that Stripe says ran out unpaid are deleted after 30 days.
+- **Sales tax is not collected**, and turning on Stripe Tax in the dashboard does not change that: this checkout does not ask for
+  it. Ask an accountant whether you owe it before you sell.
 
 ## Auth & roles (RBAC)
 Project-scoped roles, least→most: **viewer < reviewer < editor < admin** (`rbac.py`).

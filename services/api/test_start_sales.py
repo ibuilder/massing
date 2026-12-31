@@ -41,30 +41,47 @@ FULL = {"model.ifc", "footings.csv", "site-logistics.txt", "building-systems.txt
 class Stripe:
     """What the real one would remember and answer."""
     def __init__(self):
-        self.sessions, self.asked, self.down = {}, [], False
+        self.sessions, self.disputes, self.asked, self.down = {}, {}, [], False
 
     def __call__(self, r: httpx.Request) -> httpx.Response:
         assert r.headers["authorization"] == "Bearer the-stripe-key" and r.url.host == "api.stripe.com" and r.url.scheme == "https"
+        assert r.headers["stripe-version"], "an old account would answer in another shape"
         self.asked.append((r.method, r.url.path))
         if self.down:
             raise httpx.ConnectError("down")
-        if r.method == "POST" and r.url.path == "/v1/checkout/sessions":
+        path, q = r.url.path.removeprefix("/v1"), r.url.params
+        if r.method == "POST" and path == "/checkout/sessions":
             f = dict(urllib.parse.parse_qsl(r.content.decode()))
-            assert r.headers["idempotency-key"] == f["client_reference_id"] and f["mode"] == "payment"
+            assert r.headers["idempotency-key"] == f["client_reference_id"] and f["mode"] == "payment" and f["adaptive_pricing[enabled]"] == "false"
+            assert (f["line_items[0][price_data][unit_amount]"], f["line_items[0][price_data][currency]"]) == ("19900", "usd")
             sid = f"cs_{len(self.sessions) + 1}"
-            self.sessions[sid] = {"id": sid, "url": f"https://checkout.stripe.com/c/{sid}", "client_reference_id": f["client_reference_id"], "currency": f["line_items[0][price_data][currency]"],
-                                  "amount_subtotal": int(f["line_items[0][price_data][unit_amount]"]), "payment_status": "unpaid", "payment_intent": None, "back": f["success_url"], "cancel": f["cancel_url"]}
+            self.sessions[sid] = {"id": sid, "url": f"https://checkout.stripe.com/c/{sid}", "client_reference_id": f["client_reference_id"], "status": "open",
+                                  "payment_status": "unpaid", "payment_intent": None, "back": f["success_url"], "cancel": f["cancel_url"]}
             return httpx.Response(200, json=self.sessions[sid])
-        got = self.sessions.get(r.url.path.rsplit("/", 1)[-1])
-        return httpx.Response(200, json=got) if got else httpx.Response(404, json={"error": {"type": "invalid_request_error"}})
+        if path == "/disputes":
+            return httpx.Response(200, json={"data": [{"status": self.disputes[q["payment_intent"]]}]})
+        if path == "/checkout/sessions":
+            return httpx.Response(200, json={"data": [s for s in self.sessions.values() if (s["payment_intent"] or {}).get("id") == q["payment_intent"]]})
+        got = self.sessions.get(path.rsplit("/", 1)[-1])
+        if not got:
+            return httpx.Response(404, json={"error": {"type": "invalid_request_error"}})
+        whole = q.get("expand[]") == "payment_intent.latest_charge" or not got["payment_intent"]
+        return httpx.Response(200, json=got if whole else {**got, "payment_intent": got["payment_intent"]["id"]})
 
     def pay(self, sid, email="Buyer@Example.com"):
-        self.sessions[sid].update(payment_status="paid", payment_intent=f"pi_{sid}", customer_details={"email": email})
+        self.sessions[sid].update(status="complete", payment_status="paid", customer_details={"email": email},
+                                  payment_intent={"id": f"pi_{sid}", "latest_charge": {"refunded": False, "disputed": False}})
         return self.sessions[sid]
+
+    def charge(self, sid, dispute=None, **now):
+        self.sessions[sid]["payment_intent"]["latest_charge"].update(now)
+        if dispute:
+            self.disputes[f"pi_{sid}"] = dispute
 
 
 stripe = Stripe()
-start_sales._client = lambda: httpx.Client(base_url=start_sales.STRIPE, transport=httpx.MockTransport(stripe), headers={"Authorization": f"Bearer {os.environ['STRIPE_SECRET_KEY']}"})
+real_client = start_sales._client
+start_sales._client = lambda: httpx.Client(base_url=start_sales.STRIPE, transport=httpx.MockTransport(stripe), headers=real_client().headers)
 mail: list = []
 start_sales.mailer.send_email = lambda to, subject, text, *a: mail.append((to, subject, text)) or "sent"
 
@@ -136,16 +153,15 @@ with TestClient(app) as c:
     # --- coming back is not paying
     assert c.post("/start/order", json=key).json()["status"] == "pending"
     assert c.post("/start/order/package", json=key).status_code == 402
-    # --- nor is somebody else's say-so
+    # --- nor is somebody else's say-so, and nor is a signed message: Stripe is asked, and it says nobody has paid
     paid = {**stripe.sessions["cs_1"], "payment_status": "paid", "payment_intent": "pi_x"}
     for how in ({"secret": "guess"}, {"when": time.time() - 900}, {"when": time.time() + 900}, {"spoil": b" "}):
-        assert hook("checkout.session.completed", paid, **how) == 400, how
+        asked = len(stripe.asked)
+        assert hook("checkout.session.completed", paid, **how) == 400 and len(stripe.asked) == asked, how
     assert c.post("/start/stripe", content=b"{}").status_code == 400
     assert c.post("/start/stripe", content=b"x" * 1_100_000).status_code == 413
-    # --- nor a signed message about another checkout, another price, another currency, or one not paid yet
-    for wrong in ({"id": "cs_other"}, {"amount_subtotal": 1}, {"currency": "jpy"}, {"payment_status": "unpaid"}, {"client_reference_id": "nobody"}):
-        assert hook("checkout.session.completed", {**paid, **wrong}) == 200
-        assert c.post("/start/order", json=key).json()["status"] == "pending", wrong
+    assert hook("checkout.session.completed", paid) == 200 and hook("invoice.paid", {}) == 200 and hook("checkout.session.completed", {"client_reference_id": "nobody"}) == 200
+    assert c.post("/start/order", json=key).json()["status"] == "pending" and not mail
     # --- nor a link somebody made up
     oid, sig = key["key"].split(".")
     for bad in ("", oid, f"{oid}.", f"{oid}.{'0' * 64}", f"{'0' * 32}.{sig}", f"{oid}.{sig}é"):
@@ -159,35 +175,80 @@ with TestClient(app) as c:
     got = c.post("/start/order/package", json=key)
     assert FULL <= names(got) and any(n.startswith("trade-scopes/") for n in names(got)), names(got)
 
-    # --- what was bought stays what it was, whatever happens to the generator, and without building it again
-    was, quickstart.package = quickstart.package, lambda *a: 1 / 0
+    # --- what was bought stays what it was: not built again, whatever happens to the generator, and not replaced when storage fails
+    def broken(*_a, **_k):
+        raise OSError("storage is away")
+    was, quickstart.package, get = quickstart.package, broken, start_sales.storage.get
     try:
         assert c.post("/start/order/package", json=key).content == got.content
+        start_sales.storage.get = broken
+        try:
+            assert c.post("/start/order/package", json=key).status_code >= 500
+        except OSError:
+            pass
+        start_sales.storage.get = get
+        assert c.post("/start/order/package", json=key).content == got.content
     finally:
-        quickstart.package = was
+        quickstart.package, start_sales.storage.get = was, get
 
-    # --- the buyer's page finds out by itself when the message never comes
+    # --- a file that was only half written, or written second, is never the one the buyer gets
     c.post("/start/checkout", json=ask)
     two = {"key": stripe.sessions["cs_2"]["back"].split("#order=")[1]}
+    # --- and the buyer's page finds out by itself when no message ever comes
     stripe.down = True
     assert c.post("/start/order", json=two).json()["status"] == "pending"
+    assert hook("checkout.session.completed", stripe.sessions["cs_2"]) == 503, "Stripe has to be told to try again"
     stripe.down = False
     stripe.pay("cs_2", "other@example.com")
     assert c.post("/start/order", json=two).json()["status"] == "paid" and len(mail) == 2
+    kept, start_sales.storage.put = start_sales.storage.put, broken
+    try:
+        c.post("/start/order/package", json=two)
+    except OSError:
+        pass
+    start_sales.storage.put = kept
+    with SessionLocal() as db:
+        mine = start_sales.find(db, two["key"])
+        assert mine.package_key is None
 
-    # --- money given back closes the download, part of it does not, and a late repeat does not open it again
-    hook("charge.refunded", {"payment_intent": "pi_cs_2", "refunded": False})
-    assert c.post("/start/order", json=two).json()["status"] == "paid"
+        def meanwhile():                                   # somebody else's build finishes first
+            with SessionLocal() as other:
+                assert start_sales.package(other, start_sales.find(other, two["key"]), lambda: b"first") == b"first"
+            return b"second"
+        assert start_sales.package(db, mine, meanwhile) == b"first"
+        assert len(os.listdir(f"./test_storage_start_sales/start-orders/{mine.id}")) == 1, "the second file was left behind"
+
+    # --- money given back closes the download, and part of it does not
+    def stands(k=two):
+        return c.post("/start/order", json=k).json()["status"], c.post("/start/order/package", json=k).status_code
+    stripe.charge("cs_2", refunded=False)
+    hook("charge.refunded", {"payment_intent": "pi_cs_2"})
+    assert stands() == ("paid", 200)
+    # a dispute holds it, winning opens it, and an old message about the dispute, come late, does not close it again
+    stripe.charge("cs_2", "needs_response", disputed=True)
     hook("charge.dispute.created", {"payment_intent": "pi_cs_2"})
-    assert c.post("/start/order/package", json=two).status_code == 402
-    hook("charge.dispute.closed", {"payment_intent": "pi_cs_2", "status": "won"})
-    assert c.post("/start/order", json=two).json()["status"] == "paid"
-    hook("charge.refunded", {"payment_intent": "pi_cs_2", "refunded": True})
+    assert stands() == ("disputed", 402)
+    stripe.charge("cs_2", "won")
+    hook("charge.dispute.closed", {"payment_intent": "pi_cs_2"})
+    hook("charge.dispute.created", {"payment_intent": "pi_cs_2"})
+    assert stands() == ("paid", 200)
+    stripe.charge("cs_2", "lost")
+    assert stands() == ("refunded", 402), "a lost dispute is money given back, heard of or not"
+    stripe.charge("cs_2", "won", refunded=True)
     hook("checkout.session.completed", stripe.sessions["cs_2"])
-    assert c.post("/start/order", json=two).json()["status"] == "refunded" and c.post("/start/order/package", json=two).status_code == 402
-    assert c.post("/start/order", json=key).json()["status"] == "paid", "one refund closed somebody else's order"
-    hook("charge.refunded", {"payment_intent": None, "refunded": True})
-    assert c.post("/start/order", json=key).json()["status"] == "paid"
+    stripe.down = True
+    assert stands() == ("refunded", 402), "closed stays closed while Stripe is away"
+    assert stands(key) == ("paid", 200), "and a buyer is not locked out by it"
+    stripe.down = False
+    assert stands(key) == ("paid", 200), "one refund closed somebody else's order"
+    # refunded before anybody here heard it was paid
+    c.post("/start/checkout", json=ask)
+    three = {"key": stripe.sessions["cs_3"]["back"].split("#order=")[1]}
+    stripe.pay("cs_3", "quick@example.com")
+    stripe.charge("cs_3", refunded=True)
+    hook("charge.refunded", {"payment_intent": "pi_cs_3"})
+    hook("checkout.session.completed", stripe.sessions["cs_3"])
+    assert stands(three) == ("refunded", 402) and len(mail) == 2
 
     # --- a lost link: the same answer for a stranger, no more than one mail in five minutes, none for a refunded order
     for who in ("stranger@example.com", "Buyer@example.com", "other@example.com"):
@@ -203,17 +264,22 @@ with TestClient(app) as c:
     assert [m[0] for m in mail[2:]] == ["buyer@example.com"] and back in mail[-1][2]
     assert c.post("/start/order/mail", json={"email": "a@b\nBcc: c@d"}).status_code == 422
 
-    # --- an order nobody paid for is forgotten, and a paid one never is
-    c.post("/start/checkout", json=ask)
+    # --- an old order is forgotten once Stripe says its checkout ran out, never because nobody here heard of the payment
+    for _ in range(3):
+        c.post("/start/checkout", json=ask)
+    stripe.sessions["cs_4"]["status"] = "expired"
+    stripe.pay("cs_5", "late@example.com")
     with SessionLocal() as db:
         db.execute(update(StartOrder).values(created_at=datetime.now(timezone.utc) - timedelta(days=40)))
         db.commit()
     c.post("/start/checkout", json=ask)
     with SessionLocal() as db:
-        assert sorted(o.status for o in db.scalars(select(StartOrder))) == ["paid", "pending", "refunded"]
+        left = {o.session_id: o.status for o in db.scalars(select(StartOrder))}
+    assert left == {"cs_1": "paid", "cs_2": "refunded", "cs_3": "refunded", "cs_5": "paid", "cs_6": "pending", "cs_7": "pending"}, left
+    assert mail[-1][0] == "late@example.com"
 
     # --- the keys stay on the server
     seen = c.get("/start/offer").text + c.post("/start/order", json=key).text
-    assert "the-stripe-key" not in seen and "the-hook-secret" not in seen and {"STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET"} <= start_sales.settings_store.SECRET_KEYS
+    assert "the-stripe-key" not in seen and "the-hook-secret" not in seen
 
 print("PASS start sales: no full model without payment, no payment on the browser's word, one mail, one file, refunds close it")

@@ -10,6 +10,7 @@ import datetime
 import json
 import re
 import threading
+from collections.abc import Callable
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, Response
@@ -166,9 +167,18 @@ class MailIn(BaseModel):
 
 
 def _order(db: Session, key: str) -> StartOrder:
-    if order := start_sales.find(db, key):
+    """The order behind a private link, as Stripe says it stands now, or as it was last known when Stripe cannot be reached."""
+    if not (order := start_sales.find(db, key)):
+        raise HTTPException(404, "That link doesn't match an order. Check that all of it was copied.")
+    try:
+        return start_sales.refresh(db, order)
+    except start_sales.NotForSale:
         return order
-    raise HTTPException(404, "That link doesn't match an order. Check that all of it was copied.")
+
+
+def _with_db(do: Callable[[Session], None]) -> None:
+    with SessionLocal() as db:
+        do(db)
 
 
 @router.get("/start/offer")
@@ -178,7 +188,7 @@ def start_offer():
 
 
 @router.post("/start/checkout", dependencies=[Depends(rate_limited("start_checkout", 6))])
-def start_checkout(body: PackageIn, db: Session = Depends(get_db)):
+def start_checkout(body: PackageIn, later: BackgroundTasks, db: Session = Depends(get_db)):
     """The address of the payment page for one option. The building is worked out first, so nobody pays for one that cannot be made."""
     r = _only_offered(body.request)
     if not start_sales.selling():
@@ -191,6 +201,7 @@ def start_checkout(body: PackageIn, db: Session = Depends(get_db)):
         raise HTTPException(422, "That lot and those limits leave no room for a building.") from None
     finally:
         _PLANNING.release()
+    later.add_task(_with_db, start_sales.forget)
     try:
         return {"url": start_sales.checkout(db, _name(body.name), r.model_dump(mode="json"))}
     except start_sales.NotForSale as e:
@@ -201,11 +212,7 @@ def start_checkout(body: PackageIn, db: Session = Depends(get_db)):
 def start_order(body: OrderIn, db: Session = Depends(get_db)):
     """What the holder of a private link bought, and whether it has been paid for."""
     order = _order(db, body.key)
-    try:
-        start_sales.refresh(db, order)
-    except start_sales.NotForSale:
-        pass                                               # still waiting, as far as anybody here knows
-    return {"name": order.name, "status": order.status, "support": start_sales.settings_store.get("START_SUPPORT_EMAIL")}
+    return {"name": order.name, "status": order.status, "support": start_sales.offer()["support"]}
 
 
 @router.post("/start/order/package", dependencies=[Depends(rate_limited("start_package", 6))])
@@ -222,10 +229,7 @@ def start_order_package(body: OrderIn, db: Session = Depends(get_db)):
 @router.post("/start/order/mail", status_code=202, dependencies=[Depends(rate_limited("start_mail", 3))])
 def start_order_mail(body: MailIn, later: BackgroundTasks):
     """Mail the links bought with this address back to it. The answer is the same whether or not there were any."""
-    def send() -> None:
-        with SessionLocal() as db:
-            start_sales.mail_again(db, body.email)
-    later.add_task(send)
+    later.add_task(_with_db, lambda db: start_sales.mail_again(db, body.email))
     return {"ok": True}
 
 
@@ -240,8 +244,8 @@ async def start_stripe(request: Request, stripe_signature: str = Header(default=
     if not start_sales.signed(body, stripe_signature):
         raise HTTPException(400, "bad signature")
 
-    def act() -> None:
-        with SessionLocal() as db:
-            start_sales.heard(db, start_sales.event(body))
-    await run_in_threadpool(act)
+    try:
+        await run_in_threadpool(_with_db, lambda db: start_sales.heard(db, start_sales.event(body)))
+    except start_sales.NotForSale:
+        raise HTTPException(503, "try again later") from None        # and Stripe does
     return {"ok": True}

@@ -29,6 +29,7 @@ def upgrade() -> None:
         sa.Column("session_id", sa.String(), nullable=True),
         sa.Column("payment_id", sa.String(), nullable=True),
         sa.Column("email", sa.String(), nullable=True),
+        sa.Column("package_key", sa.String(), nullable=True),
         sa.Column("downloads", sa.Integer(), nullable=False),
         sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
         sa.Column("paid_at", sa.DateTime(timezone=True), nullable=True),

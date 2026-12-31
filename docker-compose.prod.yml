@@ -72,6 +72,13 @@ services:
       STRIPE_WEBHOOK_SECRET: "${STRIPE_WEBHOOK_SECRET:-}"
       START_PUBLIC_URL: "${START_PUBLIC_URL:-https://${DOMAIN}}"
       START_SUPPORT_EMAIL: "${START_SUPPORT_EMAIL:-}"
+      # Email: buyers are sent their link, and digests go out. Settings in the app win over these.
+      AEC_SMTP_HOST: "${AEC_SMTP_HOST:-}"
+      AEC_SMTP_PORT: "${AEC_SMTP_PORT:-587}"
+      AEC_SMTP_USER: "${AEC_SMTP_USER:-}"
+      AEC_SMTP_PASSWORD: "${AEC_SMTP_PASSWORD:-}"
+      AEC_SMTP_FROM: "${AEC_SMTP_FROM:-}"
+      AEC_SMTP_TLS: "${AEC_SMTP_TLS:-1}"
       # Host-header pinning (opt-in): e.g. "app.example.com,localhost" — include localhost so the
       # container healthcheck and the internal nginx proxy keep working. Empty = no restriction.
       AEC_ALLOWED_HOSTS: "${AEC_ALLOWED_HOSTS:-}"
