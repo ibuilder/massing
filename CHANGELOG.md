@@ -43,6 +43,10 @@ two stories or 30 ft below the work.
   ones an engineer has to strengthen or move. Every beam is at least 16 in. deep to make room.
 - What no hole can let through is counted on the sheets. Across 103 test buildings that is none in 9 of 10, and never more than about 1 piece in 100.
 
+**Fixed: some steel beams along the outside walls were too light**, by up to 11%. The floor and the wall reach about a foot past
+the outer columns, and that strip was left out of the sizes. Beams are now also checked for the beams that land on them, where
+they land. Frames get about 1% heavier.
+
 **Added: `steel` on the massing generator**, off by default. It needs planned apartments along a corridor and a core. Also 32 more wide-flange sections in the steel catalog.
 
 **Changed: the website and README** now say what the start page draws beyond the floor plan.
