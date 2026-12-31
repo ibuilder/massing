@@ -6,6 +6,114 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### MARKER-WORDED — the same staleness spelled in words, and why the rule stays narrow
+
+Pulling MARKER-OFFLINE's thread found **RMW-LOCKBOUND**, whose entry's own parenthetical reads
+*"opened 2026-09-14, **CLOSED 2026-09-24**. Gated by `services/api/test_pid_lock_bound.py`"* — with no
+✅ anywhere. `marked_open` therefore still called it open, and the gate it cites passes (verified:
+exit 0, `the acquisition sets a lock timeout at all`). A third finished item on the open list, in a
+spelling the new check cannot see. *A defect the analyser cannot spell is invisible to it and reads
+exactly like an absent one.* It now carries ✅ on its heading line.
+
+**The obvious widening — accept CLOSED/SHIPPED/COMPLETE as closure too — was measured and REFUSED.**
+Twelve open-marked entries have a doneness word in their heading paragraph, and **one** of the twelve
+is genuine:
+
+| what the paragraph says | items | genuine? |
+|---|---|---|
+| `CLOSED 2026-09-24`, gate cited | RMW-LOCKBOUND | **yes** |
+| `①②③④⑤ shipped`, `money half CLOSED`, `②–⓾ … have shipped`, slices by version | R22-ENTITLEMENT · R43-MASSINGBILL-CORE · SCALE-SEAM · R24-FIELD-MODE · R24-REPORTS-BY-MOMENT · R39-DECOMP-VIEWER | no — part done, which is what ◧ and 🟡 mean |
+| the word in prose about something else | ROADMAP-TRIM ("most of this file is closed work") · DEAD-FIELD · CMMS-OPS | no |
+| not an item — a prose bullet the code shape matched | "A closed-access … paper" · ORPHANED | no |
+
+Eleven exemptions for one find, and *a rule that needs an exemption list is a rule whose population is
+wrong* — what VERDICT-COVERAGE paid to learn when coverage-ish WORDS returned 24 candidates of mostly
+unrelated senses. The distinction that makes the narrow rule sound: **✅ is a claim about the ITEM; a
+word is a claim about whatever sentence it sits in**, and most of these items really are part-built. So
+the gate keeps the marker rule and RMW-LOCKBOUND was corrected by hand.
+
+### DONE-WHEN-UNASKED — a gate line that said "its gate agrees" without asking the gate
+
+Found while checking whether RMW-LOCKBOUND was worth registering in `DONE_WHEN`, and it is not — which
+is how this surfaced. For an item the roadmap marks closed, the loop prints an unconditional `True`
+and `continue`s; `done()` is **never called**. The label nonetheless read *"{code} is closed in the
+roadmap and its gate agrees"*, with the gate's description printed beside it as detail. Seven lines a
+run asserting a measurement that had not happened — the move CLAUDE.md note 13 records about
+`cross_process_status()`, which reports the DIALECT and had its label narrowed to match.
+
+**Narrowed rather than strengthened, and the choice is measured.** Evaluating the predicate for closed
+items costs **30.6s** per run (timed: 13.3s + 9.6s + 5.2s + 1.4s + 0.7s + 0.4s across six distinct
+gates) and buys nothing, because all six are themselves in `run_tests.py`'s `TESTS` manifest — so work
+that regresses under a ✅ reds that gate directly in the same suite. *A check is worth its cost where
+it is the ONLY one*, and here it is the second. What this file uniquely sees is the other direction, an
+item still marked OPEN whose gate says the work is done, and that branch does run the predicate.
+
+### MARKER-OFFLINE — two finished items read as open work, in both parsers at once
+
+`docs/roadmap.md` carried **two conventions** for an item's status marker, and every reader
+understood only one. `test_roadmap_status.marked_open` matches a bullet up to the item code and asks
+whether that span holds a ✅, so a closure written *after* the code — on a continuation line, or later
+on the same line — is invisible. Two items shipped that way and had sat there since **2026-09-13**:
+
+| item | heading line | where the ✅ actually was |
+|---|---|---|
+| SYSTEM-COLUMN-PHANTOM | `- **SYSTEM-COLUMN-PHANTOM — …` | line 2: `— **✅ CLOSED 2026-09-13**, gated by …` |
+| COURT-SPLIT | `- **COURT-SPLIT — …` | line 2: `— **✅ CLOSED 2026-09-13**, gated by …` |
+
+Both read `marked_open=True` — **open work** — while their own entries, their lane-table cells and
+their shipped gates (`services/api/test_system_columns.py`,
+`services/api/test_court_primary.py`) all said CLOSED. This is the cost
+`services/api/test_gap_records.py` exists to stop and the direction it names as the expensive one:
+*a stale OPEN costs more than a stale CLOSED*, because the roadmap's ranking sends the next reader at
+finished work. It sent this one — they were found by walking the open list looking for something to
+build.
+
+**`apps/web/src/shell/roadmapLanes.test.ts` shares the blind spot line for line.** Its `itemCodes()`
+iterates lines and skips on `l.includes("✅")`, so the same two entries sat in its open population
+too; nothing went red because their lane cells carry `**CLOSED**` notes, which its stale-cell check
+accepts. The Python gate's docstring says it *mirrors* that file, and the mirroring included the bug —
+*two derivations that share a failure mode are one derivation*, the defect
+`services/api/test_schema_types_agree.py` names about its own parity check.
+
+**The repair is NOT a wider predicate, and the reason is this repository's own doctrine.** The
+all-negated verdict gate reads its marker "from the contiguous comment block above the key and nowhere
+else", because a marker further off "would let one declaration bless every later verdict"; the TS gate
+states flatly that *the item marker is the authority*. A ✅ deep in a 40-line entry would bless that
+entry's whole body. So the second convention is **forbidden rather than parsed** — the two entries now
+carry `- ✅ **CODE` like the other 99 closed-and-unarchived items, and both readers stay correct with
+neither one changed.
+
+The new check in `services/api/test_roadmap_status.py` reports any entry whose heading line lacks the
+marker while the entry declares one where no parser looks. Its looseness is deliberate and does **not**
+generalise: this predicate decides what to REPORT as a violation, so a false positive reds the build
+and somebody looks, where the same looseness inside `marked_open` would invent a closure and go quiet.
+*The direction a predicate fails in is what decides how loose it may be.*
+
+Proved by mutation, not by reading:
+
+- **the real pre-fix file** → exit 1, naming `SYSTEM-COLUMN-PHANTOM (L396)` and `COURT-SPLIT (L438)`.
+  The replay fixture is frozen inline rather than fetched with `git show`, because
+  `test_gap_records.py` paid for a proof-of-reach that worked locally and failed in CI's shallow
+  checkout.
+- **moving the ✅ onto the heading line** → silent, so it is the convention under test and not merely
+  a ✅ somewhere in the entry.
+- **deleting the paragraph walk's stop at the next heading** → exit 1, reporting `SPRINT`,
+  `PHOTO-PIN`, `CMMS-OPS`, `A2`. That is the exact false-positive set this check's own first draft
+  produced: bullets in the parked bands sit with no blank line between them, so the walk ran into the
+  *next* item's ✅. *A wrong question returns a confident number*, and that one came with four codes
+  attached, which reads as evidence — so the self-test names the walk, not the codes.
+- **the one-line form** (`— **✅ CLOSED**` trailing the code on the heading line) is covered too. It
+  measures **0** in the tree today, so covering it costs no exemption — the bound
+  `services/api/test_route_shadow.py` measured before widening its own probe.
+
+A precondition sits beside the verdict: the scan must have walked **more than 100** heading paragraphs
+(209 today). A heading regex that has stopped matching the file reports a clean tree in the same words
+as a clean tree.
+
+No new gate file: this is a marker-correctness question and `test_roadmap_status.py` already owns
+"does an item's marker agree with reality", so the check lands beside its LOOSE-vs-STRICT parity
+check rather than as a nineteenth entry in `CLAUDE.md`.
+
 ### FOUND-EXACT — an exact float comparison on a value that is not reproducible
 
 `services/data/test_foundation_layout.py:173` asserted that adding a foundation changes nothing in the

@@ -393,8 +393,8 @@ are now spent for this round. The honest next action for this band is therefore 
 immediately: it is to pick the next axis deliberately when the surface has moved again — the
 concurrency record names the specific thing to watch, a fourth sign-in path.
 
-- **SYSTEM-COLUMN-PHANTOM — two names in `SYSTEM_COLUMNS` exist on no register table, and asking
-  for one is a 500** — **✅ CLOSED 2026-09-13**, gated by `services/api/test_system_columns.py`
+- ✅ **SYSTEM-COLUMN-PHANTOM — two names in `SYSTEM_COLUMNS` exist on no register table, and asking
+  for one is a 500** — **CLOSED 2026-09-13**, gated by `services/api/test_system_columns.py`
   *(XS — Lane C; found 2026-09-13 while resolving a JSON-NULL-CLASS exemption)*
 
   `modules_query.SYSTEM_COLUMNS` is `{workflow_state, created_at, updated_at, ref, assignee,
@@ -435,8 +435,8 @@ concurrency record names the specific thing to watch, a fourth sign-in path.
   `rfi.register` both read it and got a permanent `None` for `avg_days_to_close` (fixed 2026-08).
   *The same wrong name is not the same severity in two places, and the loud one was found last.*
 
-- **COURT-SPLIT — the register screen and every server-side report disagree about whose court a
-  record is in, on 10 states across 9 modules** — **✅ CLOSED 2026-09-13**, gated by
+- ✅ **COURT-SPLIT — the register screen and every server-side report disagree about whose court a
+  record is in, on 10 states across 9 modules** — **CLOSED 2026-09-13**, gated by
   `services/api/test_court_primary.py` *(S — Lane C)*
 
   Ball-in-court is computed twice, from the same workflow transitions, by two different rules.
@@ -6751,7 +6751,7 @@ instances:
   `converter: python` and a 694-byte fragment that decompresses to 1,424 bytes with a valid
   flatbuffer root — without it, the first mutation could have been failing for an unrelated reason.
 
-- **RMW-LOCKBOUND — a writer that waits for a project lock never gave up** *(M — **Lane C**; opened
+- ✅ **RMW-LOCKBOUND — a writer that waits for a project lock never gave up** *(M — **Lane C**; opened
   2026-09-14, **CLOSED 2026-09-24**. Gated by `services/api/test_pid_lock_bound.py`)*
 
   `pid_lock.mutating` takes `pg_advisory_lock`, which blocks until the holder releases and has no
