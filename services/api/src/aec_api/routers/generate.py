@@ -66,6 +66,7 @@ class MassingIn(BaseModel):
     rooms: bool = Field(default=False)                        # lay out rooms in each corridor, walk-up or compact apartment
     foundation: bool = Field(default=False)                   # footings, foundation walls, elevator pit, roof, parapet, bulkheads
     logistics: bool = Field(default=False)                    # fence, shed, pump and crane, fire access and utility lines, on an assumed street
+    systems: bool = Field(default=False)                      # pipes, sprinklers, ducts and feeders to every apartment, with a ground-floor lobby and service room
     soil_tsf: float = Field(default=3.0, ge=0.5, le=60)       # assumed soil bearing, tons per sq ft (3 = medium sand, NYC BC Table 1806.1)
     parking: int = Field(default=0, ge=0, le=2000)            # surface parking stalls as real IfcSpaces (A2)
     ground_use: Literal["", "retail", "cafe", "office"] = ""  # a shop, cafe or office at street level
@@ -335,6 +336,7 @@ def generate_massing(pid: str, body: MassingIn, db: Session = Depends(get_db),
 
         rec = _structure_and_units(metrics, body)
         _write_ifc(metrics, rec, body, str(staged), body.name)
+        _slim(metrics)
         walkup = body.units and body.unit_layout == "walkup"       # one stair, no lift, no columns
         compact = body.units and body.unit_layout == "compact"     # its own walls, columns and lift
         metrics["framed"] = body.frame and not walkup and not compact
@@ -553,6 +555,8 @@ def _structure_and_units(metrics: dict, body: MassingIn) -> dict:
         add_foundation(metrics, plans, rec, body)
     if body.logistics:
         add_logistics(metrics, plans, rec, body)
+    if body.systems:
+        add_systems(metrics, plans, rec, body)
     return rec
 
 
@@ -594,10 +598,39 @@ def _add_services(metrics: dict, plans: list | None, top_m: float, nyc: bool) ->
         lot=rects["lot"], bldg=rects["building"], floors=metrics["floors"], f2f=float(metrics["floor_to_floor"]), nyc=nyc, top_m=top_m,
         units=len(homes) or metrics["units"], baths=sum((u.get("rooms") or {}).get("baths") or 1 for u in homes) or metrics["units"],
         homes_m2=sum(unit_area(u) for u in homes) or float(metrics["net_sellable_m2"]), gross_m2=float(metrics["buildable_gfa_m2"]),
-        lift=not (plans and plans[0].get("walkup")), bulkheads=found.get("bulkheads"), footings=found.get("footings"))
+        lift=not (plans and plans[0].get("walkup")), bulkheads=found.get("bulkheads"), footings=found.get("footings"),
+        room=tuple(plans[0]["service"]["front"]) if plans and (plans[0].get("service") or {}).get("front") else None)
     if screen := metrics.get("code_screen"):
         from .. import nyc_code_screen
         nyc_code_screen.add_services(screen, metrics["services"])
+
+
+def _slim(metrics: dict) -> dict:
+    """The routed systems without their thousands of pieces, which are in the model: a reply and an audit row need the counts."""
+    if s := metrics.get("systems"):
+        metrics["systems"] = {k: v for k, v in s.items() if k not in ("runs", "gear")}
+    return metrics
+
+
+def add_systems(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -> None:
+    """Route the pipes, sprinklers, ducts and feeders and put them in `metrics`, where the model writer reads them. They
+    start where the utility lines come in, so the logistics plan comes first."""
+    from aec_data import frame_layout, systems_layout  # type: ignore
+    s, found = metrics.get("services"), metrics.get("foundation") or {}
+    if not s or not body.rooms or not plans or not (plans[0].get("walkup") or plans[0].get("compact") or plans[0].get("core")):
+        raise HTTPException(422, "Building systems need planned apartments with rooms, a service core and the site logistics plan. "
+                                 "Turn on units, rooms, core and logistics.")
+    if not any("rooms" in u for p in plans for u in p["units"]):
+        plans = _with_rooms(metrics, plans, rec, body)
+    columns: list = []
+    fw, fd = float(metrics["plate_w"]), float(metrics["plate_d"])
+    if body.frame and not plans[0].get("walkup") and not plans[0].get("compact"):
+        side = max(c["side_mm"] for c in rec["column_schedule"]) / 1000
+        columns = frame_layout.column_boxes(frame_layout.plan_frame(fw, fd, plans, bay=body.bay_m, side=side), side)
+    metrics["systems"] = systems_layout.design(
+        plans, fw=fw, fd=fd, f2f=float(metrics["floor_to_floor"]), slab_m=rec["members_mm"]["slab"] / 1000,
+        lines={n["kind"]: n["x"] for n in s["lines"]}, columns=columns, bulkheads=found.get("bulkheads"),
+        roof_paths=[tuple(p) for p in (s["roof"] or {}).get("paths") or [] if p], amps=s["electric"]["amps"], standpipe=bool(s["fire"]["standpipe"]))
 
 
 def add_foundation(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -> None:
@@ -776,8 +809,8 @@ def _write_ifc(metrics: dict, rec: dict, body: MassingIn, path: str, name: str) 
     generate_ifc(metrics, path, name=name, frame=body.frame, bay=body.bay_m, units=body.units,
                  envelope=body.envelope, wwr=body.wwr, core=body.core, unit_layout=body.unit_layout,
                  members=members, rooms=body.rooms, foundation=metrics.get("foundation"),
-                 parking=body.parking, parcel_polygon=metrics.get("buildable_polygon"),
-                 ground_use=body.ground_use)
+                 systems=metrics.get("systems"), parking=body.parking,
+                 parcel_polygon=metrics.get("buildable_polygon"), ground_use=body.ground_use)
 
 
 def compute_massing_only(body: MassingIn) -> dict:
@@ -785,7 +818,7 @@ def compute_massing_only(body: MassingIn) -> dict:
     metrics = compute_massing(body.model_dump())
     if body.shape != "dome":
         _structure_and_units(metrics, body)
-    return metrics
+    return _slim(metrics)
 
 
 @router.post("/projects/{pid}/model/ensure")

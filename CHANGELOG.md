@@ -203,7 +203,33 @@ true 26.7 m. Across 51 limits tested the old rule described an over-height build
 **A shop is refused where it does not fit, by name and with a reason.** An 18 or 20 ft frontage leaves under 3.1 m
 beside the stair and is turned down; 25 ft and up is fine. Parking at street level is still not drawn and still says
 so — structured parking needs a curb cut, a drive aisle and a ramp.
+### SYSTEMS — pipes, sprinklers, ducts and feeders inside the building
+
+**Added: building systems** in the model, the drawings and on the start page. They run from the utility lines at the front wall
+to every bath, kitchen and apartment, and take the place of the stand-in risers and mains.
+- Drains, cold and hot water, sprinklers on every floor, a heat pump and a ventilator in each apartment with its unit on the
+  roof, and an electric feeder and panel for each apartment. Nothing runs through a stair or an elevator but the fire riser.
+- First sizes from the New York City plumbing and mechanical codes and the sprinkler pipe schedule.
+- Four new sheets (plumbing, sprinklers, heating and cooling, electric feeders) and a notes file in the package.
+- A see-through "Pipes and ducts" view on the start page, where each system can be hidden.
+- Each system is a system of its own in the model, with its own color and material, so sprinkler pipe counts for the sprinkler trade.
+- **What is not done is said on every sheet**: fittings, valves, vents, slopes, lights and wiring are not drawn, pressure and heat
+  loss are not calculated, and it counts the pieces that still touch another system: about one in nine.
+
+**Added: a lobby and a room for meters, main switch and the water and fire entries** on the ground floor of corridor and compact
+buildings made with `systems`, in place of the apartment beside the way in. It says what the room needs when it is too small, or when there is none.
+
+**Added: `systems` on the massing generator**, off by default. It needs units, rooms, a core and the logistics plan.
+
 ### Fixes
+
+**Fixed: steel beams were drawn as solid 300 x 500 mm blocks.** `add_steel_beam` now sweeps the real W-shape, as columns
+already did, so weights and clashes read from the model are right. Beams already in a model stay as they are. A section with
+no listed dimensions is now refused with the list of those available. It used to be labelled with the name asked for but drawn
+as something else: a W12x26 for a column, the block for a beam.
+
+**Fixed: `add_covering` wrote an empty property set.** It now records the finish when a
+material is given, and whether the covering is external when `is_external` is given.
 
 **Fixed: generated apartments were checked as offices.** The generator wrote no occupancy, so the code check assumed Business
 at 150 sq ft a person. A building generated with units now states Residential on each apartment and on the building, which
@@ -259,7 +285,7 @@ permits and agreements to get.
 - The stormwater tank and release rate under New York's 2022 rule for combined sewers.
 - How high a 100 ft ladder reaches from the street, whether the building needs a standpipe, how near a hydrant must be, and a clear
   6 ft path across the roof between the stairs. It says which lines run into the front footing.
-- **Mains, hydrants and street pressure are not known**, and the floor plans do not hold a meter or electric room yet.
+- **Mains, hydrants and street pressure are not known**.
 
 **Fixed: the New York check on how far the entrance sits from the street** counted from the lot line. The rule counts from the curb,
 so it now adds the sidewalk, assumed 13 ft wide.

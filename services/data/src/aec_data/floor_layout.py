@@ -132,6 +132,35 @@ def plan_floor(fw: float, fd: float, n: int, *, core: bool = False, lat_core: di
             "core": core_rect, "stair2": stair}
 
 
+LOBBY_W, SERVICE_W = 2.0, 1.8          # the way in from the street, and the least room worth having for meters
+
+
+def with_ground_rooms(plan: dict[str, Any], fw: float, fd: float) -> dict[str, Any]:
+    """The same floor at street level: its front apartment beside stair 2 becomes a lobby and a room for the meters,
+    pumps and electric gear. The walls stay where they are on every floor, so the frame does not change. A floor whose
+    front apartment is too narrow for both, or is the only one, stays as it is."""
+    at = next((i for i, u in enumerate(plan["units"]) if u["cy"] < 0), None)
+    if at is None or len(plan["units"]) < 2 or plan["units"][at]["w"] < LOBBY_W + PARTITION + SERVICE_W:
+        return plan
+    u = plan["units"][at]
+    x0, x1, y0, y1 = u["cx"] - u["w"] / 2, u["cx"] + u["w"] / 2, u["cy"] - u["d"] / 2, u["cy"] + u["d"] / 2
+    door = next(d for d in plan["doors"] if d["unit"] == at + 1)
+    # the lobby takes the end the old door is in, and the service room opens off the lobby
+    left = door["x"] < (x0 + x1) / 2
+    split = x0 + LOBBY_W + PARTITION / 2 if left else x1 - LOBBY_W - PARTITION / 2
+    lobby = (x0, split - PARTITION / 2) if left else (split + PARTITION / 2, x1)
+    room = (split + PARTITION / 2, x1) if left else (x0, split - PARTITION / 2)
+
+    def box(a: float, b: float) -> dict[str, Any]:
+        return {"cx": (a + b) / 2, "cy": u["cy"], "w": b - a, "d": u["d"], "front": (a, b)}
+    doors = [{**d, "unit": d["unit"] - (d["unit"] > at + 1)} for d in plan["doors"] if d is not door]
+    doors += [{**door, "unit": 0, "name": "Lobby door"},
+              {"wall": len(plan["walls"]), "x": split, "y": y0 + (y1 - y0) * 0.6, "unit": 0, "name": "Services door"}]
+    return {**plan, "units": plan["units"][:at] + plan["units"][at + 1:], "doors": doors,
+            "walls": [*plan["walls"], (split, -fd / 2 + EXT_WALL / 2, split, -plan["corridor_w"] / 2 - PARTITION / 2)],
+            "entry": box(*lobby), "service": box(*room)}
+
+
 def unit_area(u: dict) -> float:
     """Net floor area of a planned apartment. A walk-up's can step around the stair, so its box overstates it."""
     return float(u.get("area") or u["w"] * u["d"])
@@ -161,10 +190,20 @@ def plan_floors(metrics: dict, *, core: bool = False, lat_core: dict | None = No
             return []                      # the caller asked for a use this building cannot hold
         above = [plan_floor(fw, fd, n, core=core, lat_core=lat_core, core_wall=core_wall,
                             target_unit_m2=target) for n in _split(program, floors - 1)]
+        # `with_ground_rooms` is deliberately NOT applied on this path, and applying it would change
+        # nothing: it works by converting a front APARTMENT into a lobby plus a meter room, and
+        # `plan_ground` returns `units: []`, so its own guard hands the plan back untouched. Measured
+        # against the module, not assumed. The consequence is worth naming rather than hiding -- a
+        # street-level shop floor carries NO meter room, while an ordinary ground floor now does. The
+        # shop plan has its own lobby and a stockroom, so nothing is misplaced; the gear simply has
+        # nowhere declared to go on that floor.
         return [ground_layout.plan_ground(fw, fd, use=ground_use, lat_core=lat_core,
                                           core_wall=core_wall), *above]
-    return [plan_floor(fw, fd, n, core=core, lat_core=lat_core, core_wall=core_wall, target_unit_m2=target)
-            for n in _split(program, floors)]
+    plans = [plan_floor(fw, fd, n, core=core, lat_core=lat_core, core_wall=core_wall, target_unit_m2=target)
+             for n in _split(program, floors)]
+    if metrics.get("ground_rooms") and core:
+        plans[0] = with_ground_rooms(plans[0], fw, fd)
+    return plans
 
 
 def uses_corridor(unit_layout: str, core: bool) -> bool:
@@ -242,6 +281,7 @@ def outline(fw: float, fd: float, plan: dict[str, Any]) -> dict[str, Any]:
     walls[-4]["doors"] = [{"at": [round(parts[k]["cx"], 3), y0], "w": DOOR_W} for k in ("stair1", "lift")]
     half = plan["corridor_w"] / 2
     return {"units": [{"rect": rect(u), "area_m2": round(u["w"] * u["d"], 1)} for u in plan["units"]],
+            "entry": rect(plan["entry"]) if plan.get("entry") else None, "service": rect(plan["service"]) if plan.get("service") else None,
             "corridor": [round(v, 3) for v in (EXT_WALL / 2 - fw / 2, -half, fw / 2 - EXT_WALL / 2, half)],
             "core": [x0, y0, x1, y1], "lift": rect(parts["lift"]),
             "stairs": [rect(parts["stair1"]), rect(plan["stair2"])], "walls": walls}

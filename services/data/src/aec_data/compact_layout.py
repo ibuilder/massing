@@ -142,7 +142,7 @@ def _strip(fw: float, fd: float, n: int, ground: bool, stairs: int, f2f: float) 
     entry = service = None
     if ground:
         entry = _box(px0, street, right if lone else px1, hall0 - P if lone and stairs == 1 else hall0)
-        service = _box(left, street, sx, lift0 - P)
+        service = {**_box(left, street, sx, lift0 - P), "front": (left, sx)}
         f_bands = [(street, hall1 if stairs == 1 else split - P / 2, px1 + P, right)]
         if lone and stairs == 2:                           # the back apartment takes the whole flank
             entry = _box(px0, street, right, lift0 - P)
@@ -222,10 +222,10 @@ def _flights(shaft: dict, stairs: int) -> list[dict[str, float]]:
     return [_box(x0, y0, x1, shaft["cy"] - P / 2), _box(x0, shaft["cy"] + P / 2, x1, y1)]
 
 
-def _centre(fw: float, fd: float, n: int, ground: bool, stairs: int, f2f: float) -> dict[str, Any] | None:
+def _centre(fw: float, fd: float, n: int, ground: bool, stairs: int, f2f: float, rooms: bool = False) -> dict[str, Any] | None:
     """A short hall across the middle, lift on its street side, stair behind it. Three to five apartments:
     two at the street and one or two behind, or three and two. The ground floor has the way in instead of the
-    middle street apartment, and a services room where the space left of it is too narrow to live in."""
+    middle street apartment, and a services room where the space left of it is too narrow to live in, or `rooms` asks for one."""
     if not 3 <= n <= 5:
         return None
     left, right, street, back = _frame(fw, fd)
@@ -307,7 +307,7 @@ def _centre(fw: float, fd: float, n: int, ground: bool, stairs: int, f2f: float)
 
     if ground:
         entry = _box(way0, street, way1, hall0)
-        if way0 - P - left >= MIN_UNIT_W:
+        if way0 - P - left >= MIN_UNIT_W and not rooms:
             put(_unit([(street, hall0 - P, left, way0 - P), *beside_l], fw, -1), way, x_way, hall0 - P - DOOR_ROOM - 0.3)
         else:
             u = _unit([(street, hall0 - P, left, way0 - P), *beside_l], fw, -1)
@@ -379,7 +379,7 @@ def plan_floors(metrics: dict, program: int, target: float) -> list[dict[str, An
     made = _typical(fw, fd, floors, max(1, math.ceil(program / floors)), target, f2f)
     assert made
     make, n, plan = made
-    ground = make(fw, fd, n, True, exits(fw, fd, floors), f2f)
+    ground = make(fw, fd, n, True, exits(fw, fd, floors), f2f, **({"rooms": True} if make is _centre and metrics.get("ground_rooms") else {}))
     return [{**ground, "columns": plan["columns"]}] + [plan] * (floors - 1)
 
 

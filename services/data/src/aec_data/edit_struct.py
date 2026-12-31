@@ -338,7 +338,7 @@ def add_beam(model: ifcopenshell.file, start, end, width: float = 0.3, depth: fl
     matrix = np.array([[-dy, 0, dx, sx], [dx, 0, dy, sy],
                        [0, 1, 0, elev], [0, 0, 0, 1]], dtype=float)
     ifcopenshell.api.run("geometry.edit_object_placement", model, product=beam, matrix=matrix)
-    profile = _rect_profile(model, float(width), float(depth))
+    profile = profile or _rect_profile(model, float(width), float(depth))
     rep = ifcopenshell.api.run("geometry.add_profile_representation", model, context=body, profile=profile, depth=length)
     ifcopenshell.api.run("geometry.assign_representation", model, product=beam, representation=rep)
     if st:
@@ -353,6 +353,7 @@ def add_steel_column(model: ifcopenshell.file, point, height: float = 3.0,
                      section: str = "W12x26", storey: str | None = None) -> str:
     """An IfcColumn with a native parametric AISC W-shape (IfcIShapeProfileDef) extruded to `height`."""
     from . import steel
+    section = steel.section_name(section)
     guid = add_column(model, point, height=height, storey=storey, profile=steel.i_profile(model, section))
     _tag_section(model, guid, section)
     return guid
@@ -362,6 +363,7 @@ def add_steel_beam(model: ifcopenshell.file, start, end, section: str = "W12x26"
                    storey: str | None = None) -> str:
     """An IfcBeam with a native parametric AISC W-shape swept along the start→end axis."""
     from . import steel
+    section = steel.section_name(section)
     guid = add_beam(model, start, end, storey=storey, profile=steel.i_profile(model, section))
     _tag_section(model, guid, section)
     return guid

@@ -22,9 +22,10 @@ from .edit_core import (
 
 def add_covering(model: ifcopenshell.file, points, predefined: str = "CEILING",
                  thickness: float = 0.02, material: str | None = None,
-                 storey: str | None = None) -> str:
+                 storey: str | None = None, is_external: bool | None = None) -> str:
     """A thin IfcCovering over a polygon of XY points: a CEILING (hung near the top of the storey),
-    FLOORING (tile/wood at floor level), or CLADDING. Optional finish material."""
+    FLOORING (tile/wood at floor level), or CLADDING. Optional finish material.
+    `is_external` is recorded only when given: cladding can be indoors and a ceiling can be a soffit."""
     import ifcopenshell.util.unit as uunit
     import numpy as np
 
@@ -56,7 +57,10 @@ def add_covering(model: ifcopenshell.file, points, predefined: str = "CEILING",
             ifcopenshell.api.run("material.assign_material", model, products=[cov], material=mat)
         except Exception:                             # noqa: BLE001 — material assignment best-effort
             pass
-    ifcopenshell.api.run("pset.add_pset", model, product=cov, name="Pset_CoveringCommon")
+    known = {k: v for k, v in (("IsExternal", is_external), ("Finish", material)) if v not in (None, "")}
+    if known:
+        ps = ifcopenshell.api.run("pset.add_pset", model, product=cov, name="Pset_CoveringCommon")
+        ifcopenshell.api.run("pset.edit_pset", model, pset=ps, properties=known)
     return cov.GlobalId
 
 

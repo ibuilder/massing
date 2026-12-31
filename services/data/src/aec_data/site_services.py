@@ -135,9 +135,11 @@ def _meets(x: float, radius: float, top: float, bottom: float, front: float, foo
 
 
 def plan(*, lot: Rect, bldg: Rect, floors: int, f2f: float, units: int, baths: int, homes_m2: float, gross_m2: float, lift: bool,
-         top_m: float, bulkheads: list[Rect] | None = None, footings: list[dict] | None = None, nyc: bool = False) -> dict[str, Any]:
+         top_m: float, bulkheads: list[Rect] | None = None, footings: list[dict] | None = None, nyc: bool = False,
+         room: tuple[float, float] | None = None) -> dict[str, Any]:
     """The fire access and utility plan. `lot` and `bldg` are the lot and the building to its outer face, `top_m` the
-    top of the parapet, and `footings` those of `foundation_layout.design`."""
+    top of the parapet, and `footings` those of `foundation_layout.design`. The lines aim for `room`, the ends of the service
+    room along the front wall, when there is one."""
     if lot[2] - lot[0] > MOST_FRONT:
         raise ValueError(f"A fire access and utilities plan covers up to {MOST_FRONT:,.0f} m of street; this lot has {lot[2] - lot[0]:,.0f} m.")
     front, line = bldg[1], lot[1]
@@ -181,9 +183,14 @@ def plan(*, lot: Rect, bldg: Rect, floors: int, f2f: float, units: int, baths: i
             d, cover = size[name] * IN, COVER_DRY if name in ("electric", "data") else COVER_WET
             out.append((name, x0 + off, cover, _meets(x0 + off, d / 2 + 0.05, -cover, -cover - d, front, footings or [])))
         return out
-    tries = min(MOST_STEPS, int(max(0.0, spare) / 0.25)) if footings else 0
+    tries = min(MOST_STEPS, int(max(0.0, spare) / 0.25)) if footings or room else 0
     steps = [first + spare * k / tries for k in range(tries + 1)] if tries else [first]
-    lines = min((crossing(x) for x in steps), key=lambda ls: sum(m == "footing" for *_, m in ls))
+
+    def cost(ls: list[tuple[str, float, float, str]]) -> tuple[float, int]:
+        """Metres the electric and water lines miss the service room by, then the footings run into."""
+        aim = [max(room[0] + 0.15 - x, x - room[1] + 0.15, 0.0) for name, x, *_ in ls if name in ("electric", "water", "fire")] if room else []
+        return round(sum(aim), 2), sum(m == "footing" for *_, m in ls)
+    lines = min((crossing(x) for x in steps), key=cost)
     main = curb - ROADWAY / 2
     for name, x, *_ in lines:
         shapes.append({"kind": name, "line": [round(v, 3) for v in (x, main, x, front + 1.0)], "label": ""})

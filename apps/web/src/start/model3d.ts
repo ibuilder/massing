@@ -5,20 +5,24 @@ import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 
 import type { StartOption } from "../api/entitlements";
 
-export function mountModel(host: HTMLElement, o: StartOption): () => void {
+export interface Model { stop(): void; /** Hide or show one system, by its place in the key. */ show(kind: number, on: boolean): void }
+
+/** With `inside`, the building turns to a pale shell and the pipes, ducts and feeders in it are drawn. */
+export function mountModel(host: HTMLElement, o: StartOption, inside?: StartOption["systems"]): Model {
   const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });     // throws without WebGL
   renderer.setPixelRatio(Math.min(2, window.devicePixelRatio || 1));
   const canvas = renderer.domElement;
   canvas.tabIndex = 0;
   canvas.setAttribute("role", "img");
-  canvas.setAttribute("aria-label", `3D view: ${o.floors} floors, ${o.units} apartments. Drag to turn it.`);
+  canvas.setAttribute("aria-label", `3D view: ${inside ? "the pipes, ducts and feeders inside" : `${o.floors} floors, ${o.units} apartments`}. Drag to turn it.`);
   host.replaceChildren(canvas);
 
   const scene = new THREE.Scene(), made: { dispose(): void }[] = [];
   const mat = (color: number, extra: THREE.MeshStandardMaterialParameters = {}) => {
     const m = new THREE.MeshStandardMaterial({ color, roughness: 0.85, ...extra }); made.push(m); return m;
   };
-  const slab = mat(0xfffbe8), wall = mat(0xe8dcae), core = mat(0x15303f), ground = mat(0xd9c571, { transparent: true, opacity: 0.5, depthWrite: false }), base = mat(0x8a7f5c);
+  const pale = (opacity: number) => mat(0x15303f, { transparent: true, opacity, depthWrite: false });
+  const slab = inside ? pale(0.07) : mat(0xfffbe8), wall = mat(0xe8dcae), core = inside ? pale(0.1) : mat(0x15303f), ground = mat(0xd9c571, { transparent: true, opacity: 0.5, depthWrite: false }), base = inside ? pale(0.12) : mat(0x8a7f5c);
   const glass = mat(0x2f7690, { transparent: true, opacity: 0.42, roughness: 0.2, depthWrite: false });
   const building = new THREE.Group(); scene.add(building);
   const [w, d] = o.plate, h = o.floor_height_m;
@@ -30,7 +34,7 @@ export function mountModel(host: HTMLElement, o: StartOption): () => void {
       t.position.set(x, up + bh / 2, -y); t.rotation.set(0, turn, 0); t.scale.set(bw, bh, bd); t.updateMatrix();
       mesh.setMatrixAt(i, t.matrix);
     });
-    building.add(mesh); made.push(mesh);
+    building.add(mesh); made.push(mesh); return mesh;
   };
   type B = [number, number, number, number, number, number, number];
   const slabs: B[] = [], walls: B[] = [], cores: B[] = [], panes: B[] = [];
@@ -58,7 +62,21 @@ export function mountModel(host: HTMLElement, o: StartOption): () => void {
     const [x0, y0, x1, y1] = top.lift as [number, number, number, number];
     cores.push([(x0 + x1) / 2, o.floors * h, (y0 + y1) / 2, x1 - x0, 2.4, y1 - y0, 0]);      // the lift overrun
   }
-  boxes(slab, slabs); if (walls.length) boxes(wall, walls); if (cores.length) boxes(core, cores); if (footings.length) boxes(base, footings); boxes(glass, panes);
+  boxes(slab, slabs); if (walls.length && !inside) boxes(wall, walls); if (cores.length) boxes(core, cores); if (footings.length) boxes(base, footings); if (!inside) boxes(glass, panes);
+  const systems = inside?.key.map(([, , color], kind) => {
+    const list: B[] = [];
+    for (const g of inside.groups) for (const i of g.floors) {
+      for (const [k, x0, y0, z0, x1, y1, z1, wide, thick] of g.runs as [number, number, number, number, number, number, number, number, number][]) {
+        if (k !== kind) continue;
+        // a phone shows the whole building in about 300 px, so a thin pipe is drawn a little thicker than it is
+        const t = Math.max(thick, 0.05), across = Math.max(wide, t);
+        list.push([(x0 + x1) / 2, i * h + Math.min(z0, z1) - (z0 === z1 ? t / 2 : 0), (y0 + y1) / 2,
+          Math.abs(x1 - x0) || across, Math.abs(z1 - z0) || t, Math.abs(y1 - y0) || across, 0]);
+      }
+      for (const [k, x, y, z, bw, bd, bh] of g.gear as [number, number, number, number, number, number, number][]) if (k === kind) list.push([x, i * h + z, y, bw, bh, bd, 0]);
+    }
+    return list.length ? boxes(mat(Number.parseInt(color.slice(1), 16), { roughness: 0.6 }), list) : null;
+  }) ?? [];
   const high = o.floors * h, reach = Math.max(w, d, high);
   const land = new THREE.Mesh(unit, ground); land.scale.set(reach * 1.2, 0.2, reach * 1.2); land.position.y = -0.2; scene.add(land);
   scene.add(new THREE.HemisphereLight(0xffffff, 0xcdb964, 2.1));
@@ -94,8 +112,9 @@ export function mountModel(host: HTMLElement, o: StartOption): () => void {
     if (!step) return;
     e.preventDefault(); camera.position.applyAxisAngle(new THREE.Vector3(0, 1, 0), step); controls.update(); draw();
   });
-  return () => {
+  const stop = () => {
     alive = false; cancelAnimationFrame(frame); seen.disconnect(); controls.dispose();
     made.forEach((m) => m.dispose()); renderer.dispose(); canvas.remove();
   };
+  return { stop, show: (kind, on) => { const m = systems[kind]; if (m) { m.visible = on; draw(); } } };
 }
