@@ -58,7 +58,7 @@ def _edition_factor(label: str, factor: int, edition: int | None) -> int:
 
 
 def _occ_factor(text: str, edition: int | None = None, building: str = "") -> tuple[str, int, str]:
-    """`building` is the occupancy the building states, used where the space's own text names no use."""
+    """`building` is the occupancy the building states, used where `text` matches no known use."""
     for t in ((text or "").lower(), (building or "").lower()):
         for rx, label, factor, basis in _OCC_FACTORS:
             if re.search(rx, t):

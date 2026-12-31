@@ -11,8 +11,8 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 **Fixed: generated apartments were checked as offices.** The generator wrote no occupancy, so the code check assumed Business
 at 150 sq ft a person. A building generated with units now states Residential on each apartment and on the building, which
 counts 200 sq ft a person, and says what its corridors and service rooms are for. The check also uses the building's stated
-occupancy for a space that names no use. A model that states neither still says "(assumed)". Buildings generated before this
-keep the old result until they are generated again.
+occupancy for a space that states none and whose name matches no known use. A model that states neither still says
+"(assumed)". Buildings generated before this keep the old result until they are generated again.
 
 **Fixed: `default_sheet` crashed when asked for a single plan** of a building with more than one level below the roof. It now
 draws the lowest level.

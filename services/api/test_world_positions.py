@@ -104,8 +104,8 @@ for desk in m.by_type("IfcFurnishingElement"):
     assert any((dl >= a - 0.01).all() and (dh[:2] <= b[:2] + 0.01).all() for a, b in zip(lows, highs, strict=True)), (dl, dh)
 
 # --- a turned room is measured and filled along its own walls, wherever the file keeps the turn -----
-def turned_room(m, st, w, d, how):
-    c, s = np.cos(np.pi / 4), np.sin(np.pi / 4)
+def turned_room(m, st, w, d, how, angle=45.0):
+    c, s = np.cos(np.radians(angle)), np.sin(np.radians(angle))
     pts = [(-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2), (-w / 2, -d / 2)]
     mat = np.eye(4)
     mat[:2, 3] = 30, 20
@@ -127,6 +127,12 @@ for how in ("placement", "outline"):
     turned_room(m, st, 2.0, 10.0, how)                       # too narrow for a desk and its aisles
     fit = edit.program_fit(m, {"Design": 4})
     assert fit["seats_placed"] == 0 and not fit["all_satisfied"], (how, fit)
+    m, st = blank()
+    turned_room(m, st, 3.08, 6.0, how, angle=0.2)            # 2 cm too narrow, which a hair's turn must not hide
+    assert edit.program_fit(m, {"Design": 4})["seats_placed"] == 0, how
+    m, st = blank()
+    turned_room(m, st, 3.1, 6.0, how, angle=0.2)             # exactly wide enough: rounding must not lose the column
+    assert edit.program_fit(m, {"Design": 4})["seats_placed"] == 3, how
     m, st = blank()
     turned_room(m, st, 5.6, 10.0, how)
     assert edit.program_fit(m, {"Design": 4})["seats_placed"] == 4 and edit.furnish_spaces(m, "desk") > 4, how

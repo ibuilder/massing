@@ -509,8 +509,7 @@ def _room_grids(model: ifcopenshell.file, item: str) -> dict[str, dict]:
 
     A room is measured along its own walls. Its box on the model's axes is bigger than a turned room, so
     it would seat people in a room too narrow for a desk and stand desks outside it. The turn can sit in
-    the placement or in the outline, so it is read off the edges: the direction giving the smallest box,
-    kept only when it clearly beats the model's axes."""
+    the placement or in the outline, so it is read off the edges: the direction giving the smallest box."""
     import ifcopenshell.geom as geom
     import numpy as np
 
@@ -527,18 +526,18 @@ def _room_grids(model: ifcopenshell.file, item: str) -> dict[str, dict]:
             edges = np.diff(v[np.asarray(sh.geometry.edges, dtype=int).reshape(-1, 2)][:, :, :2], axis=1)[:, 0]
             edges = edges[np.hypot(*edges.T) > 0.05]
             # quarter turns are the same box, so every direction folds into -45..45 degrees
-            turns = np.unique(np.round((np.arctan2(edges[:, 1], edges[:, 0]) + np.pi / 4) % (np.pi / 2) - np.pi / 4, 4))
+            turns = np.unique(np.round((np.arctan2(edges[:, 1], edges[:, 0]) + np.pi / 4) % (np.pi / 2) - np.pi / 4, 6))
             best = None
             for a in (0.0, *turns):
                 rot = np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]])
                 own = v[:, :2] @ rot                     # plan points along and across this direction
                 lo, size = own.min(0), np.ptp(own, axis=0)
-                if best is None or size.prod() < 0.95 * best[0]:
+                if best is None or size.prod() < best[0] * (1 - 1e-6):   # a tie keeps the model's axes
                     best = (size.prod(), rot, lo, size)
             _area, rot, lo, size = best
             rooms[sh.guid] = {"rot": rot, "lo": lo, "z": v[:, 2].min(),
-                              "cols": max(0, int((size[0] - _AISLE) // (w + _AISLE))),
-                              "rows": max(0, int((size[1] - _AISLE) // (d + _AISLE)))}
+                              "cols": max(0, int((size[0] - _AISLE + 1e-4) // (w + _AISLE))),
+                              "rows": max(0, int((size[1] - _AISLE + 1e-4) // (d + _AISLE)))}
         if not it.next():
             return rooms
 
