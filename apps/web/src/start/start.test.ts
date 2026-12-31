@@ -98,6 +98,18 @@ describe("start page", () => {
     expect(api.startPackage.mock.lastCall![1]).toEqual({ far: 2.25 });
   });
 
+  it("says so when something was edited while the buildings were being worked out", async () => {
+    let answer!: (r: unknown) => void;
+    const { root, api, send, fill, type } = mount({ startOptions: vi.fn().mockReturnValue(new Promise((r) => { answer = r; })) });
+    fill(); type("2BR", "5200"); send();
+    await vi.waitFor(() => expect(api.startOptions).toHaveBeenCalled());
+    type("2BR", "6000");
+    answer({ options: [option({ rents: [{ kind: "2BR", units: 20, avg_sf: 1000, rent_month: 5200.5, given: true }] })], reason: null });
+    await vi.waitFor(() => expect(root.textContent).toContain("Yield on cost"));
+    expect(root.textContent).toContain("You changed something");
+    expect(root.querySelector(".st-rents")!.textContent).toContain("$5,200.50");
+  });
+
   it("saves a project, and removes it again when the building can't be made", async () => {
     const ok = mount(); ok.fill(); ok.send();
     await vi.waitFor(() => expect(ok.root.textContent).toContain("Save as a project"));

@@ -112,7 +112,7 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
   out.append(sheet, result);
 
   let shown: StartOption[] = [], chosen: StartOption | null = null, view: "model" | "floor" | "lot" | "site" | "services" = "model";
-  let lotShown: Parameters<typeof drawLot>[0] | null = null, doubts: string[] = [], guessed: string[] = [], runs = 0, drops = 0;
+  let lotShown: Parameters<typeof drawLot>[0] | null = null, doubts: string[] = [], guessed: string[] = [], runs = 0, drops = 0, edits = 0;
   let unmount: (() => void) | null = null;
   const clear = () => { unmount?.(); unmount = null; drops++; keyed.replaceChildren(); };
 
@@ -120,8 +120,10 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
     const lot = { width: num("width"), depth: num("depth"), front: num("front") || 0, rear: num("rear") || 0, side: num("side") || 0 };
     return lot.width > 0 && lot.depth > 0 && lot.width <= 490 && lot.depth <= 490 ? lot : null;
   };
+  const stale = "You changed something. Show buildings again to update the results.";
   function changed() {
-    if (shown.length) { tell(say, [["You changed something. Show buildings again to update the results."]]); return; }
+    edits++;
+    if (shown.length) { tell(say, [[stale]]); return; }
     const lot = lotNow();
     draw.replaceChildren(lot ? drawLot(lot) : el("p", "", "Your lot will be drawn here, to scale."));
   }
@@ -168,7 +170,7 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
     for (const t of ["Type", "Number", "Average size", "Rent a month, each"]) { const th = el("th", "", t); th.scope = "col"; head.append(th); }
     for (const r of o.rents) {
       const tr = el("tr"), th = el("th", "", KIND[r.kind] ?? r.kind); th.scope = "row";
-      tr.append(th, el("td", "", String(r.units)), el("td", "", `${r.avg_sf.toLocaleString()} sq ft`), el("td", "", `$${Math.round(r.rent_month).toLocaleString()}`));
+      tr.append(th, el("td", "", String(r.units)), el("td", "", `${r.avg_sf.toLocaleString()} sq ft`), el("td", "", `$${r.rent_month.toLocaleString(undefined, { minimumFractionDigits: r.rent_month % 1 ? 2 : 0, maximumFractionDigits: 2 })}`));
       roll.append(tr);
     }
     for (const [k, v] of [["Apartments", String(o.units)], ["Floors", `${o.floors} (${o.height_ft} ft)`],
@@ -295,6 +297,7 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
         inputs[wrong[0]!.key].focus(); return;
       }
       tell(say, [["Fitting buildings to the lot."]]);
+      const asked = edits, askedLot = lotNow();
       const brief = await api.startBrief(idea.value);
       const nyc = record && record.address === addr.value.trim() ? record : null;
       const same = nyc && nyc.width === inputs.width.value && nyc.depth === inputs.depth.value;
@@ -318,8 +321,9 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
         shown = []; chosen = null; clear(); picks.hidden = views.hidden = result.hidden = true; changed();
         tell(say, [[r.reason ?? "Nothing fits that lot.", true]]); return;
       }
+      if (edits !== asked) heard.push([stale, true]);
       tell(say, heard);
-      lotShown = lotNow();
+      lotShown = askedLot;
       const loose = FIELDS.limits.filter((f) => !touched.has(f.key) && !settled.has(f.key)).map((f) => f.limit!);
       guessed = FIELDS.money.filter((f) => !touched.has(f.key)).map((f) => f.money!);
       const want = brief.units, near = r.options[0]!;
