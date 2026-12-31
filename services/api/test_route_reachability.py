@@ -43,6 +43,7 @@ WHAT A PASS MEANS
 Run: PYTHONPATH="src;../data/src" ./.venv/Scripts/python.exe test_route_reachability.py
 """
 import ast
+import collections
 import functools
 import os
 import pathlib
@@ -228,8 +229,15 @@ KNOWN_UNCALLED: set[str] = {
     "/projects/{pid}/listings/{lid}/public",
     "/projects/{pid}/investors/{iid}/statement.public.pdf",
     #
-    #   SIGNED-URL HANDOFFS — fetched by a redirect or an <a href>, not by the typed client:
-    "/attachments/{aid}/signed-url", "/projects/{pid}/model.frag/signed-url",
+    #   SIGNED-URL HANDOFFS — fetched by a redirect or an <a href>, not by the typed client.
+    #   **Both entries left on 2026-12-31, for OPPOSITE reasons, and the heading's claim was false
+    #   for one of them.** `/attachments/{aid}/signed-url` now has a real typed caller
+    #   (`api/topics.ts topicAttachmentUrl`, ATTACH-SEALED) — it was never "fetched by a redirect",
+    #   because nothing fetched it at all; the heading described how such a route is USUALLY reached
+    #   and was read as a statement about this one. And `/projects/{pid}/model.frag/signed-url` moved
+    #   to `LEAF_COLLISION_BLIND`: it has no caller, but the leaf `signed-url` now IS called, so this
+    #   rule can no longer judge it. *A frozen reason is a claim, and a plausible one is the kind
+    #   nobody re-checks.*
     #
     #   EXPORT / DOWNLOAD ENDPOINTS — a user reaches these by clicking a link the server builds, so
     #   "no client caller" is expected. Listed rather than excluded by pattern: a download nobody
@@ -1862,6 +1870,23 @@ for _r in LEAF_COLLISION_DARK:
 # vouched, which is the whole problem, and a leaf-based helper search returns 685 hits for
 # `projects` and 44 for `status`). Each one needs a read.
 LEAF_COLLISION_BLIND: frozenset[str] = frozenset({
+    # A SIXTH JOINED ON 2026-12-31, and this one was CAUSED by a change in the app rather than by a
+    # change in the rule — the first entry here with that provenance, which is why it is worth
+    # reading before adding a caller anywhere:
+    #
+    #   * `/projects/{pid}/model.frag/signed-url` (`routers/bim.py:1093`) — the viewer streams
+    #     `/projects/${pid}/model.frag` directly with an auth header (`viewer/loadProjectModel.ts:62`)
+    #     and has never minted a signed URL for it. It was correctly frozen in `KNOWN_UNCALLED`
+    #     until ATTACH-SEALED gave `/attachments/{aid}/signed-url` a caller — one literal, in a file
+    #     about BCF topics, which made the shared leaf `signed-url` "called" and vouched for a
+    #     geometry route in another router. **Wiring one route can silently mark an unrelated one as
+    #     reachable, and the ratchet then asks for the CORRECT entry to be deleted** — the same
+    #     wrong-route instruction `probe_is_built`'s docstring records from DESIGN-STD-DARK, arriving
+    #     this time through the leaf test rather than the probe. `probe_is_built` is not fooled here
+    #     (its probe `model.frag/signed-url` is genuinely absent); the leaf test is, and the leaf
+    #     test is what decides. Recorded, not repaired: the route still needs triage, and a caller
+    #     for it would move it out of this set honestly.
+    "/projects/{pid}/model.frag/signed-url",
     # FIVE ENTRIES JOINED THIS SET ON 2026-10-13 WITHOUT ANYTHING CHANGING IN THE APP, because
     # `probe_is_built` replaced the probe's substring test (see its docstring). Each was being
     # reported as WIRED by a literal that builds a DIFFERENT path, so none of them had ever been
@@ -2178,8 +2203,111 @@ check("  the wired-probe can actually detect a caller (positive control: /bsdd/s
       "the probe found no caller for a route this repo demonstrably wired -- it is measuring "
       "nothing, and every 'still unwired' verdict above is vacuous")
 
+# ---------------------------------------------------------------------------------------------
+# ATTACH-SEALED, 2026-12-31 — THE PROBE DEGENERATES TO THE LEAF ON AN ALL-PARAMETER PATH, AND THAT
+# IS A HOLE IN THE BLIND-SPOT DERIVATION ITSELF, not in the leaf rule it was written to measure.
+#
+# `_wired_probe`'s docstring is explicit that the leaf alone will not do, because `provenance` alone
+# is carried by a different route that IS wired. **But the probe IS the leaf alone whenever a
+# `{param}` precedes the last static segment**, because the run of consecutive static segments it
+# collects is then one segment long. So for an all-parameter path the probe adds nothing over
+# `leaf_is_called`, which `_blind_spot()` has already required to be true — and the route is then
+# dropped from the blind set by a probe match that proves nothing.
+#
+# Measured, which is the only reason this is here: `/projects/{pid}/topics/{tid}/attachments` and
+# `/attachments/{aid}/download` are NOT flagged, NOT in `KNOWN_UNCALLED` and NOT in `_BLIND` —
+# invisible to this file in every category it has. Their probes are `attachments` and `download`,
+# which are also the probes of `/projects/{pid}/modules/{key}/{rid}/attachments` and
+# `/module-attachments/{att_id}/download`, both of which have real callers
+# (`api/modules.ts:251`, `api/client.ts:536`). *The blind-spot derivation exists precisely to catch
+# what the leaf rule cannot see, and for this shape it shares the leaf rule's failure mode exactly.
+# A parity check between two derivations that share a failure mode is not a check* — the same
+# sentence `test_schema_types_agree.py` paid for when both of its counts broke together.
+#
+# Behind that hole sat a real defect: both BCF attachment routes 403'd every caller in production
+# (`services/api/test_attach_sealed.py`), so a site photo on a punch item was write-only.
+#
+# **THE OBVIOUS REPAIR WAS MEASURED AND REJECTED.** "Distrust any single-segment probe" adds **221**
+# routes, among them `/health`, `/metrics`, `/audit`, `/convert`, `/capabilities` — routes of ONE
+# segment total, where the leaf-only probe is the entire path and discriminates perfectly. There is
+# no dropped context there to be wrong about. *A predicate aimed at a degeneration has to test for
+# the degeneration, not for its symptom.* Two conditions make a probe uninformative, and both are
+# required: path context EXISTS and is absent from the probe (a `{param}` immediately precedes the
+# last static segment), and some OTHER route shares the leaf, so there is really something for the
+# probe to be confused by. That is **87**, every one a genuine collision.
+#
+# This is deliberately a SECOND ratchet rather than 87 additions to `LEAF_COLLISION_BLIND`. That set
+# carries a reason per entry, and 87 undocumented names would dilute it into a list nobody reads —
+# the exemption-list failure `apps/web/src/api/noRespelledShapes.test.ts` bounded its population to
+# avoid. The class is explained once, here, and the ratchet fails when it GROWS, so the next route
+# of this shape is visible on the day it lands instead of after it ships sealed.
+def _probe_degenerates(route: str) -> bool:
+    """True when `_wired_probe(route)` carries no more identity than the bare leaf.
+
+    Only when context was really dropped: the last static segment must be immediately preceded by a
+    `{param}`. A route whose static neighbour is also static has that neighbour IN the probe, and a
+    route with nothing before its leaf has no context to lose.
+    """
+    segs = [x for x in route.split("/") if x]
+    last_static = max((i for i, x in enumerate(segs) if not x.startswith("{")), default=-1)
+    return last_static >= 1 and segs[last_static - 1].startswith("{")
+
+
+_LEAF_OWNERS: dict[str, int] = collections.Counter(_leaf(r) for r in PATHS)
+
+
+def _probe_blind() -> set[str]:
+    """Routes vouched for by a probe that cannot tell them from a sibling sharing their leaf."""
+    out: set[str] = set()
+    for r in PATHS:
+        if r in FOUND or r in KNOWN_UNCALLED or r in LEAF_COLLISION_BLIND:
+            continue
+        leaf = _leaf(r)
+        if len(leaf) < MIN_SEGMENT or not leaf_is_called(leaf, _STRIPPED):
+            continue
+        if not _probe_degenerates(r) or _LEAF_OWNERS[leaf] < 2:
+            continue
+        if probe_is_built(_wired_probe(r), _lits):
+            out.add(r)
+    return out
+
+
+_PROBE_BLIND = _probe_blind()
+
+#: Frozen 2026-12-31, measured not estimated. Grows only by a deliberate edit.
+# 87 -> 88 on 2026-12-31: `/attachments/{aid}/signed-url` joined, and it joined because it gained a
+# caller. It was in `KNOWN_UNCALLED` (which this derivation subtracts), and ATTACH-SEALED's
+# `api/topics.ts topicAttachmentUrl` took it out — leaving a route whose probe degenerates to the
+# shared leaf `signed-url`. Hand-confirmed before raising, which is what the failure message asks
+# for: the caller is real, and the probe's inability to SEE it is the thing being frozen.
+PROBE_BLIND_FROZEN = 88
+
+# SEPARATION FIRST. A set this size is worthless if it cannot tell the two answers apart, and a
+# degeneration check is especially easy to write so that it matches everything.
+check("  the probe-degeneration rule SEPARATES dropped context from none (controls)",
+      _probe_degenerates("/attachments/{aid}/download")
+      and not _probe_degenerates("/health")
+      and not _probe_degenerates("/bsdd/search"),
+      "an all-parameter path must count as degenerate; a whole-path single segment and a route "
+      "with a static neighbour must not -- those were the 221-route false positive")
+
+# PROOF OF REACH. The two routes whose invisibility produced this check must be IN the set, or it
+# is measuring something other than what it was written for.
+for _r in ("/projects/{pid}/topics/{tid}/attachments", "/attachments/{aid}/download"):
+    check(f"  ATTACH-SEALED's route is now VISIBLE as probe-blind: {_r}",
+          _r in _PROBE_BLIND,
+          "this is the route the hole was found on -- if it is absent, the derivation no longer "
+          "reaches the shape it exists for")
+
+check(f"the probe-blind set has not grown ({PROBE_BLIND_FROZEN} frozen)",
+      len(_PROBE_BLIND) <= PROBE_BLIND_FROZEN,
+      f"{len(_PROBE_BLIND)} now: {sorted(_PROBE_BLIND - set())[:4]} — a route of this shape cannot "
+      "be told from a sibling that shares its leaf, so confirm by hand that it HAS a caller (and "
+      "then raise the frozen count), or give it one")
+
 print()
 if FAILED:
     print(f"route_reachability: {len(FAILED)} FAILED — {FAILED}")
     sys.exit(1)
-print("route_reachability: all checks passed")
+print(f"route_reachability: all checks passed  ({len(_BLIND)} leaf-collision blind, "
+      f"{len(_PROBE_BLIND)} probe-blind)")

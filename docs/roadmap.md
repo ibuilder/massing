@@ -305,6 +305,48 @@ In the order to take them.
   baseline, and not over the gates themselves. Mutating both lists at once — so the existing
   push/pull_request parity check stays satisfied and only the new arm can see it — reds it.
 
+- ✅ **ATTACH-SEALED — a BCF topic attachment was write-only in production, and three separate
+  things hid it** *(M — Lane D)* — **CLOSED 2026-12-31.** A site photo or marked-up PDF on an RFI,
+  punch item or clash could be uploaded and never retrieved: `Attachment` has no `project_id`
+  column, so `getattr(a, "project_id", None)` in `services/api/src/aec_api/routers/bim.py` was a
+  **constant `None`**, and both guards — `_download_allowed` and `sign_attachment`'s own inline
+  check — took their `pid is None` branch and refused everybody. Measured under RBAC against a user
+  the server itself reports as `'admin'`: create 201, upload 201, list 200, signed-url **403**,
+  download **403**, detail *"not a member of this attachment's project"*. Fixed by resolving the
+  project THROUGH THE TOPIC (`attachment_pid`), which is what `routers/bcf_api.py:380` already does
+  for the BCF 3.0 document routes — the precedent was in the tree.
+  **Why it survived is the finding.** (1) The `getattr` DEFAULT: a plain `a.project_id` raises
+  `AttributeError` on the first request, so this would have been found the day it shipped; the
+  default converted a loud failure into a silent permanent 403. (2) `AEC_RBAC` is unset in the
+  suite, so every existing test short-circuited the guard at its first clause — *a guard asserted
+  only in the configuration where it does nothing.* (3) `services/api/test_route_reachability.py`
+  could see neither route. And the identical expression at `services/api/src/aec_api/modules.py`
+  is **correct**, because `RecordAttachment` does carry the column — its comment says it gates
+  *"like bim.py's attachment download"*, so the pattern was copied FROM the broken site TO one the
+  model happens to make sound. *A copied guard carries its correctness from the model it was
+  written against, not from the line it looks like.*
+  `services/api/test_attach_sealed.py` holds all of it: the behavioural arms under RBAC with a
+  non-member control, a signature-bearer arm, an AST sweep for constant-default reads over mapped
+  models (6 resolved, all sound) that replays the frozen pre-fix expression and must re-find it, and
+  the `Attachment`/`RecordAttachment` asymmetry asserted outright. Mutation-proved four ways.
+  **The door is the point**: `apps/web/src/api/topics.ts` gained the three methods it never had,
+  and the attachments section lives in `apps/web/src/portal/panels/topicBoard.ts`'s existing
+  per-card drawer, beside the timeline it already rendered
+  (`apps/web/src/portal/panels/topicAttachments.test.ts`). The list route returns an envelope with
+  the topic's real `total` and a `truncated` flag — it was `.all()` in no order with no cap — and
+  returns it as a **dict literal** so `services/api/response_keys.py` can follow it, rather than
+  raising `responseUndeclared`'s unreadable-route ceiling. *A route the audit can read is worth
+  more than a route exempted from it.*
+  **Wiring it then marked an UNRELATED route as reachable.** One literal
+  (`/attachments/${aid}/signed-url`) made the shared leaf `signed-url` "called", which vouched for
+  `/projects/{pid}/model.frag/signed-url` in another router — a route the viewer has never called,
+  since it streams the fragment directly with an auth header. The ratchet then asked for the
+  **correct** entry to be deleted. It is recorded in `LEAF_COLLISION_BLIND` instead, as the first
+  entry there caused by a change in the app rather than a change in the rule, and the frozen
+  "SIGNED-URL HANDOFFS — fetched by a redirect or an `<a href>`" reason was false for the other
+  entry all along: nothing fetched it at all. *A frozen reason is a claim, and a plausible one is
+  the kind nobody re-checks.*
+
 - ✅ **COMMERCIAL-OCC — the shop GROUND-USE drew was paid rent in proportion to how many flats were let**
   *(M — Lane D)* — **CLOSED 2026-12-31.** GROUND-USE seeded the ground-floor rent into
   `operations.other_income_annual`, and **three** consumers multiply that bucket by the RESIDENTIAL

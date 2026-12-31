@@ -22,8 +22,10 @@
  *
  *  A mixin, so every call site resolves unchanged. `api/surface.test.ts` is what proves it.
  */
-import { HttpCore } from "./httpCore";
-import type { RfiRegister, Topic, Viewpoint } from "./types";
+import { HttpCore, HttpError } from "./httpCore";
+import type {
+  RfiRegister, SignedUrl, Topic, TopicAttachment, TopicAttachments, Viewpoint,
+} from "./types";
 
 type Ctor<T> = new (...args: any[]) => T;
 
@@ -63,6 +65,42 @@ export function withTopics<TBase extends Ctor<HttpCore>>(Base: TBase) {
       event_total: number; truncated: boolean;
     }>(`/projects/${pid}/topics/${tid}/timeline`);
   }
+  /** ATTACH-SEALED — the files on one topic (newest first, capped, with the topic's real total).
+   *
+   *  These four routes existed and no client had ever called any of them, and the bytes could not
+   *  have been fetched if one had: both download guards asked the attachment row for a `project_id`
+   *  it has no column for, so under RBAC they refused every caller including the project's own
+   *  admin. `services/api/test_attach_sealed.py` holds the measurement. */
+  topicAttachments(pid: string, tid: string) {
+    return this.json<TopicAttachments>(`/projects/${pid}/topics/${tid}/attachments`);
+  }
+
+  /** Put a file on a topic. `kind` is the uploader's declaration (photo for a site picture), not
+   *  sniffed from the bytes — the server stores it as given. */
+  async addTopicAttachment(pid: string, tid: string, file: File, kind = "file") {
+    const fd = new FormData();
+    fd.append("file", file);
+    fd.append("kind", kind);
+    const res = await fetch(this.url(`/projects/${pid}/topics/${tid}/attachments`), {
+      method: "POST", body: fd, headers: this.authHeaders(),
+    });
+    // `HttpError`, not a bare `Error`: the offline upload queue tells a permanent refusal from a
+    // transient one by READING the status, and a message a caller has to regex is a coupling to a
+    // spelling (`apps/web/src/api/httpStatus.test.ts` derives that rule over every !ok guard here).
+    if (!res.ok) throw new HttpError((await res.text()) || `attach -> ${res.status}`, res.status);
+    return res.json() as Promise<TopicAttachment>;
+  }
+
+  /** A short-lived signed URL for a topic attachment's bytes.
+   *
+   *  Minted rather than linked directly because the download route takes no `{pid}`, so it cannot
+   *  use the path-based role gate: it accepts a valid signature OR project membership. An `<a>` or
+   *  an `<img>` carries no auth header, so the signed form is the one a browser can follow. */
+  async topicAttachmentUrl(aid: string): Promise<SignedUrl> {
+    const r = await this.json<SignedUrl>(`/attachments/${aid}/signed-url`);
+    return { ...r, url: this.url(r.url) };
+  }
+
   topicComments(pid: string, tid: string) {
     return this.json<{ id: string; topic_id: string; author: string | null; text: string;
       viewpoint_id: string | null; reply_to: string | null; created_at: string }[]>(

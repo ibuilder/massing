@@ -520,6 +520,36 @@ on a PR page.* Both lists now cover them, asserted by a new arm of
 `services/api/test_lock_advisories.py` rather than left as the comment above them — the file was
 already asserting exactly this property over every population but the gates themselves.
 
+**A twentieth joined them on 2026-12-31: `services/api/test_attach_sealed.py`** — can the file somebody
+attached to an issue be fetched back? A site photo or marked-up PDF on an RFI, punch item or clash
+was **write-only in production**: `Attachment` has no `project_id` column, so
+`getattr(a, "project_id", None)` was a constant `None` and both download guards took their
+`pid is None` branch and refused everybody — measured at **403** against a user the server itself
+reports as `'admin'`. **Three things hid one defect, and they fail in different directions.**
+(1) The `getattr` DEFAULT: `a.project_id` raises `AttributeError` on the first request, so this
+would have been found the day it shipped — *`getattr(obj, "attr", None)` against a model that lacks
+`attr` is not a lenient read, it is a constant, and it converts a loud failure into a silent
+permanent refusal.* (2) `AEC_RBAC` is unset in the suite and set in production, so every existing
+test short-circuited the guard at its first clause: **a guard asserted only in the configuration
+where it does nothing.** (3) `services/api/test_route_reachability.py` could see neither route.
+**And the same expression one file away is CORRECT**, because `RecordAttachment` does carry the
+column — its comment says it gates *"like bim.py's attachment download"*, so the pattern was copied
+FROM the broken site TO one the model happens to make sound. *A copied guard carries its
+correctness from the model it was written against, not from the line it resembles*, which is why
+the gate asserts the two models' asymmetry outright rather than trusting either site to look right.
+**Wiring the door then marked an UNRELATED route as reachable, and the ratchet asked for the
+correct entry to be deleted.** One literal — `/attachments/${aid}/signed-url`, in a file about BCF
+topics — made the shared leaf `signed-url` read as called, which vouched for
+`/projects/{pid}/model.frag/signed-url` in another router, a route the viewer has never called
+because it streams the fragment directly with an auth header. `probe_is_built` is not fooled (its
+probe is genuinely absent); **the leaf test is, and the leaf test is what decides.** *Adding a
+caller is not a monotonic improvement to a reachability audit: it can retire a correct finding
+somewhere else.* It is recorded in `LEAF_COLLISION_BLIND` as the first entry there caused by a
+change in the APP rather than a change in the RULE — and the frozen reason beside the other entry,
+"SIGNED-URL HANDOFFS — fetched by a redirect or an `<a href>`", was false for it all along:
+nothing fetched it at all. *A frozen reason is a claim, and a plausible one is the kind nobody
+re-checks.*
+
 "Cite a gate only after `git ls-files` confirms it" is itself a rule held as prose, so it is now
 `services/api/test_claude_md_gates.py`: every backticked code file named here, in
 `docs/roadmap-directions.md` **and in `docs/roadmap.md`** must resolve to a tracked path — including

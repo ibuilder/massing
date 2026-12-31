@@ -393,6 +393,58 @@ export interface AttachmentCounts {
   attachments: number;
 }
 
+/** ATTACH-SEALED — one file hanging off a BCF topic: the site photo, marked-up PDF or drawing that
+ *  belongs to an RFI, a punch item or a clash.
+ *
+ *  Distinct from `AttachmentCounts` above, which counts files on MODULE RECORDS. The two live in
+ *  different tables (`attachments` keyed to a topic, `record_attachments` keyed to a project +
+ *  module + row) and are served by different routes, and conflating them is how the topic half
+ *  stayed dark: both paths end in the segment `attachments`, so every URL-shaped audit in this
+ *  repository read the module route's caller as proof that the topic route had one. */
+export interface TopicAttachment {
+  id: string;
+  topic_id: string;
+  filename: string;
+  content_type: string | null;
+  size: number;
+  /** drawing | photo | pdf | file — set by the uploader, not sniffed from the bytes. */
+  kind: string;
+  storage_key: string;
+  created_at: string;
+}
+
+/** A topic's attachments, newest first, with the denominator a caller needs to be honest.
+ *
+ *  `total` is the TOPIC's count and `attachments` is at most one capped page of it. A caller that
+ *  prints `attachments.length` as the total is the TRUNC-COUNTED defect; `truncated` says plainly
+ *  whether the page is the whole of it. */
+export interface TopicAttachments {
+  attachments: TopicAttachment[];
+  total: number;
+  truncated: boolean;
+}
+
+/** A minted short-lived download URL, as `signing.sign_path` really returns it.
+ *
+ *  Declared rather than written inline at the call site: an inline response shape is invisible to
+ *  every audit this repository builds over declarations, which is the whole of
+ *  `apps/web/src/api/deadFieldTyped.test.ts`'s ratchet.
+ *
+ *  **All four keys, because the server sends four.** The first draft declared `url` alone and
+ *  `apps/web/src/api/responseUndeclared.test.ts` named the other three immediately — the gate
+ *  working exactly as intended on a type written from what the caller happened to need rather than
+ *  from what the route serves. `url` already carries `?sig=…&exp=…`, so `sig` and `exp` are its
+ *  components rather than extra work for a caller; `expires_in` is the only one that tells a reader
+ *  something the URL does not, and the link's tooltip shows it. */
+export interface SignedUrl {
+  /** The download path with the signature and expiry already in its query string. */
+  url: string;
+  sig: string;
+  exp: number;
+  /** Seconds the link stays valid from the moment it was minted. */
+  expires_in: number;
+}
+
 export interface ModuleRecord {
   id: string; ref: string; title: string | null; workflow_state: string;
   party_owner: string | null; assignee?: string | null; created_by: string | null; created_at: string;

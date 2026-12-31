@@ -6,6 +6,21 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### ATTACH-SEALED — photos and drawings on an issue
+
+**Fixed: a file attached to an RFI, punch item or clash could never be opened again.** Uploading worked; every attempt to
+download it was refused, including for the project's own administrator. The check asked the file which project it belonged
+to, and a topic file does not carry one — it belongs to a project through its issue. It is now resolved that way, so the
+people on the project can open what they attached.
+
+**Added:** an issue's files are now listed in the panel that opens when you click its card, newest first, with the size,
+the kind and the date; you can attach a photo, drawing or PDF there and open any of them. Where an issue has more files
+than one page holds, the list says how many there are in total rather than showing the page's length as the count.
+
+**Changed:** the files on an issue now come back newest-first and capped, with the issue's real total beside them. They
+previously came back in no particular order and without a limit, so the same issue could list its photos differently on
+two requests.
+
 ### START-STEEL — the start page hears "in steel"
 
 **Fixed:** asking for steel in the sentence was ignored, with nothing said about it. It now picks the steel frame and says so.

@@ -16,12 +16,14 @@ from ..db import get_db
 from ..models import Attachment, Comment, DrawingMarkup, Project, ProjectMember, Topic, Viewpoint
 from ..rbac import current_user, require_identified, require_role
 from ..schemas import (
+    MAX_TOPIC_ATTACHMENTS,
     AttachmentOut,
     CommentIn,
     CommentOut,
     ProjectIn,
     ProjectOut,
     ProjectPatch,
+    TopicAttachmentsOut,
     TopicIn,
     TopicOut,
     TopicPatch,
@@ -986,10 +988,60 @@ async def add_attachment(pid: str, tid: str, kind: str = Form("file"),
     return a
 
 
-@router.get("/projects/{pid}/topics/{tid}/attachments", response_model=list[AttachmentOut])
-def list_attachments(pid: str, tid: str, db: Session = Depends(get_db), _sec: str = Depends(require_role("viewer"))):
+@router.get("/projects/{pid}/topics/{tid}/attachments", response_model=TopicAttachmentsOut)
+def list_attachments(pid: str, tid: str, db: Session = Depends(get_db),
+                     _sec: str = Depends(require_role("viewer"))):
+    """A topic's attachments, newest first, capped, with the topic's real total beside the page.
+
+    Was `.all()` in no order at all: SQLite and PostgreSQL are both free to return an unordered
+    query's rows however they like, so the same punch item could list its photos differently on two
+    requests, and nothing bounded the list for an item photographed daily for a year.
+    """
     _topic(db, pid, tid)
-    return db.query(Attachment).filter(Attachment.topic_id == tid).all()
+    q = db.query(Attachment).filter(Attachment.topic_id == tid)
+    total = q.count()
+    rows = (q.order_by(Attachment.created_at.desc(), Attachment.id.desc())
+             .limit(MAX_TOPIC_ATTACHMENTS).all())
+    # A DICT LITERAL rather than `TopicAttachmentsOut(...)`, though `response_model` validates it
+    # either way: `services/api/response_keys.py` follows a route body to a dict literal to learn
+    # what the response carries, and a model constructor is a hop it cannot take. Returning the
+    # literal keeps this route inside the population of
+    # `apps/web/src/api/responseUndeclared.test.ts` instead of raising its unreadable-route ceiling
+    # -- *a route the audit can read is worth more than a route exempted from it.*
+    return {"attachments": rows, "total": total, "truncated": total > len(rows)}
+
+
+def attachment_pid(db: Session, a: Attachment) -> str | None:
+    """The project a BCF attachment belongs to, resolved THROUGH ITS TOPIC.
+
+    ATTACH-SEALED. `Attachment` has no `project_id` column — it is keyed to a topic, and the topic
+    carries the project. Both guards below used to ask for one with `getattr(a, "project_id", None)`,
+    which is not a lenient read of a field that is sometimes absent: it is a **constant None**, so
+    `_download_allowed` took its RBAC branch with `pid is None` and refused everybody. Measured
+    against a project's own `admin`: upload 201, list 200, signed-url 403, download 403, with the
+    detail "not a member of this attachment's project" — said to a member. A topic attachment was
+    therefore WRITE-ONLY in production: a site photo could be put on a punch item and its bytes could
+    never be fetched by anyone, ever.
+
+    Two things kept it invisible. `getattr` with a default turns a missing column into a plausible
+    value, where `a.project_id` would have raised `AttributeError` on the first request and been
+    fixed in an hour — *a defensive default converted a loud failure into a silent permanent 403*.
+    And `RBAC_ON` is false in the suite, so every test of these routes exercised the
+    `not rbac.RBAC_ON` short-circuit: **the guard was asserted only in the configuration where it
+    does nothing.**
+
+    The same expression one file away is sound, which is the sharpest part of it:
+    `modules.py`'s record-attachment download reads `getattr(att, "project_id", None)` off
+    `RecordAttachment`, which DOES carry the column, and its comment says it gates "like bim.py's
+    attachment download" — so the pattern was copied FROM the broken site to one where the model
+    happens to make it correct. *One expression, correct in one place and vacuous in the other, and
+    the `getattr` default is what makes the difference unreadable.*
+
+    Returns None only when the topic row is genuinely gone (a deleted topic), which is a real
+    "no project" rather than a missing attribute, and the callers below still refuse that.
+    """
+    t = db.get(Topic, a.topic_id)
+    return t.project_id if t is not None else None
 
 
 def _download_allowed(request: Request, db: Session, pid: str | None, user: str) -> bool:
@@ -1008,7 +1060,7 @@ def download_attachment(aid: str, request: Request, db: Session = Depends(get_db
         raise HTTPException(404, "attachment not found")
     # IDOR guard: attachments are reachable by opaque id, so allow only a valid signed URL or a
     # member of the attachment's project (else any id could be downloaded across projects).
-    if not _download_allowed(request, db, getattr(a, "project_id", None), user):
+    if not _download_allowed(request, db, attachment_pid(db, a), user):
         raise HTTPException(403, "not a member of this attachment's project")
     return range_response(request, a.storage_key, a.content_type or "application/octet-stream",
                           filename=a.filename, disposition="attachment")
@@ -1020,7 +1072,7 @@ def sign_attachment(aid: str, db: Session = Depends(get_db), user: str = Depends
     a = db.get(Attachment, aid)
     if not a:
         raise HTTPException(404, "attachment not found")
-    pid = getattr(a, "project_id", None)
+    pid = attachment_pid(db, a)
     if rbac.RBAC_ON and (pid is None or rbac.role_for(db, pid, user) is None):
         raise HTTPException(403, "not a member of this attachment's project")
     return signing.sign_path(f"/attachments/{aid}/download")

@@ -20411,7 +20411,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Attachments */
+        /**
+         * List Attachments
+         * @description A topic's attachments, newest first, capped, with the topic's real total beside the page.
+         *
+         *     Was `.all()` in no order at all: SQLite and PostgreSQL are both free to return an unordered
+         *     query's rows however they like, so the same punch item could list its photos differently on two
+         *     requests, and nothing bounded the list for an item photographed daily for a year.
+         */
         get: operations["list_attachments_projects__pid__topics__tid__attachments_get"];
         put?: never;
         /** Add Attachment */
@@ -24827,6 +24834,24 @@ export interface components {
             hold_years: number;
             /** Start Date */
             start_date?: string | null;
+        };
+        /**
+         * TopicAttachmentsOut
+         * @description A topic's attachments, with the denominator the caller needs to be honest about them.
+         *
+         *     A bare `list[AttachmentOut]` was the old shape, and a screen built on it can only print the
+         *     length of the page it was handed — which is the TRUNC-COUNTED defect this repository has now
+         *     fixed on three separate screens. `total` is the topic's real count and `truncated` says whether
+         *     the list is all of it, so a caller cannot report a page as a total without ignoring two fields
+         *     that say otherwise.
+         */
+        TopicAttachmentsOut: {
+            /** Attachments */
+            attachments: components["schemas"]["AttachmentOut"][];
+            /** Total */
+            total: number;
+            /** Truncated */
+            truncated: boolean;
         };
         /** TopicIn */
         TopicIn: {
@@ -60671,7 +60696,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AttachmentOut"][];
+                    "application/json": components["schemas"]["TopicAttachmentsOut"];
                 };
             };
             /** @description Validation Error */
