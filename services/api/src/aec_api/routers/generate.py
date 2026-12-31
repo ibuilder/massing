@@ -726,7 +726,7 @@ def _steel(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -> Non
     try:
         for side in (0.35, 0.4, 0.45, 0.5, 0.55, 0.6):
             frame = frame_layout.plan_frame(fw, fd, plans, bay=body.bay_m, side=side)
-            steel = steel_frame.design(frame, blocks, floors=metrics["floors"], f2f=f2f)
+            steel = steel_frame.design(frame, blocks, plate=(fw, fd), floors=metrics["floors"], f2f=f2f)
             if steel["column_m"] + steel_frame.FINISH <= side + 1e-9:
                 break
     except ValueError as e:

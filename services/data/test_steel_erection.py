@@ -17,6 +17,50 @@ for n, s in W_SHAPES.items():                              # a mistyped dimensio
     assert abs(area * 3.403 / float(n.split("x")[1]) - 1) < 0.05, (n, area * 3.403)
 assert abs(sf.section("W18x50")["zx"] / 0.0254 ** 3 / 101 - 1) < 0.04 and abs(sf.section("W14x90")["ry"] / 0.0254 / 3.70 - 1) < 0.03
 
+
+
+def overloaded(s, w, d, floors):
+    """What carries more than it can, worked out from the finished pieces alone: every bit of floor out to the edge of the slab
+    goes to the beam that holds it, that beam to what it rests on, and so on down to the columns."""
+    level = [q for q in s["pieces"] if q["kind"] != "column" and q["level"] == 1]
+    girders, others = [q for q in level if q["a"][1] == q["b"][1]], [q for q in level if q["a"][1] != q["b"][1]]
+    rows, side = sorted({q["a"][1] for q in girders}), max(q["a"][0] for q in s["pieces"] if q["kind"] == "column")
+    wall, bad, onto, lands = 1.2 * sf.FACADE * F2F, [], collections.Counter(), []
+
+    def check(q, bend, ends):
+        sec = sf.section(q["section"])
+        if bend > 0.9 * sf.FY * sec["zx"] * 1.001 or max(ends) > 0.54 * sf.FY * sec["web"] * 1.001 or max(ends) > q["load_kn"] + 1 or max(ends) > q["bolts"] / 2 * sf.BOLT_KN * 1.001:
+            bad.append((q["mark"], q["section"], round(q["length_m"], 2), round(bend / (0.9 * sf.FY * sec["zx"]), 3), [round(v) for v in ends], q["load_kn"]))
+        for (what, c), kn in zip(q["on"], ends, strict=True):
+            if what == "column":
+                onto[c] += kn
+    for q in others:
+        x, long = q["a"][0], q["length_m"]
+        (low, high), mid = sorted((q["a"][1], q["b"][1])), (q["a"][1] + q["b"][1]) / 2
+        gap = next((b - a for a, b in itertools.pairwise(rows) if a - 0.02 < mid < b + 0.02), 9.0)
+        near = [p["a"][0] for p in others if min(p["a"][1], p["b"][1]) < mid < max(p["a"][1], p["b"][1])]
+        reach = [abs(x - max((v for v in near if v < x - 0.01), default=x)) / 2, abs(min((v for v in near if v > x + 0.01), default=x) - x) / 2]
+        edge = abs(abs(x) - side) < 0.02
+        # across a hall the deck lies on the girders, and past the next beam's half it lies on concrete
+        even = (0.0 if gap <= sf.FILLER else sf.FACTORED * (min(sf.FILLER, sum(reach)) + (w / 2 - side if edge else 0.0))) + (wall if edge else 0.0)
+        check(q, even * long ** 2 / 8, [even * long / 2] * 2)
+        lands.append((x, low, high, even * long / 2))
+    for q in girders:
+        (x0, x1), y, long = sorted((q["a"][0], q["b"][0])), q["a"][1], q["length_m"]
+        i, edge = rows.index(y), y in (rows[0], rows[-1])
+        halls = [abs(rows[j] - y) for j in (i - 1, i + 1) if 0 <= j < len(rows) and abs(rows[j] - y) <= sf.FILLER]
+        even = sf.FACTORED * (sum(halls) / 2 + (d / 2 - abs(y) if edge else 0.0)) + (wall if edge else 0.0)
+        points = [(x - x0, kn) for x, low, high, kn in lands if x0 + 0.02 < x < x1 - 0.02 and min(abs(low - y), abs(high - y)) < 0.02]
+        left = even * long / 2 + sum(kn * (long - a) / long for a, kn in points)
+        right = even * long / 2 + sum(kn * a / long for a, kn in points)
+        spots = [long * k / 60 for k in range(61)] + [a for a, _ in points]
+        check(q, max(left * v - even * v * v / 2 - sum(kn * (v - a) for a, kn in points if a < v) for v in spots), [left, right] if q["a"][0] < q["b"][0] else [right, left])
+    for q in s["pieces"]:
+        if q["kind"] == "column" and onto[q["a"][:2]] * (floors - q["level"]) > sf.column_kn(q["section"], F2F) * 1.001:
+            bad.append((q["mark"], q["section"], onto[q["a"][:2]] * (floors - q["level"])))
+    return bad
+
+
 seen, lifts_all = collections.Counter(), 0
 CASES = [*itertools.product(["homes"], (22, 30, 45, 75), (17, 20), (1, 2, 5, 9, 14, 24), (4, 8)), *itertools.product(["grid"], (20, 36, 60), (18, 30), (1, 4, 11, 26), (0,))]
 for kind, w, d, floors, each in CASES:
@@ -31,7 +75,8 @@ for kind, w, d, floors, each in CASES:
     else:
         blocks = [(-3.0, -3.0, 3.0, 3.0)]
         frame = frame_layout.grid_frame(w, d, 7.5, 0.45, blocks[0])
-    s = sf.design(frame, blocks, floors=floors, f2f=F2F)
+    s = sf.design(frame, blocks, plate=(w, d), floors=floors, f2f=F2F)
+    assert not (bad := overloaded(s, w, d, floors)), (tag, "too light for what it carries", len(bad), bad[:3])
     seen[kind] += 1
     beams = [q for q in s["pieces"] if q["kind"] != "column"]
     posts = [q for q in s["pieces"] if q["kind"] == "column"]
@@ -125,9 +170,11 @@ got, holes = cut(across(mid, deep / 2, deep * 0.38))
 assert "too long or too deep" in holes[0]["why"], holes
 girder.pop("holes")
 
+assert math.isclose(sf.even_load(6.0, 10.0, []), 10.0) and math.isclose(sf.even_load(8.0, 0.0, [(4.0, 40.0)]), 10.0)
+assert math.isclose(sf.even_load(8.0, 0.0, [(1.0, 80.0)]), 17.5), "near an end it is the end that counts"
 one = sf.beam(6.0, 10.0, 5.0)
 assert sf.section(one)["zx"] * 0.9 * sf.FY >= 10 * 36 / 8
-for refuse in (lambda: sf.beam(25.0, 60.0, 20.0), lambda: sf.column(90_000.0, 3.1), lambda: sf.design({"columns": [], "beams": []}, [], floors=2, f2f=3.1), lambda: sf.design(frame, blocks, floors=2, f2f=10.0)):
+for refuse in (lambda: sf.beam(25.0, 60.0, 20.0), lambda: sf.column(90_000.0, 3.1), lambda: sf.design({"columns": [], "beams": []}, [], plate=(9, 9), floors=2, f2f=3.1), lambda: sf.design(frame, blocks, plate=(w, d), floors=2, f2f=10.0)):
     try:
         refuse()
     except ValueError:

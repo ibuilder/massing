@@ -57,7 +57,7 @@ def steel(w, d, floors, homes):
     frame = frame_layout.plan_frame(w, d, plans, bay=7.5, side=0.45)
     posts = frame_layout.column_boxes(frame, 0.45)
     blocks = [frame_layout._rect(plans[0]["core"], plans[0]["core"]["wall"] / 2), frame_layout._rect(plans[0]["stair2"])]
-    return [room_layout.add_rooms(p, posts) for p in plans], posts, steel_frame.design(frame, blocks, floors=floors, f2f=F2F)
+    return [room_layout.add_rooms(p, posts) for p in plans], posts, steel_frame.design(frame, blocks, plate=(w, d), floors=floors, f2f=F2F)
 
 
 seen, crossed, total = collections.Counter(), 0, 0
