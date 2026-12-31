@@ -6,7 +6,7 @@ import { HttpError } from "../api/httpCore";
 import type { NycLot } from "../api/types";
 
 vi.mock("./model3d", () => ({ mountModel: () => () => undefined }));
-import { drawFloor, drawLot, drawSite, lyingDown } from "./draw";
+import { drawFloor, drawKey, drawLot, drawSite, lyingDown } from "./draw";
 import { mountStart } from "./start";
 
 const ROOMS: Pick<StartUnit, "baths" | "rooms" | "partitions" | "fixtures"> = {
@@ -191,6 +191,21 @@ describe("start page", () => {
     expect(root.querySelector("details")!.textContent).toContain("The street is assumed");
     press("Building it");
     expect(root.querySelector(".st-draw svg")!.getAttribute("aria-label")).toContain("Site plan");
+  });
+
+  it("shows what reaches the building from the street, each line named with its size", async () => {
+    const services: NonNullable<StartOption["services"]> = { notes: ["Water: about 47 gallons a minute"], needs: ["DOT street opening permit"], unknown: ["Where the mains are"],
+      key: [["water", "Water, 2 in."], ["siamese", "Hose connection"], ["tank", "Stormwater tank"]],
+      shapes: [...SITE.shapes.slice(0, 2), { kind: "water", label: "", line: [0, -19, 0, 1] }, { kind: "siamese", label: "", circle: [1, 0, 0.45] }] };
+    expect([...drawKey(services.shapes, services.key).children].map((r) => r.textContent)).toEqual(["Water, 2 in.", "Hose connection"]);      // nothing drawn, nothing named
+    const { root, send, fill, press } = mount({ startOptions: vi.fn().mockResolvedValue({ options: [option({ services })], reason: null }) });
+    fill(); send();
+    await vi.waitFor(() => expect(root.textContent).toContain("DOT street opening permit"));
+    press("Fire and utilities");
+    expect(root.querySelector(".st-draw svg")!.getAttribute("aria-label")).toContain("Water, 2 in.");
+    expect(root.querySelector(".st-key")!.textContent).toContain("Hose connection");
+    press("Building it");
+    expect(root.querySelector(".st-key")).toBeNull();
   });
 
   it("draws the lot and the floor from the numbers", () => {

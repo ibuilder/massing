@@ -64,6 +64,8 @@ with TestClient(app) as c:  # context manager triggers startup -> create tables
     bare = {k: v for k, v in ask.items() if k not in ("lot_width", "lot_depth")} | {"lot_area": 464}
     r = c.post("/generate/massing/preview", json=bare)
     assert r.status_code == 422 and "rectangular lot" in r.text, r.text[:200]
+    r = c.post("/generate/massing/preview", json={"lot_width": 1e9, "lot_depth": 30, "far": 0.5, "coverage_max": 0.6, "logistics": True})
+    assert r.status_code == 422 and "of street" in r.text, r.text[:200]
     # turned on or off, a lot's limits still bound the plate: a sliver of coverage is not rounded up to a metre
     thin = {"lot_width": 10, "lot_depth": 100, "far": 0.01, "coverage_max": 0.005, "front_setback": 0, "rear_setback": 0, "side_setback": 0, "height_limit": 7}
     assert c.post("/generate/massing/preview", json=thin).json()["metrics"]["plate_w"] == 0.71

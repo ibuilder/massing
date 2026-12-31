@@ -410,6 +410,8 @@ def _public(key: str, title: str, c: dict, kept_shallow: bool) -> dict[str, Any]
         "layouts": layouts, "layout_of": layout_of, "foundation": _below(m["foundation"]),
         "site": {"shapes": m["logistics"]["shapes"], "notes": site_sheet.notes(m["logistics"]), "needs": m["logistics"]["needs"],
                  "unknown": site_sheet.assumptions(m["logistics"])},
+        "services": {"shapes": m["services"]["shapes"], "key": site_sheet.service_key(m["services"]), "notes": site_sheet.service_notes(m["services"]),
+                     "needs": site_sheet.service_needs(m["services"]), "unknown": site_sheet.service_unknowns(m["services"])},
         "cost": _plain(su.get("total_uses")), "equity": _plain(su.get("equity")), "rent_year": a["operations"]["potential_rent_annual"],
         # worth more than it costs only when the income beats the cap rate a buyer would pay
         "pencils": bool((r.get("yield_on_cost") or 0) > body.exit_cap), "exit_cap": body.exit_cap,
@@ -425,9 +427,10 @@ READ_ME = """{name}
 What is in here
   model.ifc            The 3D building. Opens in Massing and other BIM software.
   drawings.pdf         A plan of each different floor, two elevations, the foundation in plan and
-                       section, and the site logistics plan.
+                       section, the site logistics plan, and the fire access and utilities plan.
   pro-forma.xlsx       Costs, rent for each size of apartment, and returns, with every assumption listed.
   site-logistics.txt   How it goes up: fence, sidewalk shed, concrete pump, crane, and the permits to get.
+  fire-and-utilities.txt  Fire truck, hydrant and roof access, and first sizes for water, sewer, stormwater and electric.
   footings.csv         Size, depth and load of each footing, for soil nobody has tested yet.
   trade-scopes/        A draft scope of work for each trade.
   decide-first.txt     What nobody has decided yet, and what the model could not know.
@@ -566,6 +569,7 @@ def package(body: Any, name: str) -> bytes:
             "project": textwrap.shorten(name.upper(), 40, placeholder="..."), "sheet": number, "purpose": "FIRST STUDY", "revision": "",
             "date": "NOT FOR CONSTRUCTION", "drawn_by": "Massing"}, page="A3", cols=cols, fmt="pdf")))
     writer.append(io.BytesIO(site_sheet.pdf(metrics["logistics"], name)))
+    writer.append(io.BytesIO(site_sheet.service_pdf(metrics["services"], name)))
     sheets = io.BytesIO()
     writer.write(sheets)
     facts = trade_scopes.building_facts(model)
@@ -576,6 +580,7 @@ def package(body: Any, name: str) -> bytes:
         z.writestr("model.ifc", ifc)
         z.writestr("drawings.pdf", sheets.getvalue())
         z.writestr("site-logistics.txt", site_sheet.text(metrics["logistics"]))
+        z.writestr("fire-and-utilities.txt", site_sheet.service_text(metrics["services"]))
         z.writestr("footings.csv", _footings(metrics["foundation"]))
         if "returns" in pf:
             z.writestr("pro-forma.xlsx", _workbook(name, body, metrics, pf, _rent_roll(plans, body)))

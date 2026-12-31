@@ -56,6 +56,8 @@ export interface StartOption {
   rents: { kind: string; units: number; avg_sf: number; rent_month: number; given: boolean }[];
   /** How it goes up: plan shapes in metres (street along the bottom), and what the plan works out in sentences. */
   site?: { shapes: SiteShape[]; notes: string[]; needs: string[]; unknown: string[] };
+  /** Fire access and the lines to the street. `key` names each kind of line or box, with its size. */
+  services?: { shapes: SiteShape[]; key: [string, string][]; notes: string[]; needs: string[]; unknown: string[] };
   request: MassingParams; walkup: boolean; compact?: boolean; stairs?: number;
 }
 

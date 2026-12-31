@@ -65,7 +65,7 @@ class MassingIn(BaseModel):
     unit_layout: str = Field(default="grid")                  # "grid" | "corridor" (double-loaded) | "walkup" (one stair) | "compact" (NYC, core mid-floor)
     rooms: bool = Field(default=False)                        # lay out rooms in each corridor, walk-up or compact apartment
     foundation: bool = Field(default=False)                   # footings, foundation walls, elevator pit, roof, parapet, bulkheads
-    logistics: bool = Field(default=False)                    # fence, sidewalk shed, concrete pump and crane, on an assumed street
+    logistics: bool = Field(default=False)                    # fence, shed, pump and crane, fire access and utility lines, on an assumed street
     soil_tsf: float = Field(default=3.0, ge=0.5, le=60)       # assumed soil bearing, tons per sq ft (3 = medium sand, NYC BC Table 1806.1)
     parking: int = Field(default=0, ge=0, le=2000)            # surface parking stalls as real IfcSpaces (A2)
     jurisdiction: Literal["", "nyc"] = ""                     # "nyc" adds metrics.code_screen (cited checks)
@@ -559,6 +559,28 @@ def add_logistics(metrics: dict, plans: list | None, rec: dict, body: MassingIn)
             mat_m3=max((f["volume"] for f in found["footings"]), default=0.0) if found else 0.0)
     except ValueError as e:
         raise HTTPException(422, str(e)) from None
+    if metrics["units"]:                                   # fixtures and loads are only known for homes
+        try:
+            _add_services(metrics, plans, roof + slab + foundation_layout.ROOFING + foundation_layout.PARAPET, body.jurisdiction == "nyc")
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
+
+
+def _add_services(metrics: dict, plans: list | None, top_m: float, nyc: bool) -> None:
+    """Fire access and the lines to the street, on the lot and building the logistics plan has just drawn."""
+    from aec_data import site_services  # type: ignore
+    from aec_data.floor_layout import unit_area  # type: ignore
+    rects = {s["kind"]: s["rect"] for s in metrics["logistics"]["shapes"] if s["kind"] in ("lot", "building")}
+    homes = [u for p in plans or [] for u in p["units"]]
+    found = metrics.get("foundation") or {}
+    metrics["services"] = site_services.plan(
+        lot=rects["lot"], bldg=rects["building"], floors=metrics["floors"], f2f=float(metrics["floor_to_floor"]), nyc=nyc, top_m=top_m,
+        units=len(homes) or metrics["units"], baths=sum((u.get("rooms") or {}).get("baths") or 1 for u in homes) or metrics["units"],
+        homes_m2=sum(unit_area(u) for u in homes) or float(metrics["net_sellable_m2"]), gross_m2=float(metrics["buildable_gfa_m2"]),
+        lift=not (plans and plans[0].get("walkup")), bulkheads=found.get("bulkheads"), footings=found.get("footings"))
+    if screen := metrics.get("code_screen"):
+        from .. import nyc_code_screen
+        nyc_code_screen.add_services(screen, metrics["services"])
 
 
 def add_foundation(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -> None:
@@ -655,9 +677,12 @@ def _screen(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -> No
         plans = _with_rooms(metrics, plans, rec, body)
         metrics["mix"] = room_layout.mix(plans)
     if body.jurisdiction == "nyc" and body.use_type != "commercial":
+        from aec_data.floor_layout import EXT_WALL  # type: ignore
+
         from .. import nyc_code_screen
         metrics["code_screen"] = nyc_code_screen.screen(
-            metrics, plans, wwr=body.wwr, envelope=body.envelope, front_setback_m=body.front_setback,
+            metrics, plans, wwr=body.wwr, envelope=body.envelope, 
+            front_setback_m=max(0.0, body.front_setback - (0.0 if body.walls_inside_lot else EXT_WALL / 2)),      # to the wall's outer face
             slab_m=rec["members_mm"]["slab"] / 1000)
 
 

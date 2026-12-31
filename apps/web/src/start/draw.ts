@@ -49,17 +49,38 @@ const SITE: Record<string, [string, string, number, boolean]> = {
   pump: ["#e0a45e", INK, 0.05, false], mixer: ["#efcf9d", INK, 0.05, false], crane: ["none", RED, 0.13, false],
   fence: ["none", "#2f5a2a", 0.2, false], gate: ["none", RED, 0.26, false], door: ["none", RED, 0.26, false],
   pump_reach: ["none", "#8a4a0c", 0.05, true], crane_reach: ["none", RED, 0.06, true],
+  electric: ["none", "#a87400", 0.14, false], data: ["none", "#6a4c93", 0.12, true], water: ["none", "#1769aa", 0.16, false],
+  fire: ["none", RED, 0.18, false], sewer: ["none", "#4f5d2f", 0.2, false], siamese: [RED, RED, 0.05, false], tank: ["#cfe3f1", "#1769aa", 0.06, true],
+  truck: ["#e7a19a", RED, 0.05, false], bulkhead: ["#93a1aa", INK, 0.05, false], roof_path: ["#fbf5d8", INK, 0.04, true],
 };
 
-/** How the building goes up: fence, shed, pump and crane on the lot and the street in front, street at the bottom. */
-export function drawSite(shapes: SiteShape[]): SVGElement | null {
+const drawn = (shapes: SiteShape[], key: [string, string][]) => key.filter(([kind]) => shapes.some((s) => s.kind === kind));
+
+/** What each line and box on a site drawing is, as text to read under it. */
+export function drawKey(shapes: SiteShape[], key: [string, string][]): HTMLElement {
+  const list = document.createElement("ul");
+  list.className = "st-key";
+  for (const [kind, name] of drawn(shapes, key)) {
+    const row = document.createElement("li"), mark = document.createElementNS(NS, "svg"), [fill, stroke, wide, dash] = SITE[kind]!;
+    mark.setAttribute("viewBox", "0 0 24 12"); mark.setAttribute("aria-hidden", "true");
+    if (fill === "none") add(mark, "line", { x1: 0, x2: 24, y1: 6, y2: 6, stroke, "stroke-width": wide * 20, ...(dash ? { "stroke-dasharray": "6 4" } : {}) });
+    else add(mark, "rect", { x: 1, y: 1, width: 22, height: 10, fill, stroke });
+    row.append(mark, name); list.append(row);
+  }
+  return list;
+}
+
+/** The lot and the street in front, street at the bottom: how the building goes up, or, with a `key` for its lines, what reaches it. */
+export function drawSite(shapes: SiteShape[], key: [string, string][] = []): SVGElement | null {
   const road = shapes.find((s) => s.kind === "road")?.rect, lot = shapes.find((s) => s.kind === "lot")?.rect;
   if (!road || !lot) return null;
   const [x0, x1] = [road[0]!, road[2]!], [low, high] = [road[1]!, lot[3]!], W = x1 - x0, H = high - low, f = Math.max(W, H) / 34;
   const svg = document.createElementNS(NS, "svg");
+  const rows = drawn(shapes, key);
   svg.setAttribute("viewBox", `${x0} ${-high - f} ${W} ${H + f}`);
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", "Site plan: fence, gates, sidewalk shed, concrete pump and crane, with the street at the bottom");
+  svg.setAttribute("aria-label", rows.length ? `Fire access and utilities, with the street at the bottom: ${rows.map(([, name]) => name).join("; ")}`
+    : "Site plan: fence, gates, sidewalk shed, concrete pump and crane, with the street at the bottom");
   const names: [string, number, number, string][] = [];
   let gates = -Infinity;                                   // where the last gate's name ends
   for (const s of shapes) {
