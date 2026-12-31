@@ -102,3 +102,11 @@ body { margin: 0; background: var(--desk); color: var(--ink);
   .st-page .st-picks button { display: grid; gap: 0; align-content: start; }
   .st-facts { grid-template-columns: repeat(4, minmax(0, 1fr)); }
 }
+.st-order { border: 1px solid var(--desk-line); padding: .9rem 1rem; margin: 0 0 1.25rem; }
+.st-order h2 { font-size: 1.25rem; margin: 0 0 .4rem; }
+.st-order form { display: flex; flex-wrap: wrap; gap: .6rem; align-items: end; margin-top: .6rem; }
+.st-order label { display: grid; gap: .2rem; font-size: .9375rem; flex: 1 1 14rem; }
+.st-order input { width: 100%; font: inherit; font-size: 1.0625rem; color: inherit; background: var(--field); border: 1px solid var(--desk-line); padding: .5rem .6rem; }
+.st-buy:not(:empty) { border-top: 1px solid var(--desk-line); padding-top: .75rem; margin-top: .9rem; }
+.st-buy h3 { margin: 0 0 .35rem; font-size: 1.0625rem; }
+.st-buy p { margin: 0 0 .5rem; font-size: .9375rem; }

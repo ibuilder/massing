@@ -192,6 +192,7 @@ VERDICTS: dict[tuple[str, str], str] = {
     # `run_log`'s actual defect is behavioural and lives in `test_agent_packs.py`, where it was
     # mutation-checked against the pre-fix code.
     ("agent_packs.py", "run_log"): DERIVED_TALLY,
+    ("start_sales.py", "forget"): SQL_SCOPED,        # `continue` = Stripe has never heard of it; least recently checked first, so it cannot hog the cap
     ("report.py", "_project_photos"): SQL_SCOPED,     # `continue` = the blob is missing
     ("routers/standards.py", "load_timings"): SQL_SCOPED,   # project + window both in SQL
     # PINS-CAP. This carried SQL_SCOPED on the note `continue` = "not a pin", not "not mine" —

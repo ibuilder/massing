@@ -59,6 +59,10 @@ MUTATIONS = [
                               "S3_SECRET_KEY": "minioadmin"}, "S3_SECRET_KEY"),
     ("default postgres password",
      {"DATABASE_URL": "postgresql://postgres:postgres@db:5432/aec"}, "DATABASE_URL"),
+    ("a price nobody can read", {"START_PRICE_USD": "199.5", "START_PUBLIC_URL": "https://app.example.com", "STRIPE_SECRET_KEY": "x", "STRIPE_WEBHOOK_SECRET": "x", "START_SUPPORT_EMAIL": "a@b.co"}, "START_PRICE_USD"),
+    ("a price too long for the API", {"START_PRICE_USD": "123456", "START_PUBLIC_URL": "https://app.example.com", "STRIPE_SECRET_KEY": "x", "STRIPE_WEBHOOK_SECRET": "x", "START_SUPPORT_EMAIL": "a@b.co"}, "START_PRICE_USD"),
+    ("buyers sent back over plain http", {"START_PRICE_USD": "199", "START_PUBLIC_URL": "http://app.example.com", "STRIPE_SECRET_KEY": "x", "STRIPE_WEBHOOK_SECRET": "x", "START_SUPPORT_EMAIL": "a@b.co"}, "START_PUBLIC_URL"),
+    ("a price with no way to pay it", {"START_PRICE_USD": "199", "START_PUBLIC_URL": "https://app.example.com"}, "STRIPE_SECRET_KEY"),
     ("anybody may name their own address", {"FORWARDED_ALLOW_IPS": "*"}, "FORWARDED_ALLOW_IPS"),
     ("every IPv4 address is a proxy", {"FORWARDED_ALLOW_IPS": "127.0.0.1, 0.0.0.0/0"}, "FORWARDED_ALLOW_IPS"),
     ("every IPv6 address is a proxy", {"FORWARDED_ALLOW_IPS": "::/0"}, "FORWARDED_ALLOW_IPS"),
@@ -89,6 +93,10 @@ check("the preflight script is where the checklist says it is", SCRIPT.is_file()
 rc, out = run({})
 check("a known-good production posture clears the gate", rc == 0,
       out.strip().splitlines()[-1] if out.strip() else "(no output)")
+
+for free in ("0.00", "$0"):
+    rc, out = run({"START_PRICE_USD": free})
+    check(f"a price of {free} is free, as the API reads it, and clears the gate", rc == 0, f"exit={rc}")
 
 for label, override, must_name in MUTATIONS:
     rc, out = run(override)

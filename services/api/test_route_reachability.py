@@ -223,7 +223,7 @@ KNOWN_UNCALLED: set[str] = {
     #
     #   NOT FOR OUR CLIENT — an external caller or a browser redirect owns these, and a client
     #   caller would be the wrong thing to add:
-    "/auth/oauth/{provider}/callback", "/esign/webhook",
+    "/auth/oauth/{provider}/callback", "/esign/webhook", "/start/stripe",
     "/scim/v2/ResourceTypes", "/scim/v2/ServiceProviderConfig",
     "/projects/{pid}/listings/{lid}/public",
     "/projects/{pid}/investors/{iid}/statement.public.pdf",
