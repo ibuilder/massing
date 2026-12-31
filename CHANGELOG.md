@@ -37,9 +37,31 @@ failure message: *declare it as a named interface instead*. It is `AttachmentCou
 citing a lesson are not the same as applying it — the entry above this one quotes RESPELLED-SHAPE by
 name in a paragraph about a shape I had just re-spelled.*
 
-**What changes: the full web suite runs before a push that touches the roadmap or the API client, not
-the files I judged relevant.** Two minutes against two red CI runs and two commits. The backend suite
-is twenty-four minutes and stays backgrounded, but the web one has no excuse.
+**3. And a THIRD, found only when the 25-minute backend suite finished — after two pushes.**
+`test_schema_types_agree` reported the new route *served but undeclared*: the committed
+`apps/web/src/api/schema.d.ts` described a server without it. Regenerating added 74 lines. That gate
+lives in `services/api/` and polices a file in `apps/web/`, so neither the web suite nor any gate I
+had thought to name could see it — the question it asks is *does the committed client agree with the
+server this branch runs*, and only the server can answer.
+
+**The three failures have one root, and it is not carelessness about tests.** Adding a ROUTE obliges
+four things beyond the route and its own test, each enforced by a different gate in a different
+place:
+
+| obligation | gate | where it lives |
+|---|---|---|
+| a client caller exists | `test_route_reachability` | `services/api/` |
+| registered before any catch-all that would swallow it | `test_route_shadow` | `services/api/` |
+| the committed client types describe it | `test_schema_types_agree` | `services/api/`, about `apps/web/` |
+| its response shape is a NAMED interface | `deadFieldTyped.test.ts` | `apps/web/` |
+
+I satisfied the first two deliberately and tripped the other two. *A checklist held in the head is
+the thing these gates exist because nobody can hold.*
+
+**What changes.** The full web suite (~2 min) runs before a push touching the roadmap or the API
+client. And a change that ADDS A ROUTE waits for the backend suite — all twenty-five minutes of it —
+because `schema_types_agree` is reachable no other way, and the cost of not waiting was measured
+here at two red CI runs and three commits to land one feature.
 
 ### PHOTO-PIN compare — one place, two dates, and a count route the register never had
 

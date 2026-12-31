@@ -14463,6 +14463,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{pid}/modules/{key}/attachment-counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Module Attachment Counts
+         * @description Attachment count per record, for a register that needs to know which rows carry a file.
+         *
+         *     Registered HERE, with the other literal paths and ABOVE `/{rid}`, deliberately: Starlette
+         *     matches the first route whose regex accepts the path, so this placed after `/{rid}` would be
+         *     swallowed whole -- `rid="attachment-counts"` -- and answer 404 "record not found" for ever.
+         *     `services/api/test_route_shadow.py` exists because four such collisions shipped.
+         */
+        get: operations["module_attachment_counts_projects__pid__modules__key__attachment_counts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{pid}/modules/{key}/bcf/export": {
         parameters: {
             query?: never;
@@ -24083,6 +24108,12 @@ export interface components {
              */
             parking: number;
             /**
+             * Ground Use
+             * @default
+             * @enum {string}
+             */
+            ground_use: "" | "retail" | "cafe" | "office";
+            /**
              * Jurisdiction
              * @default
              * @enum {string}
@@ -24481,6 +24512,12 @@ export interface components {
              * @enum {string}
              */
             jurisdiction: "" | "nyc";
+            /**
+             * Ground Use
+             * @default
+             * @enum {string}
+             */
+            ground_use: "" | "retail" | "cafe" | "office";
             /** Land Cost */
             land_cost: number;
             /** Hard Cost Psf */
@@ -50096,6 +50133,43 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    module_attachment_counts_projects__pid__modules__key__attachment_counts_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-user"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                pid: string;
+                key: string;
+            };
+            cookie?: {
+                aec_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
