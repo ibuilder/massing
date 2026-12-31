@@ -196,7 +196,9 @@ Highlights, all **built and verified** in this repo unless noted:
   size, zoning district, base FAR and, where the district alone settles them, height, rear yard and coverage. An
   ambiguous address lists the matching lots, one the city files under another number lists the lots it may be
   part of, and neither is picked for you. Generated residential floors are then measured
-  against cited NYC building, fire and energy code sections, reported as `ok`, `fail` or `verify`.
+  against cited NYC building, fire and energy code sections, reported as `ok`, `fail` or `verify`. The city lookups are
+  also a [separate Python package](packages/nyc-open-data/) you can use without Massing: zoning, street width, buildings,
+  permits, sales and landmarks, MIT licensed, no key needed.
 - **Start page (`/start.html`)** — describe an apartment building, give a lot size or New York address, and see up to
   three that fit, each with 3D, room-by-room floor plans, cost and return. Download one as an IFC model, drawings, pro forma
   workbook and draft trade scopes, or save it as a project. Rent can be set for each number of bedrooms. Lots from
