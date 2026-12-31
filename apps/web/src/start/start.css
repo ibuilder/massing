@@ -61,6 +61,12 @@ body { margin: 0; background: var(--desk); color: var(--ink);
 .st-page .st-key.is-switch button { border: 0; padding: .3rem 0; background: none; display: flex; align-items: center; gap: .6rem; text-align: left; font: inherit; }
 .st-key.is-switch button[aria-pressed="false"] { text-decoration: line-through; opacity: .55; }
 .st-key svg { width: 1.6rem; height: .8rem; flex: none; }
+.st-frames { display: flex; gap: 1.5rem; }
+.st-page .st-frames label { display: flex; align-items: center; gap: .5rem; min-height: 2.75rem; }
+.st-page .st-frames input { width: auto; min-height: 0; accent-color: var(--ink); }
+.st-steel-row { display: flex; gap: .75rem; align-items: center; margin-top: .5rem; }
+.st-steel-row input { flex: 1; min-width: 0; min-height: 2.75rem; accent-color: var(--ink); }
+.st-steel p { min-height: 4.5em; }
 .st-draw p { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; text-align: center; padding: 1rem; }
 .st-plans { display: flex; flex-direction: column; height: 100%; gap: .5rem; }
 .st-plans figure { margin: 0; flex: 1; min-height: 0; display: flex; flex-direction: column; }

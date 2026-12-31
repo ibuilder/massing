@@ -6,6 +6,24 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### STEEL — a steel frame, and the order it goes up in
+
+**Added: a steel frame** as a choice on the start page, for buildings with a hall down the middle. Columns two stories long,
+beams on the column lines and filler beams between them, each the lightest section in the catalog that carries its load.
+- The concrete core and stairs brace it. Sizes are for weight alone: wind, earthquake, connections and fireproofing are not worked out.
+- The model holds one element for each piece that is lifted, with its section, piece mark, weight, lift number and day.
+
+**Added: a steel erection plan.** It cuts the frame into zones, starts beside the core and works outward, and never lifts a
+beam before what it rests on or works over a floor that is not decked.
+- Where the crane stands for each zone, the heaviest and farthest lifts, whether the crane in the site plan is big enough,
+  trucks, and working days at 30 lifts a day.
+- A new sheet, S-102, a notes file, and a list of every lift in the package. The start page plays it piece by piece.
+- It counts how many pipes and ducts run into a beam, and does not move them yet.
+
+**Added: `steel` on the massing generator**, off by default, and 32 more wide-flange sections in the steel catalog.
+
+**Changed: the website and README** now say what the start page draws beyond the floor plan.
+
 ### SYSTEMS — pipes, sprinklers, ducts and feeders inside the building
 
 **Added: building systems** in the model, the drawings and on the start page. They run from the utility lines at the front wall

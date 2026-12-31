@@ -802,7 +802,8 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
                  envelope: bool = False, wwr: float = 0.4, core: bool = False,
                  unit_layout: str = "grid", members: dict | None = None,
                  parking: int = 0, parcel_polygon: list | None = None, rooms: bool = False,
-                 foundation: dict | None = None, systems: dict | None = None) -> str:
+                 foundation: dict | None = None, systems: dict | None = None, steel: dict | None = None,
+                 erection: dict | None = None) -> str:
     """Write an IFC4 model: site → building → one storey + slab per level. Each floor gets either a
     single floor-plate space, or — with `units=True` — the floor subdivided into per-unit IfcSpaces
     (the proforma's unit count), so areas/COBie/rent are grounded in real apartments. With
@@ -813,6 +814,7 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
     `foundation` is a `foundation_layout.design`: its footings, walls and pit go on the first level, a roof, parapet
     and bulkheads on the last, so the number of storeys stays the number of floors.
     `systems` is a `systems_layout.design`: its pipes, ducts, feeders and gear take the place of the stand-in risers and mains.
+    `steel` is a `steel_frame.design`: its pieces take the place of the concrete columns and beams, in the order of `erection`.
     `parking` stalls go on a Site Parking storey, packed into `parcel_polygon` when given.
 
     This function only orchestrates: each feature block lives in its own `_floor_*` helper over a
@@ -890,7 +892,7 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
             fac.add_slab(storey, elev, f"Level {i + 1} plate", fw, fd, slab_t)
         else:
             _foundation(fac, storey, foundation, fw, fd)
-        if frame:
+        if frame and not steel:
             # taper: pick this storey's column side from the schedule (base floor = index 0), clamp
             # to the last entry for any floors beyond the schedule length
             col_side = col_schedule[min(i, len(col_schedule) - 1)] if col_schedule else None
@@ -905,7 +907,7 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
         if core:
             _floor_core(fac, storey, elev, i, fw, fd, bay, lat_core, core_wall, plans[i], max(col_schedule, default=fac.col))
     if foundation:
-        for beam in layout["beams"] if frame else ():
+        for beam in layout["beams"] if frame and not steel else ():
             fac.add_beam(storey, floors * f2f, *beam)
         _roof(fac, storey, floors * f2f, fw, fd, slab_t, foundation)
     if parking:
@@ -913,6 +915,9 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
     from . import material_layers, materials
     materials.apply_palette(model)               # real IFC materials + surface colours (M1)
     material_layers.apply_layer_sets(model)      # Revit-style layered assemblies on walls/slabs/roofs (M3)
+    if steel:
+        from . import steel_ifc
+        steel_ifc.write(model, body, storeys, steel, erection)
     if systems:                                  # after the palette: each system has a colour of its own
         _systems(model, body, storeys, systems)
     stamp_conformance(model, name)   # units + header the implementer agreements expect

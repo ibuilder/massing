@@ -11,7 +11,7 @@ import { HttpError } from "../api/httpCore";
 import type { NycLot } from "../api/types";
 import { money } from "../ui/charts";
 
-import { drawFloor, drawKey, drawLot, drawSite, floorsOf, lyingDown, systemsKey } from "./draw";
+import { drawFloor, drawKey, drawLot, drawSite, floorsOf, lyingDown, steelSlider, systemsKey } from "./draw";
 
 type Api = Pick<ApiClient, "nycLot" | "startBrief" | "startOptions" | "startPackage" | "createProject"
   | "generateMassing" | "deleteProject">;
@@ -92,9 +92,16 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
   const findBtn = el("button", "", "Find lot"); findBtn.type = "button";
   const found = el("div", "st-say"); found.setAttribute("role", "status");
   row.append(addrLabel, findBtn); find.append(row, found);
+  const frame = el("fieldset"); frame.append(el("legend", "", "The frame"), el("p", "st-hint", "Buildings with a hall down the middle can be concrete or steel. Narrow ones stand on their side walls."));
+  const frames = el("div", "st-frames"); frame.append(frames);
+  const steelToo = el("input");
+  for (const [name, on] of [["Concrete", false], ["Steel", true]] as const) {
+    const label = el("label"), pick = on ? steelToo : el("input"); pick.type = "radio"; pick.name = "frame"; pick.checked = !on;
+    pick.addEventListener("change", () => changed()); label.append(pick, name); frames.append(label);
+  }
   const submit = el("button", "st-go", "Show buildings"); submit.type = "submit";
   const say = el("div", "st-say"); say.setAttribute("role", "status");
-  form.append(ideaLabel, find, group("The lot", "Anywhere else, type these in.", FIELDS.lot),
+  form.append(ideaLabel, find, group("The lot", "Anywhere else, type these in.", FIELDS.lot), frame,
     group("Zoning limits", "These are starting values. Replace them with the limits for the lot.", FIELDS.limits),
     group("Money", "Starting values, not market data. Use your own.", FIELDS.money),
     group("Rent by bedrooms", "Monthly rents. Fill in the ones you know. A blank one uses the rent per square foot.", FIELDS.rents), submit, say);
@@ -111,7 +118,7 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
   const result = el("div", "st-result"); result.hidden = true;
   out.append(sheet, result);
 
-  let shown: StartOption[] = [], chosen: StartOption | null = null, view: "model" | "floor" | "lot" | "site" | "services" | "systems" = "model";
+  let shown: StartOption[] = [], chosen: StartOption | null = null, view: "model" | "floor" | "lot" | "site" | "services" | "systems" | "steel" = "model";
   let lotShown: Parameters<typeof drawLot>[0] | null = null, doubts: string[] = [], guessed: string[] = [], runs = 0, drops = 0, edits = 0;
   let unmount: (() => void) | null = null;
   const clear = () => { unmount?.(); unmount = null; drops++; keyed.replaceChildren(); };
@@ -148,26 +155,30 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
       });
       draw.replaceChildren(plans); return;
     }
-    const inside = view === "systems" ? o.systems : undefined;
+    const inside = view === "systems" ? o.systems : undefined, steel = view === "steel" ? o.steel ?? undefined : undefined;
     if (view === "systems" && !inside) { draw.replaceChildren(el("p", "", "There are no pipes and ducts for this building.")); return; }
     draw.replaceChildren(el("p", "", "Loading the 3D view"));
     import("./model3d").then(({ mountModel }) => {
       if (mine !== drops) return;
-      const model = mountModel(draw, o, inside); unmount = model.stop;
+      const model = mountModel(draw, o, inside, steel); unmount = model.stop;
+      if (steel) { const s = steelSlider(steel, model.lift); keyed.replaceChildren(s.node); unmount = () => { s.stop(); model.stop(); }; }
       if (inside) keyed.replaceChildren(el("p", "st-hint", "Press a name to hide or show it."), systemsKey(inside.key, model.show));
     })
       .catch(() => { if (mine === drops) draw.replaceChildren(el("p", "", "This device can't show the 3D view. The floor plan still works.")); });
   }
-  for (const [key, name] of [["model", "3D"], ["floor", "Floor plan"], ["lot", "On the lot"], ["site", "Building it"], ["services", "Fire and utilities"], ["systems", "Pipes and ducts"]] as const) {
+  for (const [key, name] of [["model", "3D"], ["floor", "Floor plan"], ["lot", "On the lot"], ["site", "Building it"], ["services", "Fire and utilities"], ["systems", "Pipes and ducts"], ["steel", "Steel going up"]] as const) {
     const b = el("button", "", name); b.type = "button"; b.setAttribute("aria-pressed", String(key === view));
     b.onclick = () => {
       view = key; [...views.children].forEach((c) => c.setAttribute("aria-pressed", String(c === b))); drawView();
     };
-    views.append(b);
+    b.dataset.view = key; views.append(b);
   }
 
   function choose(o: StartOption) {
     chosen = o;
+    // the steel view is only there for a building that has a steel frame
+    const steel = views.querySelector<HTMLButtonElement>("[data-view=steel]")!; steel.hidden = !o.steel;
+    if (!o.steel && view === "steel") { view = "model"; [...views.children].forEach((c) => c.setAttribute("aria-pressed", String((c as HTMLElement).dataset.view === view))); }
     [...picks.children].forEach((c, i) => c.setAttribute("aria-pressed", String(shown[i] === o)));
     drawView();
     const facts = el("dl", "st-facts");
@@ -221,7 +232,7 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
     };
     acts.append(pack, save);
     const more = ([["How it goes up, and the permits to get", o.site, "Permits and agreements"], ["Fire access, water, sewer and power", o.services, "Approvals to get"],
-      ["Pipes, sprinklers, heating and electric inside", o.systems, ""]] as const).map(([name, p, needs]) => {
+      ["Pipes, sprinklers, heating and electric inside", o.systems, ""], ["The steel frame, and the order it goes up", o.steel, "Before and during"]] as const).map(([name, p, needs]) => {
       const box = el("details", "st-site");
       box.append(el("summary", "", name));
       for (const [title, rows] of p ? [["The plan", p.notes], ...("needs" in p ? [[needs, p.needs] as const] : []), ["Not known yet", p.unknown]] as const : []) {
@@ -312,6 +323,7 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
         front_setback: num("front") * FT, rear_setback: num("rear") * FT, side_setback: num("side") * FT,
         land_cost: num("land"), hard_cost_psf: num("hard"), rent_psf_month: num("rent"), exit_cap: num("cap") / 100,
         rent_by_beds: Object.fromEntries(FIELDS.rents.filter((f) => inputs[f.key].value.trim()).map((f) => [f.key, num(f.key)])),
+        ...(steelToo.checked ? { steel: true } : {}),
         ...(same && nyc.area ? { lot_area: nyc.area } : {}), ...(nyc ? { jurisdiction: "nyc" as const } : {}), ...(inputs.height.value.trim() ? { height_limit: num("height") * FT } : {}),
       };
       const brief = await api.startBrief(idea.value);

@@ -1,0 +1,194 @@
+"""A steel frame for a generated building: columns two storeys long, beams on the column lines, filler beams between them,
+and the lightest section in the catalog that carries each one.
+
+Pure geometry and first sizes (metres, kilonewtons, origin at the plate centre, z up from the ground floor), no IFC. It
+starts from the column lines of `frame_layout`, so the steel fits the same apartments. The core and the second stair keep
+their concrete walls: those brace the building, and beams that meet them bear on them.
+
+Sizes by the load and resistance factors of AISC 360: full plastic bending with the deck bracing the top flange, web shear,
+live load deflection of a 360th of the span, and column buckling between floors. The slab is not counted as helping, and a
+girder and the beam lines beside it both count the load where they meet, so sizes lean heavy. NOT here: braces or moment
+frames, uplift, connections beyond a bolt count, camber, vibration, base plates, or fireproofing. An engineer has to design it.
+"""
+from __future__ import annotations
+
+import collections
+import functools
+import math
+from typing import Any
+
+import numpy as np
+
+from .steel import W_SHAPES
+
+IN, PSF = 0.0254, 0.04788                                  # metres; kN/m2
+FY, E = 345_000.0, 200e6                                   # kN/m2
+SLAB_M = 0.15                                              # 2 in. deck and 4 in. of concrete over it
+DEAD, LIVE = (60 + 25 + 5) * PSF, 40 * PSF                 # slab and deck, then partitions, floors and ceilings, then steel; apartments
+FACADE = 50 * PSF                                          # per m2 of outside wall: brick veneer, until the wall is chosen
+FACTORED = 1.2 * DEAD + 1.6 * LIVE
+FILLER = 3.05                                              # farthest the deck spans without shoring
+DEEPEST = 18.5                                             # inches; deeper beams only where nothing else works
+SPLICE = 1.22                                              # columns stop 48 in. over the floor, so safety cables can go on them (OSHA 1926.756(e))
+BOLT_KN = 79.6                                             # a 3/4 in. A325 bolt in single shear
+NEAR_WALL = 0.3                                            # a column line this close to a concrete wall has no column: a bracket on the wall carries it
+FINISH = 0.1                                               # fireproofing and board round a column, both sides together
+Pt = tuple[float, float]
+Rect = tuple[float, float, float, float]
+
+
+@functools.cache
+def section(name: str) -> dict[str, float]:
+    """Properties worked out from the plates of the shape, in metres. The fillets are left out, which is on the safe side."""
+    d, bf, tf, tw = (W_SHAPES[name][k] * IN for k in ("d", "bf", "tf", "tw"))
+    web = d - 2 * tf
+    area = 2 * bf * tf + web * tw
+    return {"d": d, "bf": bf, "area": area, "kg_m": float(name.split("x")[1]) * 1.488, "web": d * tw,
+            "ix": bf * d ** 3 / 12 - (bf - tw) * web ** 3 / 12, "zx": bf * tf * (d - tf) + tw * web ** 2 / 4,
+            "ry": math.sqrt((2 * tf * bf ** 3 / 12 + web * tw ** 3 / 12) / area)}
+
+
+_LIGHTEST = sorted(W_SHAPES, key=lambda n: (float(n.split("x")[1]), n))
+_COLUMNS = [n for n in _LIGHTEST if W_SHAPES[n]["bf"] / W_SHAPES[n]["d"] > 0.79]
+_BEAMS = [n for n in _LIGHTEST if n not in _COLUMNS]
+
+
+def beam(span: float, w: float, live: float) -> str:
+    """The lightest beam for `w` kN/m factored and `live` kN/m of it unfactored live load."""
+    m, v, need_i = w * span ** 2 / 8, w * span / 2, 5 * live * span ** 3 * 360 / (384 * E)
+    fits = [n for n in _BEAMS if 0.9 * FY * (s := section(n))["zx"] >= m and 0.9 * 0.6 * FY * s["web"] >= v and s["ix"] >= need_i]
+    if not fits:
+        raise ValueError(f"A steel beam {span:.1f} m long is too far for the sections this carries. Bring the columns closer.")
+    return next((n for n in fits if W_SHAPES[n]["d"] <= DEEPEST), fits[0])
+
+
+def column_kn(name: str, height: float) -> float:
+    s = section(name)
+    fe = math.pi ** 2 * E / (height / s["ry"]) ** 2
+    return 0.9 * s["area"] * (0.658 ** (FY / fe) * FY if FY / fe <= 2.25 else 0.877 * fe)
+
+
+def column(load: float, height: float) -> str:
+    got = next((n for n in _COLUMNS if column_kn(n, height) >= load), None)
+    if not got:
+        raise ValueError(f"A steel column would carry {load:,.0f} kN, more than the heaviest section this holds. Bring the columns closer, or build fewer floors.")
+    return got
+
+
+def _inside(p: Pt, r: Rect, grow: float = 0.0) -> bool:
+    return r[0] - grow <= p[0] <= r[2] + grow and r[1] - grow <= p[1] <= r[3] + grow
+
+
+def fillers(frame: dict[str, Any], blocks: list[Rect]) -> list[tuple[float, float, float, float]]:
+    """Beams from front to back between the column lines, no farther apart than the deck can span."""
+    from .frame_layout import _clip
+    rows = sorted({b[1] for b in frame["beams"] if b[1] == b[3] and b[0] != b[2]})
+    out = []
+    for y0, y1 in zip(rows, rows[1:], strict=False):
+        if y1 - y0 <= FILLER:
+            continue                                       # a hall: the deck spans it by itself
+        reach = [v for b in frame["beams"] if b[1] == b[3] and b[1] in (y0, y1) for v in (b[0], b[2])]
+        lines = {b[0] for b in frame["beams"] if b[0] == b[2] and min(b[1], b[3]) < y1 - 1e-6 and max(b[1], b[3]) > y0 + 1e-6}
+        lines = sorted(lines | {min(reach), max(reach)})
+        for a, b in zip(lines, lines[1:], strict=False):
+            n = math.ceil((b - a) / FILLER - 1e-6)
+            for k in range(1, n):
+                x = round(a + (b - a) * k / n, 3)
+                out += [(x, s, x, e) for s, e in _clip(y0, y1, x, 1, blocks)]
+    return out
+
+
+def crossed(steel: dict[str, Any], boxes: list[list[float]]) -> int:
+    """How many of `boxes` (low x, y, z, then high) run into a beam."""
+    if not boxes:
+        return 0
+    b, hit = np.array(boxes), np.zeros(len(boxes), dtype=bool)
+    for q in steel["pieces"]:
+        if q["kind"] == "column":
+            continue
+        s, along = section(q["section"]), 0 if q["a"][1] == q["b"][1] else 1
+        half = [s["bf"] / 2, s["bf"] / 2, s["d"] / 2]
+        half[along] = 0.0
+        low, high = [min(q["a"][k], q["b"][k]) - half[k] for k in range(3)], [max(q["a"][k], q["b"][k]) + half[k] for k in range(3)]
+        hit |= np.all(b[:, :3] < high, axis=1) & np.all(b[:, 3:] > low, axis=1)
+    return int(hit.sum())
+
+
+def design(frame: dict[str, Any], blocks: list[Rect], *, floors: int, f2f: float) -> dict[str, Any]:
+    """Every piece of the frame. `frame` has the columns and column-line beams of `frame_layout`, and `blocks` are the plan
+    rectangles of the concrete core and stairs."""
+    posts = [tuple(c) for c in frame["columns"]]
+    if not posts or not frame["beams"]:
+        raise ValueError("A steel frame needs columns.")
+    lines = [tuple(b) for b in frame["beams"]]
+    girders = [b for b in lines if b[1] == b[3]]
+    across = [b for b in lines if b[1] != b[3]]
+    extra = fillers(frame, blocks)
+    rows = sorted({b[1] for b in girders})
+    xs = [p[0] for p in posts]
+    front, back, left, right = min(rows), max(rows), min(xs), max(xs)
+
+    def holds(p: Pt, me: tuple) -> tuple[str, Any]:
+        """What the end of a beam rests on: a column, another beam or a concrete wall."""
+        for c in posts:
+            if abs(c[0] - p[0]) < 0.02 and abs(c[1] - p[1]) < 0.02:
+                return "column", c
+        if any(_inside(p, r, NEAR_WALL) for r in blocks):
+            return "wall", None
+        for b in girders if me[1] != me[3] else across:
+            if b is not me and _inside(p, (min(b[0], b[2]), min(b[1], b[3]), max(b[0], b[2]), max(b[1], b[3])), 0.02):
+                return "beam", b
+        return "nothing", None
+
+    def spread(x: float, y0: float, y1: float) -> float:
+        """Half the way to the next beam on each side, for a beam at `x` running from y0 to y1."""
+        mid = (y0 + y1) / 2
+        near = [b[0] for b in [*across, *extra] if min(b[1], b[3]) < mid < max(b[1], b[3])]
+        below, above = [v for v in near if v < x - 1e-6], [v for v in near if v > x + 1e-6]
+        return min(FILLER, ((x - max(below)) if below else 0.0) / 2 + ((min(above) - x) if above else 0.0) / 2)
+    parts = []
+    for kind, group in (("girder", girders), ("beam", across), ("filler", extra)):
+        for b in group:
+            span = abs(b[2] - b[0]) + abs(b[3] - b[1])
+            if kind == "girder":
+                at = rows.index(b[1])
+                width = (b[1] - rows[at - 1] if at else 0.0) / 2 + (rows[at + 1] - b[1] if at + 1 < len(rows) else 0.0) / 2
+                edge = b[1] in (front, back)
+            else:
+                width, edge = spread(b[0], *sorted((b[1], b[3]))), abs(b[0] - left) < 0.02 or abs(b[0] - right) < 0.02
+            w = FACTORED * width + (1.2 * FACADE * f2f if edge else 0.0)
+            name = beam(span, w, LIVE * width)
+            on = [holds((b[0], b[1]), b), holds((b[2], b[3]), b)]
+            parts.append({"kind": kind, "line": b, "span": span, "section": name, "end_kn": w * span / 2, "on": on, "bolts": 2 * max(2, math.ceil(w * span / 2 / BOLT_KN))})
+    per_floor: dict[Pt, float] = collections.defaultdict(float)
+    for p in parts:
+        for what, c in p["on"]:
+            if what == "column":
+                per_floor[c] += p["end_kn"]
+
+    tall = 2 if 2 * f2f <= 9.14 else 1                     # a decked floor within two storeys or 30 ft below the work (OSHA 1926.754(b)(3))
+    tiers = [(k, min(floors, k + tall)) for k in range(0, floors, tall)]
+    pieces: list[dict[str, Any]] = []
+    for t, (low, high) in enumerate(tiers):
+        for c in posts:
+            load = per_floor[c] * (floors - low)
+            name = column(load, f2f)
+            z0, z1 = (low * f2f + SLAB_M + SPLICE if low else 0.0), (high * f2f + SLAB_M + SPLICE if high < floors else floors * f2f)
+            pieces.append({"kind": "column", "section": name, "a": (*c, round(z0, 3)), "b": (*c, round(z1, 3)), "tier": t, "level": low, "load_kn": round(load), "bolts": 8 if low else 0,
+                           "rods": 0 if low else 4, "on": []})
+        for level in range(low + 1, high + 1):
+            for p in parts:
+                b, z = p["line"], round(level * f2f - section(p["section"])["d"] / 2, 3)
+                pieces.append({"kind": p["kind"], "section": p["section"], "a": (b[0], b[1], z), "b": (b[2], b[3], z), "tier": t, "level": level, "load_kn": round(p["end_kn"]), "bolts": p["bolts"],
+                               "rods": 0, "on": p["on"]})
+    letters = {"column": "C", "girder": "G", "beam": "B", "filler": "F"}
+    count: collections.Counter = collections.Counter()
+    for q in pieces:
+        count[q["kind"]] += 1
+        q["mark"] = f"{letters[q['kind']]}{count[q['kind']]}"
+        q["length_m"] = round(math.dist(q["a"], q["b"]), 3)
+        q["kg"] = round(section(q["section"])["kg_m"] * q["length_m"], 1)
+    return {"pieces": pieces, "tiers": tiers, "blocks": [list(b) for b in blocks], "f2f": f2f, "floors": floors, "count": dict(count),
+            "tons": round(sum(q["kg"] for q in pieces) / 907.2, 1), "bolts": sum(q["bolts"] for q in pieces), "rods": sum(q["rods"] for q in pieces),
+            "deepest_m": max(section(p["section"])["d"] for p in parts), "column_m": max(max(section(q["section"])["d"], section(q["section"])["bf"]) for q in pieces if q["kind"] == "column"),
+            "longest_m": max(q["length_m"] for q in pieces)}

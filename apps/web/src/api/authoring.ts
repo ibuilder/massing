@@ -569,6 +569,8 @@ export interface MassingParams {
   foundation?: boolean; soil_tsf?: number;
   /** Fence, sidewalk shed, concrete pump and crane. Needs a rectangular lot. */
   logistics?: boolean;
+  /** Make the frame steel. With `logistics`, the order it goes up in as well. */
+  steel?: boolean;
   /** Pipes, sprinklers, ducts and feeders. Needs units, rooms, a core and logistics. */
   systems?: boolean;
   /** Setbacks run to the outside walls' outer face, not their centre line. */

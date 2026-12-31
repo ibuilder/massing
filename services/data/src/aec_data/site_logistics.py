@@ -58,7 +58,7 @@ def boom(radius: float, top: float, near: float, far: float) -> dict[str, float]
 
 
 def plan(*, fw: float, fd: float, floors: int, f2f: float, slab_m: float, room: dict[str, float], wall: float = 0.2,
-         framed: bool = False, top_m: float | None = None, mat_m3: float = 0.0, nyc: bool = False) -> dict[str, Any]:
+         framed: bool = False, steel: bool = False, top_m: float | None = None, mat_m3: float = 0.0, nyc: bool = False) -> dict[str, Any]:
     """The site plan. `room` is the open ground from the plate's edge to the lot line at the "side", "front" and "rear".
     `top_m` is the highest thing on the roof, and `mat_m3` the largest foundation pour."""
     lot: Rect = (-fw / 2 - room["side"], -fd / 2 - room["front"], fw / 2 + room["side"], fd / 2 + room["rear"])
@@ -125,7 +125,7 @@ def plan(*, fw: float, fd: float, floors: int, f2f: float, slab_m: float, room: 
     rect("mixer", (mixer[0], lane[0], mixer[1], lane[1]), "Mixer")
     if pump:
         shapes.append({"kind": "pump_reach", "circle": [round(turn[0], 3), round(turn[1], 3), round(reach, 3)], "label": ""})
-    deck = (bldg[2] - bldg[0]) * (bldg[3] - bldg[1]) * slab_m * (1.35 if framed else 1.1)      # beams, or thickenings
+    deck = (bldg[2] - bldg[0]) * (bldg[3] - bldg[1]) * slab_m * (0.85 if steel else 1.35 if framed else 1.1)      # ribs of the deck, beams, or thickenings
     walls = 0.0 if framed else 2 * fd * wall * (f2f - slab_m)
     pour = max(deck, walls)
     curb_m = pump_x[1] - mixer[0]

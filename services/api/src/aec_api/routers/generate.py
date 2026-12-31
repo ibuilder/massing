@@ -57,6 +57,7 @@ class MassingIn(BaseModel):
     efficiency: float = Field(default=0.82, gt=0, le=1)       # GFA → net sellable/leasable
     avg_unit_m2: float = Field(default=75.0, ge=0)            # for unit count (residential)
     frame: bool = Field(default=False)                        # also generate a concrete structural frame
+    steel: bool = Field(default=False)                        # make that frame steel, with the order it goes up in when `logistics` is on
     bay_m: float = Field(default=7.5, gt=2)                   # column-grid bay spacing (m)
     units: bool = Field(default=False)                        # subdivide floors into per-unit spaces
     envelope: bool = Field(default=False)                     # wrap floors in facade walls + windows
@@ -558,11 +559,15 @@ def add_logistics(metrics: dict, plans: list | None, rec: dict, body: MassingIn)
         metrics["logistics"] = site_logistics.plan(
             fw=fw, fd=fd, floors=metrics["floors"], f2f=float(metrics["floor_to_floor"]), slab_m=slab, wall=foundation_layout.EXT_WALL,
             room={"side": max(0.0, (body.lot_width - fw) / 2), "front": front, "rear": max(0.0, body.lot_depth - front - fd)},
-            framed=body.frame and not narrow, nyc=body.jurisdiction == "nyc",
+            framed=body.frame and not narrow, steel=bool(metrics.get("steel")), nyc=body.jurisdiction == "nyc",
             top_m=roof + slab + foundation_layout.ROOFING + foundation_layout.BULKHEAD + 0.2 if house else None,
             mat_m3=max((f["volume"] for f in found["footings"]), default=0.0) if found else 0.0)
     except ValueError as e:
         raise HTTPException(422, str(e)) from None
+    if metrics.get("steel"):
+        from aec_data import steel_erection  # type: ignore
+        at = {s["kind"]: s["rect"] for s in metrics["logistics"]["shapes"] if s["kind"] in ("lot", "building")}
+        metrics["erection"] = steel_erection.plan(metrics["steel"], crane=metrics["logistics"]["crane"], lot=at["lot"], bldg=at["building"])
     if metrics["units"]:                                   # fixtures and loads are only known for homes
         try:
             _add_services(metrics, plans, roof + slab + foundation_layout.ROOFING + foundation_layout.PARAPET, body.jurisdiction == "nyc")
@@ -589,9 +594,13 @@ def _add_services(metrics: dict, plans: list | None, top_m: float, nyc: bool) ->
 
 
 def _slim(metrics: dict) -> dict:
-    """The routed systems without their thousands of pieces, which are in the model: a reply and an audit row need the counts."""
+    """The routed systems and the steel without their thousands of pieces, which are in the model: a reply and an audit row need the counts."""
     if s := metrics.get("systems"):
         metrics["systems"] = {k: v for k, v in s.items() if k not in ("runs", "gear")}
+    if s := metrics.get("steel"):
+        metrics["steel"] = {k: v for k, v in s.items() if k != "pieces"}
+    if s := metrics.get("erection"):
+        metrics["erection"] = {k: v for k, v in s.items() if k != "lifts"}
     return metrics
 
 
@@ -614,6 +623,9 @@ def add_systems(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -
         plans, fw=fw, fd=fd, f2f=float(metrics["floor_to_floor"]), slab_m=rec["members_mm"]["slab"] / 1000,
         lines={n["kind"]: n["x"] for n in s["lines"]}, columns=columns, bulkheads=found.get("bulkheads"),
         roof_paths=[tuple(p) for p in (s["roof"] or {}).get("paths") or [] if p], amps=s["electric"]["amps"], standpipe=bool(s["fire"]["standpipe"]))
+    if metrics.get("steel"):
+        from aec_data import steel_frame  # type: ignore
+        metrics["systems"]["through_beams"] = steel_frame.crossed(metrics["steel"], [systems_layout.box(r, -0.004) for r in metrics["systems"]["runs"]])
 
 
 def add_foundation(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -> None:
@@ -662,6 +674,8 @@ def _structure(metrics: dict, body: MassingIn) -> tuple[dict, list | None]:
         raise HTTPException(422, f"this envelope needs more than {MAX_STOREYS} storeys; raise the coverage or "
                                  "lower the FAR")
     from .. import structure as st
+    if body.steel and (not body.frame or body.units and body.unit_layout in ("walkup", "compact")):
+        raise HTTPException(422, "A steel frame needs `frame`, and a layout with columns: walk-up and compact buildings stand on their side walls.")
     if body.unit_layout == "walkup" and body.units:
         return _walkup(metrics, body)
     if body.unit_layout == "compact" and body.units:
@@ -687,8 +701,42 @@ def _structure(metrics: dict, body: MassingIn) -> tuple[dict, list | None]:
         if frame["max_span_m"] > body.bay_m:
             rec = {**st.recommend(metrics["building_height_m"], metrics["floors"], frame["max_span_m"], body.use_type),
                    "lateral_core": rec["lateral_core"]}
+    if body.steel:
+        _steel(metrics, plans, rec, body)
     _screen(metrics, plans, rec, body)
     return rec, plans
+
+
+def _steel(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -> None:
+    """Swap the concrete frame for a steel one. The columns have to clear the doors with their fireproofing on, so the
+    column lines are laid out again until the widest section fits the space kept for it."""
+    from aec_data import frame_layout, steel_frame  # type: ignore
+    from aec_data.massing import _open_core  # type: ignore
+    fw, fd, f2f, lat = float(metrics["plate_w"]), float(metrics["plate_d"]), float(metrics["floor_to_floor"]), rec["lateral_core"]
+    blocks: list = []
+    if plans and plans[0].get("core"):
+        blocks = [frame_layout._rect(plans[0]["core"], plans[0]["core"]["wall"] / 2), frame_layout._rect(plans[0]["stair2"])]
+    elif body.core:
+        w, d, cx, cy = _open_core(fw, fd, lat)
+        t = lat["wall_mm"] / 2000
+        blocks = [(cx - w / 2 - t, cy - d / 2 - t, cx + w / 2 + t, cy + d / 2 + t)]
+    if not blocks:
+        raise HTTPException(422, "A steel frame needs the service core, whose walls brace it. Turn on core.")
+    try:
+        for side in (0.35, 0.4, 0.45, 0.5, 0.55, 0.6):
+            frame = (frame_layout.plan_frame(fw, fd, plans, bay=body.bay_m, side=side) if plans else
+                     frame_layout.grid_frame(fw, fd, body.bay_m, side, blocks[0]))
+            steel = steel_frame.design(frame, blocks, floors=metrics["floors"], f2f=f2f)
+            if steel["column_m"] + steel_frame.FINISH <= side + 1e-9:
+                break
+    except ValueError as e:
+        raise HTTPException(422, str(e)) from None
+    mm = round(side * 1000)
+    rec.update(system="Steel frame with composite deck", lateral_system="Concrete core and stair walls", flags=[], base_column_mm=mm, top_column_mm=mm,
+               rationale="Steel columns and beams carry the floors, and the concrete core braces them.", load_path="Gravity: slab on deck → beams → columns → foundation. Lateral: core walls → foundation.",
+               members_mm={**rec["members_mm"], "slab": round(steel_frame.SLAB_M * 1000), "beam_depth": round(steel["deepest_m"] * 1000), "column": mm, "uses_beams": True},
+               column_schedule=[{**s, "side_mm": mm} for s in rec["column_schedule"]])
+    metrics["steel"] = steel
 
 
 def _with_rooms(metrics: dict, plans: list, rec: dict, body: MassingIn) -> list:
@@ -779,6 +827,7 @@ def _write_ifc(metrics: dict, rec: dict, body: MassingIn, path: str, name: str) 
     generate_ifc(metrics, path, name=name, frame=body.frame, bay=body.bay_m, units=body.units,
                  envelope=body.envelope, wwr=body.wwr, core=body.core, unit_layout=body.unit_layout,
                  members=members, rooms=body.rooms, foundation=metrics.get("foundation"), systems=metrics.get("systems"),
+                 steel=metrics.get("steel"), erection=metrics.get("erection"),
                  parking=body.parking, parcel_polygon=metrics.get("buildable_polygon"))
 
 

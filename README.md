@@ -200,7 +200,9 @@ Highlights, all **built and verified** in this repo unless noted:
 - **Start page (`/start.html`)** — describe an apartment building, give a lot size or New York address, and see up to
   three that fit, each with 3D, room-by-room floor plans, cost and return. Download one as an IFC model, drawings, pro forma
   workbook and draft trade scopes, or save it as a project. Rent can be set for each number of bedrooms. Lots from
-  about 18 ft wide get a one-stair walk-up. Open to anyone; nothing is stored unless a project is saved.
+  about 18 ft wide get a one-stair walk-up. Each building has a foundation, a site logistics plan (fence, shed, pump and crane), fire
+  access and utility lines, and first-pass plumbing, sprinklers, ducts and electric feeders. Wider ones can have a steel frame, with
+  every piece in the order it is lifted. All of it is for an engineer to check and design. Open to anyone; nothing is stored unless a project is saved.
 - **LOD-500 / turnover (field-verified as-built)** — stamp elements **field-verified as-built**
   (`Massing_AsBuilt`: Status + VerifiedBy/Date/Method/Note provenance) with a **readiness** rollup by
   method (field-measure / laser-scan / total-station / photo / submittal / inspection); stamp

@@ -62,9 +62,11 @@ def notes(s: dict[str, Any]) -> dict[str, list[str]]:
 
 
 def unknowns(s: dict[str, Any]) -> list[str]:
-    n = len(s["runs"])
+    n, beams = len(s["runs"]), s.get("through_beams")
     out = ["Fittings, valves, vents, pipe slopes, wall chases, sleeves through walls and footings, lights, outlets and wiring are not drawn.",
-           "Water pressure, heat loss and clearance to beams are not checked. Engineers have to design and stamp these systems."]
+           f"Water pressure{', ' if beams is None else ' and '}heat loss{' and clearance to beams' if beams is None else ''} are not checked. Engineers have to design and stamp these systems."]
+    if beams:
+        out.insert(0, f"{beams:,} pieces of pipe and duct cross a steel beam. Each needs a hole in the beam, or a lower path.")
     if s["beyond"]:
         names = {"fire": "sprinkler", "drain": "drain", "cold": "cold water"}
         out.insert(0, f"The largest {' and '.join(names[k] for k in s['beyond'])} pipes carry more than the sizing tables cover. Their sizes are placeholders until an engineer calculates them.")
