@@ -342,6 +342,14 @@ describe("DEAD-FIELD: the type-aware derivation", () => {
     // `Record<string, unknown>[]` -- the second opaque row list in two days to have hidden a
     // defect in its own fields, after SET-REVISED's `sheet_index`. Two instances is not a
     // population, but it is enough to say which shape to look at first.
+    // 5,770/541 -> 5,740/538 across the intervening items, then CMMS-TRUNC named `cmmsKpis`'s
+    // response. **That one is the clearest case yet for why the ceiling is on KEYS and not sites.**
+    // The item added exactly three fields -- the coverage of two scanned metrics -- and this gate
+    // refused the change, correctly: three fields arriving inline is three fields no audit over
+    // declarations can see, and coverage fields are precisely the ones that go unread. Declaring
+    // the interface to satisfy it then moved ELEVEN keys, because the other eight were already
+    // inline and had been since the method was written. *A ratchet aimed at the increment collects
+    // the backlog behind it, and only if somebody re-measures.*
     const keys = [...keyToFile.keys()];
     const inline = keys.filter(isInline);
     const named = keys.filter((k) => !isInline(k));
@@ -370,9 +378,9 @@ describe("DEAD-FIELD: the type-aware derivation", () => {
       + `reader and ${sound.length} with no string-literal reader either. If you ADDED an inline `
       + `response type, declare it as a named interface instead — that is what moves its fields `
       + `into every audit built on these declarations. If you must add one, raise this number and `
-      + `say why. If you CONVERTED one, lower it.`).toBeLessThanOrEqual(5_748);
+      + `say why. If you CONVERTED one, lower it.`).toBeLessThanOrEqual(5_740);
     expect(sites.size, "inline `this.json<{…}>` call sites — same rule as the key count above")
-      .toBeLessThanOrEqual(539);
+      .toBeLessThanOrEqual(538);
   });
 
   it("CLASH-TRUNC's two fields resolve to a reader — one of them was unread for a measurable reason",

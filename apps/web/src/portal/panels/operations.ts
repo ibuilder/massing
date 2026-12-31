@@ -82,6 +82,17 @@ export async function renderOperations(ctx: PanelContext) {
         card("MTTR (days)", k.mttr_days != null ? String(k.mttr_days) : "—"),
         card("completed", String(k.completed)));
       body.append(cards);
+      // CMMS-TRUNC — the two middle cards are measured over a scan, not the whole register, so the
+      // basis goes under them. `open`, `overdue` and `completed` are exact counts and carry none.
+      const basis = el("div", "meta"); basis.style.cssText = "margin:-4px 0 8px";
+      basis.textContent = k.scan_truncated
+        ? `PM compliance and MTTR measured over the ${k.pm_scanned} most recent completed preventive `
+          + `and ${k.mttr_scanned} corrective work orders — the register is longer than the scan, so `
+          + `both are a recent-window figure, not a lifetime one.`
+        : `PM compliance over ${k.pm_scanned} completed preventive work order(s); MTTR over `
+          + `${k.mttr_scanned} completed corrective/emergency. Open, overdue and completed are exact counts.`;
+      if (k.scan_truncated) basis.style.color = "var(--status-warn)";
+      body.append(basis);
       // generate-PM action
       const act = el("div"); act.style.marginBottom = "8px";
       const gen = el("button", "portal-btn") as HTMLButtonElement;

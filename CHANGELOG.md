@@ -6,6 +6,28 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### CMMS-OPS — maintenance work orders stop duplicating as the building ages
+
+**Fixed: after a few years of work orders, every PM schedule got a duplicate work order on every run.**
+"Generate PM work orders" is meant to skip a schedule that already has an open one against it. To
+decide that, it read the work-order register with a limit — and a limited read returns the OLDEST
+rows, while the open work orders it was looking for are always the newest. On a young building they
+all fit inside the limit and it worked. Once a building passes about ten thousand work orders — a few
+hundred pieces of equipment on monthly maintenance gets there inside two years — it stopped finding
+any of them, so every active schedule looked due and got a second work order, every single run, with
+its next due date pushed out each time. It now reads every open preventive work order, however long
+the register is. The same limit meant that past a thousand active schedules the newest equipment was
+never put on maintenance at all.
+
+**Fixed: the maintenance figures were the oldest slice of the job, labelled as the whole of it.**
+Total, open, overdue and completed counted only the work orders inside that same limit, and printed
+the number as the total. They are counted in the database now, so they cannot be cut short. PM
+compliance and mean time to repair cannot be counted that way — each one compares two dates on the
+same work order — so they are measured over the most recent work orders and **the screen now says how
+many that was**, and warns when the register is longer than the window. Old work orders are the ones
+most likely to be closed, so the old figures were not merely approximate: they understated how much
+work is open and measured compliance against history.
+
 ### START-PROD — the start page behind a real front door
 
 **Fixed: every visitor counted as one visitor behind a proxy.** The per-address limits and the login lockout read the address

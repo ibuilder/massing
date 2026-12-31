@@ -15243,8 +15243,66 @@ removed. Remaining, in priority order:
   filed beside this item, because their leaf `attachments` is shared with the module-record routes
   that do have callers. A distinct leaf is visible and a shared one is not; the gate's reach is a
   property of the URL, not of the work.*
-- **CMMS-OPS** *(L)* — preventive-maintenance plans + work orders on the COBie assets (ASSET-REG
-  shipped the first slice).
+- ✅ **CMMS-OPS — the PM loop was already built; its two reads were a page of the OLDEST rows**
+  *(L — **CLOSED 2026-12-31**)*. Filed as "preventive-maintenance plans + work orders on the COBie
+  assets (ASSET-REG shipped the first slice)", which reads as a build. It was not one:
+  `services/api/src/aec_api/cmms.py` had `generate_pm` and `kpis`, both routed in
+  `services/api/src/aec_api/routers/operations.py`, both reached from
+  `apps/web/src/api/operations.ts` and rendered by `apps/web/src/portal/panels/operations.ts`.
+  *An item whose premise is "this does not exist" sends the next reader at the one thing that
+  cannot be checked by looking, which is whether anybody built it* — so the first move was to
+  measure, and what the measurement found was two defects of this session's recurring class.
+  **`modules_query.list_records` orders by `created_at` ASCENDING and applies its limit LAST**, so
+  `limit=10000` does not return "most of the work orders": it returns the OLDEST ten thousand, with
+  no signal of any kind. The two consequences run in opposite directions, and the write side is the
+  severe one. `generate_pm` built its idempotence guard — *"skips a schedule that already has an
+  open PM work order linked"*, its own docstring — from that page, and **the open PM work orders a
+  guard like that exists to find are by construction the NEWEST rows in the table.** Past the bound
+  it sees none of them, concludes every active schedule is due, and creates a duplicate preventive
+  work order for every one of them on every run while advancing `next_due` each time. *The guard
+  degrades to nothing exactly as a building accumulates history, which is when PM matters most* —
+  500 assets on monthly PM crosses 10,000 work orders inside two years. The schedule read had the
+  same shape at `limit=1000`, so past a thousand schedules the newest assets were never maintained
+  at all. `kpis` then returned `total: len(wos)`, the length of a page presented as the total, with
+  `open`, `overdue` and `pm_compliance_pct` all derived from the oldest slice — and because old
+  work orders are the ones most likely to be CLOSED, **the bias is not random**: `open` is
+  understated and compliance is measured against ancient work while the screen says "PM
+  compliance". Fixed by making the counts exact (`count_records`, which counts in SQL and cannot
+  truncate), reading the guard's population WHOLE — affordable because it is narrow by construction,
+  `pm_schedule nonempty` minus the done states being bounded by the schedule count, which is the
+  invariant the set maintains — and giving the two metrics that compare one field to ANOTHER
+  (`completed_date` vs `due_date`; `created_at` → `completed_date`), which no field-to-value filter
+  can express, a most-recent-N scan that **declares its own coverage**. `list_records` gained
+  `exclude_states` to do it, closing an asymmetry `count_records`' own docstring had warned about
+  from the other side: a caller could count the open rows but had to fetch the closed ones and drop
+  them in Python, which is correct only while the closed history fits inside `limit`.
+  **The gate (`services/api/test_cmms_trunc.py`) was wrong on its first pass, in the house way, and
+  the mutation is what said so.** `services/api/test_operations.py` already asserts that a second
+  `generate-pm` run creates nothing — with two schedules and one work order, which fits inside every
+  bound anybody has ever written, so it passes whatever the bound is. The new gate shrinks the page
+  size instead, which is sound only because the fix pages to exhaustion. But its first draft
+  asserted the OUTCOME (`generated == 0`), and `generate_pm` reads both populations through the same
+  helper: a regression that re-truncates it cuts the schedules and the guard to the **same prefix**,
+  so every schedule still considered is one the guard still knows about, `generated` stays 0, and the
+  check reports the tree clean. The shipped defect was ASYMMETRIC — 1,000 against 10,000 — which is
+  exactly why it was lethal; *but a check that can only see the asymmetric form is a check that can
+  only see the bug somebody already found.* Each population's SIZE is asserted directly now, across
+  five page sizes, and the symmetric mutation reds it. `apps/web/src/portal/panels/operationsCoverage.test.ts`
+  carries the other half, because the source-level coverage derivation cannot see a render wrapped in
+  `if (false)` — proved by wrapping it.
+  **And the client fix was larger than the change that needed it, which is the cheap direction.**
+  `apps/web/src/api/deadFieldTyped.test.ts` refused three added fields, correctly: three fields
+  arriving in an inline response type are three fields no audit over declarations can see, and
+  coverage fields are precisely the ones that go unread. Declaring `CmmsKpis` in
+  `apps/web/src/api/types.ts` to satisfy it moved **eleven** keys, because the other eight had been
+  inline since the method was written — *a ratchet aimed at the increment collects the backlog
+  behind it, and only if somebody re-measures the ceiling* (5,751/539 → 5,740/538).
+  *Not fixed, recorded:* `cmms._DONE` is the literal `("completed", "verified")` while
+  `services/api/modules/work_order/module.json` declares no states of its own, so the real ones come
+  from `workflow_config.effective` — the same disagreement COURT-SPLIT was about, in a second place,
+  and a separate item rather than a line in this one.
+- **A2 RAG index** *(M)* — an offline index over the ifcopenshell / IFC docs for the authoring
+  assistant.
 - **A2 RAG index** *(M)* — an offline index over the ifcopenshell / IFC docs for the authoring
   assistant.
 - ✅ **SITE-1 — the project's parcel boundary now draws on the model** *(S–M — Lane E; **CLOSED

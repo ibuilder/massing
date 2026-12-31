@@ -2043,3 +2043,30 @@ export interface CxMatrix {
   /** Why an extra column can appear, and why an unreadable `result` is not a pass. */
   test_result_basis: string;
 }
+
+/** CMMS-TRUNC — the maintenance KPI payload, declared once rather than spelled inline.
+ *
+ *  The counts are exact SQL counts over the whole work-order register. `pm_compliance_pct` and
+ *  `mttr_days` compare one field to another, which no field-to-value filter can express, so the
+ *  engine scans the MOST RECENT rows and reports what it covered. A screen that prints either
+ *  metric without its coverage is the defect this shape was named for — see `cmms.py`'s header.
+ *
+ *  Named rather than inline because an inline response type is outside every audit built on these
+ *  declarations (`deadFieldTyped`, `noRespelledShapes`): the fields exist, and nothing can tell
+ *  whether anybody reads them. */
+export interface CmmsKpis {
+  total: number;
+  open: number;
+  completed: number;
+  overdue: number;
+  open_by_priority: Record<string, number>;
+  by_type: Record<string, number>;
+  pm_compliance_pct: number | null;
+  mttr_days: number | null;
+  /** How many completed preventive work orders `pm_compliance_pct` was measured over. */
+  pm_scanned: number;
+  /** How many completed corrective/emergency work orders `mttr_days` was measured over. */
+  mttr_scanned: number;
+  /** True when a scan hit its bound, so both metrics describe a recent window, not the lifetime. */
+  scan_truncated: boolean;
+}
