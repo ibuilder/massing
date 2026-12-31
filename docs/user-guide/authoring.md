@@ -108,7 +108,26 @@ also get an elevator building with its stairs in the middle. The building depart
 are laid out with bedrooms, a living room, kitchen, baths and storage, and the bedroom mix counts what was drawn. Under
 **Rent by bedrooms**, enter a monthly rent for each size you know. A blank one uses the rent per square foot. Read the
 list under **Check before relying on this** first: it names every limit and price that is still a starting value.
-**Download the package** gives you the model, drawings, pro forma and draft trade scopes. **Save as a project** needs
+
+Say "in steel" in the sentence, or choose **Steel** under **The frame**, for a steel frame. Narrow lots do not get one: those
+buildings stand on their side walls. The tabs above the drawing show one building in different ways:
+
+| Tab | What it shows |
+| --- | --- |
+| **3D** | The building, with its foundation and roof |
+| **Floor plan** | Every apartment, room by room |
+| **On the lot** | Where it sits, and the setbacks |
+| **Building it** | The fence, sidewalk shed, pump and crane |
+| **Fire and utilities** | Fire truck access, and the water, sewer and electric lines |
+| **Pipes and ducts** | Plumbing, sprinklers, ducts and electric feeders inside |
+| **Steel going up** | The frame going up one lift at a time. Only for a steel building |
+
+All of it is a first layout for an engineer to check and design.
+
+**Download the package** gives you the model, drawings, pro forma, site and systems sheets, and draft trade scopes. If the
+people who run your server have set a price, **Download the free study** gives you the plans and pro forma, you pay for the rest,
+and **Save as a project** is not shown
+([how to set that up](../deploy.md#selling-the-full-building-model)). **Save as a project** needs
 you to be signed in, and generates the same building so you can carry on in the app.
 
 ## Bringing in other geometry
