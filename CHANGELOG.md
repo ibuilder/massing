@@ -396,6 +396,9 @@ buildings made with `systems`, in place of the apartment beside the way in. It s
 
 ### Fixes
 
+**Fixed: the ground floor flickered in the start page's 3D view**, where the foundation and the floor slab were drawn at the
+same height. The two start page pictures on the home page are retaken, and show the current views.
+
 **Fixed: steel beams were drawn as solid 300 x 500 mm blocks.** `add_steel_beam` now sweeps the real W-shape, as columns
 already did, so weights and clashes read from the model are right. Beams already in a model stay as they are. A section with
 no listed dimensions is now refused with the list of those available. It used to be labelled with the name asked for but drawn
