@@ -65,6 +65,15 @@ acc = doc["accessors"][doc["meshes"][node["mesh"]]["primitives"][0]["attributes"
 assert np.allclose(np.subtract(acc["max"], acc["min"]), [4.0, 3.0, 0.2], atol=0.01), acc
 placed = np.add(acc["min"], node["translation"])
 assert np.allclose(placed, [500000, placed[1], -6600000.1], atol=0.01), placed
+# one wall left behind at the origin must not cost the others their thickness, compressed or not
+edit.add_wall(grid, [0, 0], [4, 0], thickness=0.2, storey=gst)
+for draco in (False, True) if gltf_export.draco_available() else (False,):
+    doc, at = gltf_export.export_gltf(grid, draco=draco), []
+    for node in (n for n in doc["nodes"] if n["name"] == "IfcWall"):
+        acc = doc["accessors"][doc["meshes"][node["mesh"]]["primitives"][0]["attributes"]["POSITION"]]
+        assert np.allclose(np.subtract(acc["max"], acc["min"]), [4.0, 3.0, 0.2], atol=0.01), (draco, acc)
+        at.append(np.add(acc["min"], node.get("translation", [0, 0, 0]))[[0, 2]])
+    assert np.allclose(sorted(map(list, at)), [[0, -0.1], [500000, -6600000.1]], atol=0.01), (draco, at)
 
 # --- energy model: each surface stands on its wall, with the wall's true area even when turned ----
 diagonal = edit.add_wall(m, [70, 10], [76, 18], storey=st)
