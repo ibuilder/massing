@@ -6,6 +6,41 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### TARGETED-RUN — two defects a full suite found and eight green gates did not
+
+**CI red on the PHOTO-PIN work, twice, for two defects of my own, and both were invisible to the way
+I had been checking.** I ran the gates I knew about — eight of them, all green, named individually in
+the commit message — and treated that as verification. *A targeted run is a claim about which tests
+are relevant, and the claim is made by the person least able to check it.* The full web suite
+(378 files, 5084 tests, ~2 minutes) found both in one pass.
+
+**1. The marker convention is a REGEX, and two gates read it differently.** `roadmapStale.test.ts`
+matches `/^\s*[-*] (?:(✅|◧|🟡|⭐) )?\*\*(CODE)/` — the status glyph must sit **before** the bolded
+code. I wrote `- **PHOTO-PIN** ◧ …`, with the glyph after it. `roadmapSelfConsistent.test.ts` tests
+`head.includes("✅")` and `/◧|🟡/.test(head)`, position-independently, so **it passed** — and I read
+that pass as evidence the marker was right. It was evidence that one of two gates could see it.
+*Two checks on one convention, one strict and one lenient, and the lenient one answering first is
+indistinguishable from the convention being satisfied.* The first CI failure was the earlier,
+docs-only commit saying "THE PINNING HALF IS ALREADY SHIPPED" with **no** marker at all, which was
+simply correct of the gate and wrong of me: an item whose body says a half shipped must carry `◧`.
+The bullet now also NAMES the module, which is what `◧` is documented to require and what I had left
+to the body.
+
+**2. I wrote the DEADFIELD-INLINE defect directly beneath a CHANGELOG entry citing it.** The new
+client method declared its response shape **inline** —
+`this.json<{ module: string; counts: …; records: number; attachments: number }>(…)` — which is
+outside the named population every declaration-based audit derives from, so those four fields are
+invisible to the dead-field, respelled-shape and schema-agreement checks at once.
+`deadFieldTyped.test.ts` is a ratchet and caught it as 5748 → 5752, with the remedy in its own
+failure message: *declare it as a named interface instead*. It is `AttachmentCounts` in
+`apps/web/src/api/types.ts` now, so the ratchet is unmoved rather than raised. *Knowing a lesson and
+citing a lesson are not the same as applying it — the entry above this one quotes RESPELLED-SHAPE by
+name in a paragraph about a shape I had just re-spelled.*
+
+**What changes: the full web suite runs before a push that touches the roadmap or the API client, not
+the files I judged relevant.** Two minutes against two red CI runs and two commits. The backend suite
+is twenty-four minutes and stays backgrounded, but the web one has no excuse.
+
 ### PHOTO-PIN compare — one place, two dates, and a count route the register never had
 
 **The remaining half of PHOTO-PIN ships**: a photo timeline that pairs the earliest and latest dated

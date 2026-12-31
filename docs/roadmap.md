@@ -15193,7 +15193,7 @@ removed. Remaining, in priority order:
 
 - **SPRINT C — FIELD-PWA** *(L, frontend)* — offline-first mobile PWA: service-worker sheet sync, auto
   slip-sheeting, hyperlinked callouts. *Ships build/typecheck-verified under the preview-stall caveat.*
-- **PHOTO-PIN** ◧ *(was L, now S–M; the COMPARE shipped 2026-12-31, 360 imagery remains)* — **photo/360 pinning to plan locations + timeline compare. The
+- ◧ **PHOTO-PIN** *(was L, now S–M; the COMPARE shipped 2026-12-31 — `apps/web/src/portal/panels/photoTimeline.ts`; 360 imagery remains)* — **photo/360 pinning to plan locations + timeline compare. The
   PINNING HALF IS ALREADY SHIPPED, one layer down, and re-deriving that is what shrank this item**
   (2026-12-31). `services/api/modules/photo/module.json` is the *Photo Library* register, `ref_prefix`
   PH, and it declares **`"pinnable": true`** — so a photo record carries an anchor,

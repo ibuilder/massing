@@ -13,7 +13,8 @@
  *  moving a method is invisible to it, losing one fails it by number.
  */
 import type {
-  ExpiryCoverage, ModuleBoard, ModuleDef, ModuleFilterOp, ModuleRecord, RecordAttachmentMeta, RelatedRecords,
+  AttachmentCounts, ExpiryCoverage, ModuleBoard, ModuleDef, ModuleFilterOp, ModuleRecord,
+  RecordAttachmentMeta, RelatedRecords,
   SavedViewDef, WorkflowTransition,
 } from "./types";
 
@@ -243,8 +244,7 @@ export function withModules<TBase extends Ctor<HttpCore>>(Base: TBase) {
    *  else. Records with no attachment are ABSENT from `counts` — read a missing key as 0, and use
    *  `records` for "how many rows carry a file" rather than summing. */
   moduleAttachmentCounts(pid: string, key: string) {
-    return this.json<{ module: string; counts: Record<string, number>; records: number;
-      attachments: number }>(`/projects/${pid}/modules/${key}/attachment-counts`);
+    return this.json<AttachmentCounts>(`/projects/${pid}/modules/${key}/attachment-counts`);
   }
   async uploadAttachment(pid: string, key: string, rid: string, file: File) {
     const fd = new FormData(); fd.append("file", file);

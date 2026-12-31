@@ -377,6 +377,22 @@ export interface WorkflowTransition { from: string; to: string; action: string; 
 export interface RecordBrief {
   module: string; module_name: string; id: string; ref: string; title: string | null; state: string;
 }
+/** PHOTO-PIN — attachment count per record of one module, from `…/attachment-counts`.
+ *
+ *  Declared here as a NAMED interface rather than inline at the call site, deliberately: an inline
+ *  response type is outside the named population every declaration-based audit derives from, so its
+ *  fields are invisible to the dead-field, respelled-shape and schema-agreement checks. Adding one
+ *  raises `deadFieldTyped`'s ratchet; declaring one does not.
+ *
+ *  `counts` omits records with no attachment — read a missing key as 0. Use `records` for "how many
+ *  rows carry a file" rather than summing, so a caller never assumes the map spans the register. */
+export interface AttachmentCounts {
+  module: string;
+  counts: Record<string, number>;
+  records: number;
+  attachments: number;
+}
+
 export interface ModuleRecord {
   id: string; ref: string; title: string | null; workflow_state: string;
   party_owner: string | null; assignee?: string | null; created_by: string | null; created_at: string;
