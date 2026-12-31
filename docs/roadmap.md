@@ -15193,7 +15193,7 @@ removed. Remaining, in priority order:
 
 - **SPRINT C — FIELD-PWA** *(L, frontend)* — offline-first mobile PWA: service-worker sheet sync, auto
   slip-sheeting, hyperlinked callouts. *Ships build/typecheck-verified under the preview-stall caveat.*
-- **PHOTO-PIN** *(was L, now S–M)* — **photo/360 pinning to plan locations + timeline compare. The
+- **PHOTO-PIN** ◧ *(was L, now S–M; the COMPARE shipped 2026-12-31, 360 imagery remains)* — **photo/360 pinning to plan locations + timeline compare. The
   PINNING HALF IS ALREADY SHIPPED, one layer down, and re-deriving that is what shrank this item**
   (2026-12-31). `services/api/modules/photo/module.json` is the *Photo Library* register, `ref_prefix`
   PH, and it declares **`"pinnable": true`** — so a photo record carries an anchor,
@@ -15212,6 +15212,37 @@ removed. Remaining, in priority order:
   `services/api/modules/`, and the Python file only loads it. Probing all three instead of only the
   one under suspicion is what caught the wrong question; probing `photo` alone would have produced a
   confident finding that the field app posts progress photos to a module that does not exist.*
+  **The compare SHIPPED the same day, and the load-bearing decision was where the EVIDENCE comes
+  from.** `apps/web/src/portal/panels/photoTimeline.ts` groups a register's photos by place and pairs
+  earliest against latest; it renders on the Schedule panel beside the CV bridge, because both read
+  the site-photo stream — the bridge turns one photo into a percent, this turns two into a
+  before/after. Three distinctions it refuses to flatten, each with a test in
+  `apps/web/src/portal/panels/photoTimeline.test.ts`: a linked `location_loc` is an IDENTITY while a
+  typed `location` is a guess (normalised, used as a fallback, and labelled as such on the row); a
+  shared `anchor` is NOT comparability, because proximity grouping needs a declared tolerance that
+  nobody has chosen, so the anchor is carried for display only; and *photographed once* is not
+  *nothing changed*, nor is it *nothing here is a photo at all* — a place whose only record carries no
+  image has ZERO usable shots, which is a third answer and gets a third sentence.
+  **A count over a partially-fetched set would have been the easy build, and it is the exact defect
+  these eighteen gates are about.** The register LIST route carries no attachments and the
+  single-record route does (`rec["attachments"]`), so "how many of these records carry an image" was
+  N+1 requests — and the bounded fan-out a card would naturally do makes every coverage number a
+  verdict over whatever it happened to reach. Widening the list row was refused (274 call sites;
+  COURT-SPLIT is the record of that cost), so
+  `GET /projects/{pid}/modules/{key}/attachment-counts` was added instead: one `GROUP BY`, same
+  defence-in-depth predicates as `list_attachments`, records with no attachment ABSENT from the map
+  rather than present as 0. *The narrowest place that can carry a fact is where it belongs.*
+  **Its position in the file is the whole of its correctness.** It is a LITERAL path under
+  `/{rid}`, so registered after that catch-all Starlette answers it with `get_record` and the route
+  returns 404 "record not found" for ever — which reads exactly like "this register has no
+  attachments". Hence the first assertion in `services/api/test_attachments.py` is the STATUS, not
+  the numbers; moving the registration below `/{rid}` was verified to red both it and
+  `services/api/test_route_shadow.py`, independently, from two unrelated derivations.
+  *And `services/api/test_route_reachability.py` saw the new route as unreachable the moment it
+  existed without a caller — which is the same gate that CANNOT see the BCF topic-attachment routes
+  filed beside this item, because their leaf `attachments` is shared with the module-record routes
+  that do have callers. A distinct leaf is visible and a shared one is not; the gate's reach is a
+  property of the URL, not of the work.*
 - **CMMS-OPS** *(L)* — preventive-maintenance plans + work orders on the COBie assets (ASSET-REG
   shipped the first slice).
 - **A2 RAG index** *(M)* — an offline index over the ifcopenshell / IFC docs for the authoring

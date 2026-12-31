@@ -103,6 +103,37 @@ with TestClient(app) as c:
     # ...and the three are genuinely distinct objects, not one file listed three times.
     assert len({r["id"] for r in rows}) == 3, rows
 
+    # --- PHOTO-PIN: attachment COUNTS across a register, in one call ------------------------
+    # The whole point of this route is that it is a LITERAL path sitting under `/{rid}`. Starlette
+    # matches the first route whose regex accepts the path, so registered after `/{rid}` it would
+    # answer 404 "record not found" for ever -- and a 404 here reads exactly like "this register has
+    # no attachments". That is why the first assertion is the STATUS, not the numbers.
+    bare = c.post(f"/projects/{pid}/modules/rfi",
+                  json={"data": {"subject": "No files", "question": "nothing attached"}}).json()["id"]
+    cnt = c.get(f"/projects/{pid}/modules/rfi/attachment-counts")
+    assert cnt.status_code == 200, (cnt.status_code, cnt.text[:200])   # 404 => shadowed by /{rid}
+    body = cnt.json()
+    counts = body["counts"]
+
+    assert counts.get(rid2) == 3, f"bulk record should carry 3, got {counts.get(rid2)!r}"
+    assert rid in counts and counts[rid] >= 1, f"{rid} should carry its PNG, got {counts.get(rid)!r}"
+    # A record with no attachment is ABSENT, not present as 0 -- the caller knows its own record
+    # set, and a map that enumerates the zeros states the same thing twice.
+    assert bare not in counts, f"a record with no attachment must be absent, got {counts[bare]!r}"
+
+    # `records` and `attachments` must agree with the map rather than be computed some other way:
+    # a reader says "2 of 3 carry a file" from `records` without summing, so a drift between them
+    # would be invisible at every call site.
+    assert body["records"] == len(counts), (body["records"], len(counts))
+    assert body["attachments"] == sum(counts.values()), (body["attachments"], counts)
+    assert body["module"] == "rfi", body["module"]
+
+    # Cross-module isolation: the same project's OTHER registers must not see these rows. The
+    # engine filters on `module` as well as `project_id`, and nothing else in this file proves it.
+    other = c.get(f"/projects/{pid}/modules/submittal/attachment-counts")
+    assert other.status_code == 200, other.text[:200]
+    assert other.json()["counts"] == {}, other.json()["counts"]
+
 print("ATTACHMENTS OK - module-record attachment uploads + downloads at /module-attachments/{id}/download "
       "(200, bytes round-trip, image/png, inline disposition); the old /attachments/{id}/download path "
       "correctly 404s for a module id (bim.py's Attachment-table route no longer shadows thumbnails)")

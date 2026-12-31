@@ -866,6 +866,34 @@ def list_attachments(db: Session, key: str, project_id: str, rid: str) -> list[d
             .order_by(RecordAttachment.created_at).all()]
 
 
+def attachment_counts(db: Session, key: str, project_id: str) -> dict[str, object]:
+    """How many attachments each record of one module holds, in ONE query.
+
+    Exists because the LIST route carries no attachments while the DETAIL route does (`rec
+    ["attachments"]`), so a caller wanting the counts across a register had to fetch every record
+    one at a time. A photo timeline needs exactly this and nothing more, and widening the list row
+    to carry it was refused: `list_records` has 274 call sites and COURT-SPLIT is the record of what
+    widening that row costs.
+
+    Records with no attachment are ABSENT from `counts` rather than present as 0 -- the caller knows
+    its own record set, and enumerating the zeros states the same thing twice. `records` is the
+    number of DISTINCT records carrying at least one, so a reader can say "44 of 47 carry an image"
+    without summing the map and without assuming the map covers every record.
+
+    Same `project_id` + `module` predicates as `list_attachments`, for the same defence-in-depth
+    reason stated there.
+    """
+    from sqlalchemy import func
+
+    from .models import RecordAttachment
+    rows = (db.query(RecordAttachment.record_id, func.count(RecordAttachment.id))
+            .filter(RecordAttachment.project_id == project_id, RecordAttachment.module == key)
+            .group_by(RecordAttachment.record_id).all())
+    counts = {rid: int(n) for rid, n in rows}
+    return {"module": key, "counts": counts, "records": len(counts),
+            "attachments": sum(counts.values())}
+
+
 def get_attachment(db: Session, att_id: str):
     from . import storage
     from .models import RecordAttachment

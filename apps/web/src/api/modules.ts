@@ -236,6 +236,16 @@ export function withModules<TBase extends Ctor<HttpCore>>(Base: TBase) {
     return this.json<ModuleRecord>(`/projects/${pid}/modules/${key}/${rid}/assign`, {
       method: "POST", body: JSON.stringify({ assignee }) });
   }
+  /** PHOTO-PIN — how many attachments each record of one module holds, in ONE call.
+   *
+   *  The register list route carries no attachments and the single-record route does, so counting
+   *  across a register meant one request per row. The photo timeline needs exactly this and nothing
+   *  else. Records with no attachment are ABSENT from `counts` — read a missing key as 0, and use
+   *  `records` for "how many rows carry a file" rather than summing. */
+  moduleAttachmentCounts(pid: string, key: string) {
+    return this.json<{ module: string; counts: Record<string, number>; records: number;
+      attachments: number }>(`/projects/${pid}/modules/${key}/attachment-counts`);
+  }
   async uploadAttachment(pid: string, key: string, rid: string, file: File) {
     const fd = new FormData(); fd.append("file", file);
     const res = await fetch(this.url(`/projects/${pid}/modules/${key}/${rid}/attachments`), {

@@ -6,6 +6,72 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### PHOTO-PIN compare — one place, two dates, and a count route the register never had
+
+**The remaining half of PHOTO-PIN ships**: a photo timeline that pairs the earliest and latest dated
+photo of the same place, on the Schedule panel beside the CV bridge. Both read the site-photo stream —
+the bridge turns one photo into a percent, this turns two into a before/after.
+
+**The design decision was not the grouping, it was where the EVIDENCE comes from.** A card needs to
+know which records carry an image. The register LIST route carries no attachments; the single-record
+route does. So the natural build is a bounded fan-out over the rows the card means to show — and
+every coverage number it then prints is a verdict over whatever that fan-out happened to reach,
+which is the defect class this repository has eighteen gates about. Widening the list row to carry
+the count was refused: `list_records` has 274 call sites and COURT-SPLIT is the record of what
+widening that row costs. So the fact got its own narrow door —
+`GET /projects/{pid}/modules/{key}/attachment-counts`, one `GROUP BY`, the same `project_id` +
+`module` predicates `list_attachments` states its reasons for — and the card fetches the WHOLE
+register in two calls. Records with no attachment are **absent** from the map rather than present as
+0: the caller knows its own record set, and enumerating the zeros states the same thing twice.
+
+**That route's correctness is its POSITION in the file, and nothing else.** It is a literal path
+sitting under `/projects/{pid}/modules/{key}/{rid}`. Starlette matches the first route whose regex
+accepts the path, so registered below that catch-all it never runs: `get_record` answers, with 404
+*"record not found"* — which on a counts endpoint reads exactly like *"this register has no
+attachments"*. The first assertion in `services/api/test_attachments.py` is therefore the STATUS, not
+the numbers. Verified by mutation: moving the registration below `/{rid}` reds that test with the
+literal 404, **and** reds `services/api/test_route_shadow.py`, which names the collision from an
+unrelated derivation. Two independent gates on one mistake.
+
+**Three distinctions the reader refuses to flatten**, each with a test in
+`apps/web/src/portal/panels/photoTimeline.test.ts`:
+
+- A linked `location_loc` is an **identity**; a typed free-text `location` is a **guess**. Both are
+  usable, the guess is normalised (case, runs of whitespace) and used as a fallback, and the row says
+  which one it is rather than presenting them as the same claim.
+- A shared `anchor` is **not** comparability. Grouping two photos by proximity needs a declared
+  tolerance, and nobody has chosen one — so the anchor is carried for display and never used to decide
+  that two shots are of the same place. *An invented tolerance is a number that looks measured.*
+- *Photographed once* is not *nothing changed* — and it is also not *nothing here is a photo at all*.
+  A place whose only record carries no image has **zero** usable shots, which is a third answer and
+  gets a third sentence.
+
+**The third of those was found by a failing test, and the fixture was what was wrong.** The assertion
+expected the *photographed once* message for a place whose single record had no image — so the code
+correctly fell past that arm into the generic one, and the test read as a logic bug. Fixing the
+fixture then showed the message itself was too thin: *"photographed once"* over a place holding four
+more records that happen to carry no image reads as *nobody went back*, when what happened is that
+somebody did and the pictures never arrived. The remainder is now named. *A wrong fixture exercises
+the wrong branch and indicts the right code.*
+
+**A fourth distinction was nearly shipped broken, in the caption rather than the code.** The
+truncation line first read *"Showing 8 of 23 comparable place(s), most recently photographed first"* —
+and `buildSeries` has never sorted by recency. It sorts by **shot count**, ties broken by place name.
+That is PREFIX-RANKED exactly: a truncated list whose rows were chosen before any ranking, with a
+caption telling the reader they were not — and it would have sent somebody looking at eight places
+believing they were the eight most active. The caption now says what the comparator does, and
+`apps/web/src/portal/panels/photoTimeline.test.ts` asserts the order the caption claims, so the two
+cannot drift apart. *A sentence about ordering is a claim, and an unasserted claim is the cheapest
+kind to get wrong — this one was written and corrected inside ten minutes, by reading the
+comparator instead of trusting what the caption had just asserted.*
+
+**And the reachability gate's reach is a property of the URL, not of the work.**
+`services/api/test_route_reachability.py` flagged the new route the moment it existed without a
+client caller — correctly, and usefully. It is the same gate that **cannot** see the BCF
+topic-attachment routes filed beside this item in the roadmap, because their last static segment,
+`attachments`, is shared with the module-record routes that do have callers. A distinct leaf is
+visible; a shared one is not. Nothing about the two findings differs except the spelling of the path.
+
 ### PHOTO-PIN re-derived — the pinning half was already shipped one layer down
 
 `docs/roadmap.md` carried **PHOTO-PIN** as an (L) BIG-TICKET: *"photo/360 pinning to plan locations
