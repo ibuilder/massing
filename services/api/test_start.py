@@ -8,6 +8,7 @@ import zipfile
 os.environ["DATABASE_URL"] = "sqlite:///./test_start.db"
 os.environ["STORAGE_DIR"] = "./test_storage_start"
 os.environ["IFC_DIR"] = "./test_ifc_start"
+os.environ["AEC_THROTTLE_START_OPTIONS_RPM"] = "0"
 os.environ["AEC_THROTTLE_START_PACKAGE_RPM"] = "0"      # back on for its own check at the end
 os.environ["AEC_RBAC"] = "1"           # the page has no account behind it, so it must work with sign-in enforced
 if os.path.exists("./test_start.db"):
@@ -326,7 +327,9 @@ with TestClient(app) as c:
         assert facts["LiftNumber"] == int(r[0]) and facts["WorkingDay"] == int(r[1]) and facts["Section"] == r[7], (r, facts)
         if e.is_a("IfcBeam"):
             assert max(v[2::3]) - min(v[2::3]) > 0.29, (r, "a beam lying on its side")
-    assert building_facts(model)["steel_frame"] and "cross a steel beam" in z.read("building-systems.txt").decode()
+    assert building_facts(model)["steel_frame"] and "lists every hole in steel-holes.csv" in z.read("building-systems.txt").decode()
+    cut = [ln.split(",") for ln in z.read("steel-holes.csv").decode().splitlines()[1:]]
+    assert cut and {r[0] for r in cut} <= set(iron) and "steel-holes.csv" in z.read("README.txt").decode()
     assert c.post("/start/package", json={"request": {**walk["request"], "steel": True}}).status_code == 200, "a walk-up has no frame to make of steel"
 
     # --- only what the page can offer, so the route is not a way to order an enormous model
@@ -336,6 +339,19 @@ with TestClient(app) as c:
         got = c.post("/start/package", json={"request": {**o["request"], **bad}})
         assert got.status_code == 422, (bad, got.status_code)
     del os.environ["AEC_THROTTLE_START_PACKAGE_RPM"]
+    # the same question again is answered from memory, a different one is not, and a caller cannot ask without end
+    from aec_api.routers import start as door
+    was = c.post("/start/options", json=LOT).json()
+    kept, door.quickstart.options = door.quickstart.options, lambda *a: [{"fresh": True}]
+    try:
+        assert c.post("/start/options", json=LOT).json() == was
+        assert c.post("/start/options", json={**LOT, "land_cost": 12_345}).json()["options"] == [{"fresh": True}]
+        os.environ.pop("AEC_THROTTLE_START_OPTIONS_RPM", None)
+        for _ in range(40):
+            c.post("/start/options", json={**LOT, "land_cost": 7})
+        assert c.post("/start/options", json={**LOT, "land_cost": 7}).status_code == 429 and len(door._ANSWERS) <= door._KEEP
+    finally:
+        door.quickstart.options = kept
     codes = [c.post("/start/package", json={"request": {**o["request"], "far": 40}}).status_code for _ in range(14)]
     assert 429 in codes, codes          # a package is seconds of CPU, so one caller cannot ask without end
 

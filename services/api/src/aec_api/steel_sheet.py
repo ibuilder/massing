@@ -62,9 +62,12 @@ def needs(e: dict[str, Any]) -> list[str]:
     return out
 
 
+_FOR = {"fire": "sprinklers", "cold": "cold water", "hot": "hot water", "power": "electric", "refrigerant": "heat pump lines", "air": "fresh air", "supply": "heating", "drain": "drains"}
+
+
 def unknowns(f: dict[str, Any]) -> list[str]:
     return ["Sizes are first sizes for weight alone. Wind, earthquake, connections, base plates, camber and vibration are not worked out.",
-            f"Beams hang up to {f['deepest_m'] / 0.0254:.0f} in. below the floor, leaving {(f['f2f'] - 0.15 - f['deepest_m']) / FT:.1f} ft under the deepest. Pipes and ducts are not moved around them yet; the plumbing and duct sheets say how many cross.",
+            f"Beams hang up to {f['deepest_m'] / 0.0254:.0f} in. below the floor, leaving {(f['f2f'] - 0.15 - f['deepest_m']) / FT:.1f} ft under the deepest. Pipes pass through holes in them, and those holes are checked for size and place only.",
             "The steel needs fireproofing. It is not drawn or counted.",
             "The outside wall is taken as brick on the edge beams, and footings are still sized for a heavier concrete frame.",
             "Weather, street closing hours and deliveries to a busy street are not in the days."]
@@ -84,6 +87,19 @@ def lifts_csv(e: dict[str, Any]) -> str:
     w.writerow(["Lift", "Day", "Step", "Zone", "Truck", "Piece", "Kind", "Section", "Length ft", "Weight lb", "Feet from crane", "Field bolts"])
     for n in e["lifts"]:
         w.writerow([n["n"], n["day"], n["step"], n["zone"], n["truck"], csv_cell(n["mark"]), csv_cell(n["kind"]), csv_cell(n["section"]), round(n["length_m"] / FT, 1), round(n["kg"] * LB), round(n["radius_m"] / FT), n["bolts"]])
+    return out.getvalue()
+
+
+def holes_csv(f: dict[str, Any]) -> str:
+    """Every hole in every beam, for whoever cuts the steel."""
+    from aec_data.cells import cell as csv_cell  # type: ignore
+    out = io.StringIO()
+    w = csv.writer(out)
+    w.writerow(["Piece", "Section", "Hole", "Center from the end toward the street or the left, in.", "Top of beam to top of hole, in.", "Width in.", "Height in.", "For", "Needs an engineer because"])
+    for q in f["pieces"]:
+        for k, h in enumerate(q.get("holes") or (), 1):
+            w.writerow([csv_cell(q["mark"]), csv_cell(q["section"]), k, *(round(h[v] / 0.0254, 1) for v in ("at", "top", "wide", "tall")),
+                        csv_cell(" and ".join(_FOR[v] for v in h["for"])), csv_cell(" and ".join(h["why"]))])
     return out.getvalue()
 
 

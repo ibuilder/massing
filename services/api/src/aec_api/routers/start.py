@@ -1,15 +1,19 @@
 """The public start page's endpoints: read a brief, offer buildings, hand over a package.
 
 Open to anyone, like the other stateless calculators, and nothing is stored. What protects the server is
-bounds on the lot, a per-caller rate limit on each route, and a cap on how many packages build at once,
-because a package is seconds of CPU and an anonymous caller can ask for one."""
+bounds on the lot, a per-caller rate limit on each route, and a cap on how many buildings and packages are worked out at
+once, because each is seconds of CPU and an anonymous caller can ask for one."""
 from __future__ import annotations
 
+import collections
+import datetime
+import json
 import re
 import threading
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, ConfigDict, Field
 
 from .. import quickstart
@@ -18,6 +22,11 @@ from .generate import MassingIn
 
 router = APIRouter()
 _BUILDING = threading.BoundedSemaphore(2)
+_PLANNING = threading.BoundedSemaphore(2)
+#: the last answers, by question: the same lot asked for again, or a page reloaded, costs nothing. Under 1 MB each.
+_ANSWERS: collections.OrderedDict[str, bytes] = collections.OrderedDict()
+_KEEP = 24
+_LOCK = threading.Lock()
 MAX_FLOORS = 25
 
 
@@ -64,20 +73,40 @@ def start_brief(body: BriefIn):
     return quickstart.read_brief(body.text)
 
 
-@router.post("/start/options", dependencies=[Depends(rate_limited("start", 60))])
+@router.post("/start/options", dependencies=[Depends(rate_limited("start_options", 20))])
 def start_options(body: StartIn):
     """Up to three buildings for the lot, each with its floor plan, cost and return. An empty list with a
     `reason` when none fits. A narrow lot is offered a one-stair walk-up and, in New York, a compact elevator building."""
+    found = _worked_out(body)
+    return {"options": found, "reason": None if found else
+            "No apartment building fits inside these limits, not even a walk-up with one stair, which needs about 18 ft "
+            "of width and 40 ft of depth after setbacks. Check the lot size and setbacks. Houses are not covered yet."}
+
+
+def _worked_out(body: StartIn) -> list:
+    """The options for this lot, from memory when the same thing was asked a moment ago. Kept as text, which is a tenth the size."""
+    key = f"{datetime.date.today()} {body.model_dump_json()}"      # the returns are dated from today
+    with _LOCK:
+        if key in _ANSWERS:
+            _ANSWERS.move_to_end(key)
+            return json.loads(_ANSWERS[key])
     lot = body.model_dump(include={"lot_width", "lot_depth", "lot_area", "far", "coverage_max", "front_setback",
                                    "rear_setback", "side_setback", "jurisdiction", "land_cost", "hard_cost_psf", "exit_cap", "steel"},
                           exclude_none=True)
     # without a limit the floor count follows the floor-area ratio, which on a sliver lot runs away
     lot.update(floor_to_floor=3.1, height_limit=min(body.height_limit or 1e9, MAX_FLOORS * 3.1 + 0.01))
-    found = quickstart.options(lot, {"units": body.units, "floors": body.floors, "avg_unit_m2": body.avg_unit_m2,
-                                     "ground_use": body.ground_use}, body.rent_psf_month, body.rent_by_beds)
-    return {"options": found, "reason": None if found else
-            "No apartment building fits inside these limits, not even a walk-up with one stair, which needs about 18 ft "
-            "of width and 40 ft of depth after setbacks. Check the lot size and setbacks. Houses are not covered yet."}
+    if not _PLANNING.acquire(timeout=20):
+        raise HTTPException(503, "Many people are asking for buildings right now. Try again in a minute.", headers={"Retry-After": "30"})
+    try:
+        found = quickstart.options(lot, {"units": body.units, "floors": body.floors, "avg_unit_m2": body.avg_unit_m2,
+                                         "ground_use": body.ground_use}, body.rent_psf_month, body.rent_by_beds)
+    finally:
+        _PLANNING.release()
+    with _LOCK:
+        _ANSWERS[key] = json.dumps(jsonable_encoder(found), separators=(",", ":")).encode()
+        while len(_ANSWERS) > _KEEP:
+            _ANSWERS.popitem(last=False)
+    return found
 
 
 @router.post("/start/package", dependencies=[Depends(rate_limited("start_package", 6))])

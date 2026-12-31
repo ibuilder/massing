@@ -66,6 +66,13 @@ elif many_workers and not env("AEC_REDIS_URL"):
     FAIL.append(f"AEC_RATE_LIMIT_RPM is set with {workers} workers but no AEC_REDIS_URL - the "
                 "limit is per-worker, not global. Point AEC_REDIS_URL at the redis service.")
 
+if rpm not in ("", "0") and not env("FORWARDED_ALLOW_IPS"):
+    WARN.append("FORWARDED_ALLOW_IPS is unset - behind a proxy every visitor looks like the proxy, so they all share "
+                "one per-IP limit. Set it to the proxy's address or network.")
+elif any("*" in hop or hop.strip().endswith("/0") for hop in env("FORWARDED_ALLOW_IPS").split(",")):
+    FAIL.append("FORWARDED_ALLOW_IPS trusts everybody, so a caller can claim any address and pass the per-IP limit. "
+                "Name the proxy's address or network instead of '*' or a /0 network.")
+
 # --- storage / data ------------------------------------------------------------------------------
 if not env("S3_ENDPOINT") and not env("STORAGE_DIR"):
     WARN.append("Neither S3_ENDPOINT nor STORAGE_DIR set - storage falls back to ./storage.")

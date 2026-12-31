@@ -37,9 +37,10 @@ API=http://localhost:8000 bash scripts/smoke-stack.sh samples/school_str.ifc
 | `AEC_AUTH_SECRET` | api | **set in prod** — signs auth tokens; unset = forgeable dev secret (logs a warning) |
 | `AEC_RATE_LIMIT_RPM` | api | global per-IP request cap/min (0/unset = off); needs `AEC_REDIS_URL` to share across workers |
 | `AEC_REDIS_URL` | api | Redis for the shared rate-limit + login-lockout counters (fail-open to in-process) |
+| `FORWARDED_ALLOW_IPS` | api | the proxies allowed to say who the visitor is (addresses or networks, never `*`). Without it every visitor behind a proxy shares one per-IP limit. The production compose file sets the private ranges Docker uses |
 | `AEC_THROTTLE_REVIEW_RPM` | api | per-caller cap on AI-review endpoints (default 30; 0 disables) |
-| `AEC_THROTTLE_START_RPM` | api | per-caller cap on the public start page's reading and options calls (default 60; 0 disables) |
-| `AEC_THROTTLE_START_PACKAGE_RPM` | api | per-caller cap on start page downloads, each several seconds of CPU (default 6; 0 disables) |
+| `AEC_THROTTLE_START_RPM` | api | per-caller cap on reading a sentence on the public start page (default 60; 0 disables). Buildings and packages have caps of their own, below |
+| `AEC_THROTTLE_START_OPTIONS_RPM` / `AEC_THROTTLE_START_PACKAGE_RPM` | api | per-caller caps on working out buildings and making packages there (default 20 and 6; each is seconds of CPU; 0 disables) |
 | `AEC_THROTTLE_NYC_LOT_RPM` | api | per-caller cap on New York City lot lookups (default 30; 0 disables) |
 | `AEC_THROTTLE_CONVERT_RPM` | api | per-caller cap on convert endpoints (default 12; 0 disables) |
 | `AEC_PROPS_CACHE_PROJECTS` | api | in-process property-index LRU size (default 16 projects/worker) |

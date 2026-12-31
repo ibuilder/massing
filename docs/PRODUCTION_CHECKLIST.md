@@ -31,6 +31,7 @@ Exit 0 required. It asserts, among others:
 | `AEC_TRUST_XUSER` unset | X-User header impersonation is dev-only |
 | `AEC_COOKIE_SECURE=1` | auth cookie never travels over plain HTTP |
 | `AEC_CSP=1`, `AEC_HSTS=1` | strict CSP + HSTS behind TLS |
+| `FORWARDED_ALLOW_IPS` names the proxy, not `*` | otherwise all visitors share one per-IP limit, or anyone can dodge it |
 | Redis wired when workers > 1 + rate limit on | otherwise the limit is per-worker |
 | non-default Postgres/MinIO credentials | obvious, and checked anyway |
 
