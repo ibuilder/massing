@@ -16,6 +16,9 @@ package keeps the version it had. Python 3.12 still works for development.
 **Fixed:** asking for steel in the sentence was ignored, with nothing said about it. It now picks the steel frame and says so.
 Choosing a frame on the form still wins over the sentence.
 
+**Fixed: the steps for running from source did not work.** The home page and the getting-started guide installed a file that
+does not exist, then started the API without the path it needs. Both are corrected, and a test now checks every setup command.
+
 **Docs:** the user guide explains each tab of the start page, and the capabilities and status pages now include it.
 
 ### VIEWER-LIBS — newer 3D viewer libraries

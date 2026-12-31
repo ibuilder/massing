@@ -59,9 +59,10 @@ and CI pins them. Node 18 does not build the web app.
 cd apps/web && npm install && npm run dev              # http://localhost:5173
 
 # 2. API
-cd services/api && python -m venv .venv && .venv/Scripts/activate
-pip install -r requirements.txt
-PYTHONPATH=src uvicorn aec_api.main:app --reload       # http://localhost:8000
+cd services/api && python -m venv .venv
+. .venv/bin/activate                                   # Windows, in Git Bash: . .venv/Scripts/activate
+pip install -r requirements.in -r requirements-dev.txt
+PYTHONPATH="src:../data/src" uvicorn aec_api.main:app --reload       # http://localhost:8000 (Windows: "src;../data/src")
 
 # 3. convert an IFC to Fragments (the Node converter)
 node services/converter/src/cli.mjs model.ifc model.frag
@@ -78,7 +79,7 @@ cd apps/web && npm run typecheck && npm run lint && npx vitest run
 ```
 
 ```bash
-cd services/api && PYTHONPATH=src .venv/Scripts/python.exe run_tests.py
+cd services/api && python run_tests.py     # with the environment above active
 ```
 
 The backend suite must be run **from `services/api`**. From the repo root it exits 127 and reports

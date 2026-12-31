@@ -104,7 +104,7 @@ Fields in the same fieldset must be **adjacent** in the field list. Contiguity i
 You are probably in the wrong directory. Run it **from `services/api`**:
 
 ```bash
-cd services/api && PYTHONPATH=src .venv/Scripts/python.exe run_tests.py
+cd services/api && python run_tests.py     # with its virtual environment active
 ```
 
 From the repo root it exits **127** and reports "0 failures", which reads exactly like a pass. There is
