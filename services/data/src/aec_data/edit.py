@@ -84,7 +84,7 @@ from .edit_struct import (  # noqa: F401 — re-exported: routers/RECIPES/genera
     set_wall_slope,
     set_wall_thickness,
 )
-from .geomconf import bounded_iterator
+from .geomconf import bounded_iterator, world_settings
 from .ifc_loader import open_model_for_write
 from .ifc_loader import seed_model_cache as _seed_cache
 
@@ -196,7 +196,7 @@ def add_spaces(model: ifcopenshell.file, rooms_per_storey: int = 4,
     # building XY footprint from envelope elements only (exclude site/terrain)
     building = {"ifcwall", "ifcwallstandardcase", "ifcslab", "ifcroof", "ifcwindow",
                 "ifcdoor", "ifccolumn", "ifcbeam", "ifcstair", "ifccovering"}
-    settings = geom.settings()
+    settings = world_settings(geom)
     it = bounded_iterator(geom, settings, model)
     mn = np.array([1e18, 1e18, 1e18]); mx = -mn
     if it.initialize():
@@ -237,7 +237,8 @@ def add_spaces(model: ifcopenshell.file, rooms_per_storey: int = 4,
                 space.LongName = f"Room {n:02d}"
                 # placement is in METRES (edit_object_placement SI-converts it); w/d are metres
                 matrix = np.eye(4)
-                matrix[0, 3] = mn[0] + c * w; matrix[1, 3] = mn[1] + r * d; matrix[2, 3] = elev_m
+                matrix[0, 3] = mn[0] + (c + 0.5) * w; matrix[1, 3] = mn[1] + (r + 0.5) * d;   # the profile is centred
+                matrix[2, 3] = elev_m
                 ifcopenshell.api.run("geometry.edit_object_placement", model, product=space, matrix=matrix)
                 # _rect_profile: file-unit dims (÷ scale) AND a Position — this was the ONE recipe
                 # authoring a Position-less profile, which web-ifc silently skips (invisible rooms).
@@ -516,7 +517,7 @@ def furnish_spaces(model: ifcopenshell.file, item: str = "desk", per_room: int =
     body = _body_context(model)
 
     # per-space footprint bbox from the baked geometry (SI metres, as add_spaces reads it)
-    settings = geom.settings()
+    settings = world_settings(geom)
     it = bounded_iterator(geom, settings, model)
     boxes: dict[str, tuple] = {}
     if it.initialize():
@@ -596,7 +597,7 @@ def program_fit(model: ifcopenshell.file, program: dict, item: str = "desk") -> 
     cw, cd = w + aisle, d + aisle
 
     # capacity per space from the baked footprint (same math as furnish_spaces)
-    settings = geom.settings()
+    settings = world_settings(geom)
     it = bounded_iterator(geom, settings, model)
     rooms: list[dict] = []
     if it.initialize():
@@ -678,7 +679,7 @@ def _furnish_allocated(model: ifcopenshell.file, allocation: dict, item: str) ->
     body = _body_context(model)
     targets = {s["guid"]: s["seats"] for a in allocation.values() for s in a["spaces"]}
 
-    settings = geom.settings()
+    settings = world_settings(geom)
     it = bounded_iterator(geom, settings, model)
     boxes: dict[str, tuple] = {}
     if it.initialize():

@@ -265,7 +265,8 @@ def model_surface_points_capped(model, max_points: int = 200000):
     import ifcopenshell.geom as geom
     import numpy as np
 
-    settings = geom.settings()
+    from aec_data.geomconf import bounded_iterator, world_settings  # type: ignore
+    settings = world_settings(geom)
     verts: list = []
     # Whether the walk stopped with geometry STILL TO COME, which is not the same question as
     # "did we reach the cap". A model whose full geometry totals exactly `max_points` hits the
@@ -275,7 +276,6 @@ def model_surface_points_capped(model, max_points: int = 200000):
     # producers of the same flag disagreed at the boundary. *A cap reached and a cap exceeded are
     # different facts, and only one of them is a reason to withhold an answer.*
     more_remained = False
-    from aec_data.geomconf import bounded_iterator  # type: ignore
     it = bounded_iterator(geom, settings, model, num_threads=1)
     if it.initialize():
         while True:

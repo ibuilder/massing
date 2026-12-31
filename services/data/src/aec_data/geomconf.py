@@ -12,6 +12,17 @@ import multiprocessing
 import os
 
 
+def world_settings(geom):
+    """Settings that return each element's vertices where it stands in the building.
+
+    ifcopenshell's default is the element's OWN frame, in which every wall starts at the origin. Anything
+    that compares, places or exports elements together needs these instead.
+    """
+    settings = geom.settings()
+    settings.set("use-world-coords", True)
+    return settings
+
+
 def geom_workers() -> int:
     """Worker processes for ONE ifcopenshell geometry iterator. `AEC_GEOM_WORKERS` overrides it.
 

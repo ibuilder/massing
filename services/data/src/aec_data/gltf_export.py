@@ -21,7 +21,7 @@ import ifcopenshell
 import ifcopenshell.geom as geom
 import numpy as np
 
-from .geomconf import bounded_iterator
+from .geomconf import bounded_iterator, world_settings
 
 # Z-up (IFC) -> Y-up (glTF): rotate -90° about X, i.e. (x, y, z) -> (x, z, -y).
 _ZUP_TO_YUP = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], dtype=np.float64)
@@ -93,7 +93,7 @@ def _class_colour(cls: str) -> list[float]:
 
 def _baked_by_class(model: ifcopenshell.file) -> dict[str, tuple[np.ndarray, np.ndarray]]:
     """Triangulate every element; merge vertices+faces per IFC class into (verts Nx3, faces Mx3)."""
-    settings = geom.settings()
+    settings = world_settings(geom)
     it = bounded_iterator(geom, settings, model)
     acc: dict[str, list[tuple[np.ndarray, np.ndarray]]] = {}
     if not it.initialize():

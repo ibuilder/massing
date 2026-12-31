@@ -18,7 +18,7 @@ import ifcopenshell
 import ifcopenshell.geom as geom
 import numpy as np
 
-from .geomconf import bounded_iterator
+from .geomconf import bounded_iterator, world_settings
 from .ifc_loader import open_model
 
 try:
@@ -40,7 +40,7 @@ class ElementGeom:
 
 
 def _compute_geometry(model: ifcopenshell.file, keep_mesh: bool) -> list[ElementGeom]:
-    settings = geom.settings()
+    settings = world_settings(geom)
     out: list[ElementGeom] = []
     it = bounded_iterator(geom, settings, model)
     if not it.initialize():
