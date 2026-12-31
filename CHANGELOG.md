@@ -6,6 +6,12 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### LOT-STALE — a second lot no longer borrows the first one's zoning
+
+**Fixed:** in **Generate from zoning**, looking up a New York lot with no usable floor area ratio left the form's starting 3.0, or
+the last lot's figure, in the box, and the estimate used it. The box is now emptied, and the estimate asks for a ratio before it
+runs. Coverage and rear yard taken from an earlier lot go back to the form's starting values.
+
 ### NYC-ZERO — a zero the city means is no longer read as a blank
 
 **Fixed:** looking up a New York lot whose base district allows no housing, such as an industrial one, said no floor area

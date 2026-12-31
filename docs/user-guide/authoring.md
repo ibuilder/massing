@@ -91,7 +91,7 @@ result shows both numbers.
 **On a New York City site**, enter the address or BBL in the zoning form and press **Look up lot**. It fills lot
 size, zoning and base FAR from the city's tax-lot file, plus height, rear yard and coverage where the zoning
 district alone decides them. Its notes say why FAR was left blank: the file has no figure, or the base
-district allows none of that use, such as housing in an industrial district. Several matches are listed for you to
+district allows none of that use, such as housing in an industrial district. Enter one before estimating. Several matches are listed for you to
 choose from. The lookup needs an internet connection; the rest of the form does not.
 
 NYC residential schemes also get a **code screen**: the plan measured against cited sections of the 2022 Building
