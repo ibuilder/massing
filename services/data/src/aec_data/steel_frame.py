@@ -6,8 +6,9 @@ starts from the column lines of `frame_layout`, so the steel fits the same apart
 their concrete walls: those brace the building, and beams that meet them bear on them.
 
 Sizes by the load and resistance factors of AISC 360: full plastic bending with the deck bracing the top flange, web shear,
-live load deflection of a 360th of the span, and column buckling between floors. The slab is not counted as helping, and a
-girder and the beam lines beside it both count the load where they meet, so sizes lean heavy. Pipes go through holes in the
+live load deflection of a 360th of the span, and column buckling between floors. Edge beams also hold the strip of floor past
+the outer columns, and a girder is checked for the beams that land on it, where they land. The slab is not counted as helping,
+and a girder and the beam lines beside it both count the load where they meet, so sizes lean heavy. Pipes go through holes in the
 webs, kept inside the proportions of AISC Design Guide 2 (read 2026-12-31) or marked for an engineer. NOT here: braces or moment
 frames, uplift, connections beyond a bolt count, camber, vibration, base plates, or fireproofing. An engineer has to design it.
 """
@@ -175,9 +176,24 @@ def pierce(steel: dict[str, Any], runs: list[dict[str, Any]], boxes: list[list[f
     return {"holes": holes, "beams": len(beams), "strengthen": sum(bool(h["why"]) for q in beams for h in q["holes"]), "why": dict(faults), "through": len(through - clash), "clash": len(clash)}
 
 
-def design(frame: dict[str, Any], blocks: list[Rect], *, floors: int, f2f: float) -> dict[str, Any]:
-    """Every piece of the frame. `frame` has the columns and column-line beams of `frame_layout`, and `blocks` are the plan
-    rectangles of the concrete core and stairs."""
+def even_load(span: float, even: float, points: list[tuple[float, float]]) -> float:
+    """The even load (kN/m) that asks as much of a beam, in bending and at its ends, as `even` with `points` on top of it.
+    A point is (metres from one end, kN)."""
+    left = even * span / 2 + sum(p * (span - a) / span for a, p in points)
+    right = even * span + sum(p for _, p in points) - left
+
+    def bending(x: float) -> float:
+        return left * x - even * x * x / 2 - sum(p * (x - a) for a, p in points if a < x)
+    # bending peaks under a point load, or where the shear passes through zero between two of them
+    peaks = [a for a, _ in points]
+    if even > 0:
+        peaks += [x for k in range(len(points) + 1) if 0 < (x := (left - sum(p for _, p in sorted(points)[:k])) / even) < span]
+    return max(8 * max(map(bending, peaks), default=0.0) / span ** 2, 2 * max(left, right) / span)
+
+
+def design(frame: dict[str, Any], blocks: list[Rect], *, plate: tuple[float, float], floors: int, f2f: float) -> dict[str, Any]:
+    """Every piece of the frame. `frame` has the columns and column-line beams of `frame_layout`, `blocks` are the plan
+    rectangles of the concrete core and stairs, and `plate` is how wide and deep the floor is."""
     posts = [tuple(c) for c in frame["columns"]]
     if not posts or not frame["beams"]:
         raise ValueError("A steel frame needs columns.")
@@ -190,6 +206,7 @@ def design(frame: dict[str, Any], blocks: list[Rect], *, floors: int, f2f: float
     rows = sorted({b[1] for b in girders})
     xs = [p[0] for p in posts]
     front, back, left, right = min(rows), max(rows), min(xs), max(xs)
+    past_x, past_y = max(0.0, plate[0] / 2 - right), max(0.0, plate[1] / 2 - back)      # floor outside the outer column lines
 
     def holds(p: Pt, me: tuple) -> tuple[str, Any]:
         """What the end of a beam rests on: a column, another beam or a concrete wall."""
@@ -210,19 +227,35 @@ def design(frame: dict[str, Any], blocks: list[Rect], *, floors: int, f2f: float
         below, above = [v for v in near if v < x - 1e-6], [v for v in near if v > x + 1e-6]
         return min(FILLER, ((x - max(below)) if below else 0.0) / 2 + ((min(above) - x) if above else 0.0) / 2)
     parts = []
-    for kind, group in (("girder", girders), ("beam", across), ("filler", extra)):
+
+    def add(kind: str, b: tuple, w: float, live: float) -> None:
+        span = abs(b[2] - b[0]) + abs(b[3] - b[1])
+        parts.append({"kind": kind, "line": b, "span": span, "section": beam(span, w, live), "end_kn": w * span / 2, "on": [holds((b[0], b[1]), b), holds((b[2], b[3]), b)],
+                      "bolts": 2 * max(2, math.ceil(w * span / 2 / BOLT_KN))})
+    lands: list[tuple[float, float, float, float]] = []             # x, low y, high y and what each end of a beam puts on a girder
+    for kind, group in (("beam", across), ("filler", extra)):
         for b in group:
-            span = abs(b[2] - b[0]) + abs(b[3] - b[1])
-            if kind == "girder":
-                at = rows.index(b[1])
-                width = (b[1] - rows[at - 1] if at else 0.0) / 2 + (rows[at + 1] - b[1] if at + 1 < len(rows) else 0.0) / 2
-                edge = b[1] in (front, back)
-            else:
-                width, edge = spread(b[0], *sorted((b[1], b[3]))), abs(b[0] - left) < 0.02 or abs(b[0] - right) < 0.02
+            (y0, y1), edge = sorted((b[1], b[3])), abs(b[0] - left) < 0.02 or abs(b[0] - right) < 0.02
+            width = spread(b[0], y0, y1) + (past_x if edge else 0.0)
             w = FACTORED * width + (1.2 * FACADE * f2f if edge else 0.0)
-            name = beam(span, w, LIVE * width)
-            on = [holds((b[0], b[1]), b), holds((b[2], b[3]), b)]
-            parts.append({"kind": kind, "line": b, "span": span, "section": name, "end_kn": w * span / 2, "on": on, "bolts": 2 * max(2, math.ceil(w * span / 2 / BOLT_KN))})
+            lands.append((b[0], y0, y1, w * (y1 - y0) / 2))
+            add(kind, b, w, LIVE * width)
+    for b in girders:
+        (x0, x1), y, at = sorted((b[0], b[2])), b[1], rows.index(b[1])
+        edge = y in (front, back)
+        strip, wall = past_y if edge else 0.0, 1.2 * FACADE * f2f if edge else 0.0
+        width, straight, points = strip, strip, []
+        for other in rows[max(0, at - 1):at] + rows[at + 1:at + 2]:
+            gap = abs(other - y)
+            width += gap / 2
+            if gap <= FILLER:
+                straight += gap / 2                                # a hall: its deck lies right on the girder
+            else:
+                points += [(x - x0, kn) for x, low, high, kn in lands if x0 + 0.02 < x < x1 - 0.02 and abs((low if other > y else high) - y) < 0.02]
+        spread_out = FACTORED * width + wall
+        w = max(spread_out, even_load(x1 - x0, FACTORED * straight + wall, points))
+        add("girder", b, w, LIVE * width * w / spread_out)
+    parts.sort(key=lambda p: ("girder", "beam", "filler").index(p["kind"]))
     per_floor: dict[Pt, float] = collections.defaultdict(float)
     for p in parts:
         for what, c in p["on"]:
