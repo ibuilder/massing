@@ -6,6 +6,56 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### PHOTO-PIN re-derived — the pinning half was already shipped one layer down
+
+`docs/roadmap.md` carried **PHOTO-PIN** as an (L) BIG-TICKET: *"photo/360 pinning to plan locations
++ timeline compare"*, parked on which big-ticket track to open. Re-deriving whether that parking
+decision was still open — the discipline three neighbouring items already paid to learn — found the
+pinning half **built and reachable**:
+
+* `services/api/modules/photo/module.json` is the *Photo Library* register (`ref_prefix` PH,
+  `title_field` caption) and declares **`"pinnable": true`**, so a photo record carries an anchor.
+* `apps/web/src/pins/pins.ts` projects every anchored record to screen space each frame — its own
+  docstring says a pin is *"any record with a 3D anchor + element GUID(s)"*, topics **and** module
+  records.
+* `apps/web/src/field/field.ts` captures "Progress photo" straight into that module, and
+  `apps/web/src/api/client.ts::attachmentUrl` already builds its thumbnails.
+* The register also carries a free `location` field **and** a `location_loc` reference to the
+  `location` module.
+
+So the item is **S–M, not L**, and what remains is **timeline compare** — one place, two dates, side
+by side — plus 360 imagery. The data for it exists already: dated records, dated attachments, a
+shared anchor. *A decision can be parked at the layer that cannot take it, while the layer that
+could has already taken it* — the fourth BIG-TICKET item to leave that list for this reason.
+
+**The measurement corrected the finding twice, and both corrections are the point.**
+
+First, the obvious probe was wrong. Asking whether `photo` was a registered module by grepping
+`modules_registry.py` returned "not in registry" — **and returned the same for `punchlist` and
+`observation`**, which are obviously real. The catalog is data-driven: 139 directories under
+`services/api/modules/`, which that Python file only loads. Probing all three rather than the one
+under suspicion is what caught it; probing `photo` alone would have produced a confident, false
+finding that the field app posts every progress photo to a module that does not exist. *A wrong
+question returns a confident answer, and a negative result is the easiest kind to believe.*
+
+Second, a **separate** and still-open finding came out of the same sweep, filed rather than fixed
+because fixing it would build the wrong door. The BCF `Attachment` table — `kind="photo"`, a
+`storage_key`, a `created_at`, hanging off a `Topic` with `anchor {x,y,z}` — has four server routes
+in `services/api/src/aec_api/routers/bim.py` (add, list, download, signed-url) and **no web caller
+at all**: `apps/web/src/api/topics.ts` has `createTopic`, `viewpoints`, `topicTimeline`,
+`topicComments` and `pins`, and no attachments method. Both paths appear in `apps/web/src` only
+inside the generated `apps/web/src/api/schema.d.ts`, which is a claim about the *server*. Worse,
+`services/api/src/aec_api/topic_lifecycle.py` renders `attachment.create` as a timeline event — so
+**a pin's history says a photo was added and nothing can show the photo.**
+
+`services/api/test_route_reachability.py` cannot see it, and the reason is structural rather than an
+oversight: its documented rule flags a route only when *"the last static segment of its path appears
+nowhere in the web source"*, and that leaf is `attachments` — which appears, because the **module-record**
+attachment routes have two real callers in `apps/web/src/api/modules.ts`. *A leaf shared by two
+different tables' routes reports the uncalled one as called on the strength of the other's callers.*
+Not fixed here: the module path already serves photos-at-pins, so wiring the BCF one is duplicate
+plumbing until something needs BCF round-trip of photo attachments specifically.
+
 ### MARKER-WORDED — the same staleness spelled in words, and why the rule stays narrow
 
 Pulling MARKER-OFFLINE's thread found **RMW-LOCKBOUND**, whose entry's own parenthetical reads

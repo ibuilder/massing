@@ -15193,7 +15193,25 @@ removed. Remaining, in priority order:
 
 - **SPRINT C — FIELD-PWA** *(L, frontend)* — offline-first mobile PWA: service-worker sheet sync, auto
   slip-sheeting, hyperlinked callouts. *Ships build/typecheck-verified under the preview-stall caveat.*
-- **PHOTO-PIN** *(L)* — photo/360 pinning to plan locations + timeline compare.
+- **PHOTO-PIN** *(was L, now S–M)* — **photo/360 pinning to plan locations + timeline compare. The
+  PINNING HALF IS ALREADY SHIPPED, one layer down, and re-deriving that is what shrank this item**
+  (2026-12-31). `services/api/modules/photo/module.json` is the *Photo Library* register, `ref_prefix`
+  PH, and it declares **`"pinnable": true`** — so a photo record carries an anchor,
+  `apps/web/src/pins/pins.ts` draws it
+  over the model like any other pin, `apps/web/src/field/field.ts` captures "Progress photo" straight
+  into it, and `apps/web/src/api/client.ts::attachmentUrl` already builds its thumbnails. It also carries both a free
+  `location` and a `location_loc` reference to the `location` module. *A decision parked at the layer
+  that cannot take it, while the layer that could has already taken it* — the fourth item on the
+  BIG-TICKET list to leave that way, after AUTHORITY-SUPERSEDE, PORTAL-TXN-DARK and the one before
+  them. **What is actually left is TIMELINE COMPARE** — one place, two dates, side by side — plus 360
+  imagery. Nothing renders that today, and the data for it already exists (dated records, dated
+  attachments, a shared anchor).
+  *Measured, not assumed: the first draft of this re-derivation asked whether `photo` was a registered
+  module by grepping `modules_registry.py` and got "not in registry" — for `punchlist` and
+  `observation` too, which are obviously real. The catalog is **data-driven**, 139 directories under
+  `services/api/modules/`, and the Python file only loads it. Probing all three instead of only the
+  one under suspicion is what caught the wrong question; probing `photo` alone would have produced a
+  confident finding that the field app posts progress photos to a module that does not exist.*
 - **CMMS-OPS** *(L)* — preventive-maintenance plans + work orders on the COBie assets (ASSET-REG
   shipped the first slice).
 - **A2 RAG index** *(M)* — an offline index over the ifcopenshell / IFC docs for the authoring
