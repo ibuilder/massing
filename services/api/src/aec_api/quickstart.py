@@ -212,6 +212,11 @@ def _shapes(lot: dict, max_floors: int, want_floors: int | None, least_depth: fl
     return out
 
 
+def _same(m: dict) -> tuple:
+    """Two layouts are one building only when they also hold the same sizes, which can rent for different amounts."""
+    return (m["floors"], m["units"], round(m["footprint_m2"]), tuple(sorted(m["mix"].items())))
+
+
 def _walkups(base: dict, want: dict, size: float, rents: Rents) -> list[dict]:
     """One-stair walk-ups for a narrow lot. New York allows four floors; elsewhere the model code most places
     start from stops at three."""
@@ -226,8 +231,7 @@ def _walkups(base: dict, want: dict, size: float, rents: Rents) -> list[dict]:
             # windows only at the two ends, so they are taller there: a room is as deep as the apartment
             c = _candidate({**shape, "unit_layout": "walkup", "frame": False, "wwr": 0.5}, avg, rents)
             if c:
-                m = c["metrics"]
-                found.setdefault((m["floors"], m["units"], round(m["footprint_m2"])), c)
+                found.setdefault(_same(c["metrics"]), c)
     return list(found.values())
 
 
@@ -245,8 +249,7 @@ def _compacts(base: dict, want: dict, size: float, rents: Rents) -> list[dict]:
             # all the daylight comes in at the two ends, so those walls get taller windows than usual
             c = _candidate({**shape, "unit_layout": "compact", "frame": False, "wwr": 0.5}, avg, rents)
             if c:
-                m = c["metrics"]
-                found.setdefault((m["floors"], m["units"], round(m["footprint_m2"])), c)
+                found.setdefault(_same(c["metrics"]), c)
     return list(found.values())
 
 
@@ -262,8 +265,7 @@ def options(base: dict, want: dict, rent_psf: float, rent_by_beds: dict[str, flo
         for avg in sorted({size, 40.0, 45.0, 52.0, 60.0, 64.0, 75.0, 90.0, 110.0}):
             c = _candidate(shape, avg, rents)
             if c:
-                m = c["metrics"]
-                found.setdefault((m["floors"], m["units"], round(m["footprint_m2"])), c)
+                found.setdefault(_same(c["metrics"]), c)
     # a narrow lot may only take one stair and no lift, and where both fit they are worth comparing
     pool = [*found.values(), *_walkups(base, want, size, rents), *_compacts(base, want, size, rents)]
     if not pool:

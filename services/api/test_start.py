@@ -112,6 +112,11 @@ with TestClient(app) as c:
     assert roll(max(plain, key=lambda o: o["yield_on_cost"])).keys() != roll(next(o for o in priced if o["yield_on_cost"] == best)).keys()
     for bad in ({"4BR": 1}, {"Studio": 0}, {"Studio": 1e9}, {"Open": 5}):
         assert c.post("/start/options", json={**LOT, "rent_by_beds": bad}).status_code == 422, bad
+    # the same count on the same footprint can hold different sizes, and the better-paying one must not be dropped
+    small = {**LOT, "lot_width": 15.24, "far": 1.0, "coverage_max": 0.8, "jurisdiction": "nyc", "floors": 1,
+             "rent_by_beds": {"Studio": 2000, "1BR": 4000}}
+    top = max(c.post("/start/options", json=small).json()["options"], key=lambda o: o["yield_on_cost"])
+    assert (top["units"], roll(top)["1BR"]["units"], top["rent_year"]) == (4, 3, 14_000 * 12), top["rents"]
     # the workbook and a saved project price it the same way
     o = priced[0]
     assert {r["given"] for r in o["rents"]} == {True, False}, o["rents"]
