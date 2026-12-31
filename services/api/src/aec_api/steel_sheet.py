@@ -78,11 +78,12 @@ def text(f: dict[str, Any], e: dict[str, Any]) -> str:
 
 
 def lifts_csv(e: dict[str, Any]) -> str:
+    from aec_data.cells import cell as csv_cell  # type: ignore
     out = io.StringIO()
     w = csv.writer(out)
     w.writerow(["Lift", "Day", "Step", "Zone", "Truck", "Piece", "Kind", "Section", "Length ft", "Weight lb", "Feet from crane", "Field bolts"])
     for n in e["lifts"]:
-        w.writerow([n["n"], n["day"], n["step"], n["zone"], n["truck"], n["mark"], n["kind"], n["section"], round(n["length_m"] / FT, 1), round(n["kg"] * LB), round(n["radius_m"] / FT), n["bolts"]])
+        w.writerow([n["n"], n["day"], n["step"], n["zone"], n["truck"], csv_cell(n["mark"]), csv_cell(n["kind"]), csv_cell(n["section"]), round(n["length_m"] / FT, 1), round(n["kg"] * LB), round(n["radius_m"] / FT), n["bolts"]])
     return out.getvalue()
 
 
