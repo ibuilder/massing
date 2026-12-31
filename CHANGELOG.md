@@ -17,6 +17,22 @@ keep the old result until they are generated again.
 **Fixed: `default_sheet` crashed when asked for a single plan** of a building with more than one level below the roof. It now
 draws the lowest level.
 
+**Fixed: several tools read every element as if it stood at the origin.**
+- Clash detection reported walls 20 m apart as colliding, and could miss ones that really cross.
+- glTF export piled elements on top of each other.
+- The energy model (gbXML and IDF) put every surface at the origin and called upper floors ground slabs. In a millimetre
+  file it also shrank everything a thousandfold.
+- Comparing a point cloud with the model measured against the wrong place.
+- Generated rooms and furniture were laid out around the wrong footprint, and rooms sat half a room off.
+
+**Fixed: doors and windows were drawn beside their hole.** They now stand in the middle of the opening and the wall, and are
+the right size in a millimetre file. Ones already in a model stay as they are.
+
+**Fixed: a turned (lathed) family shape came out flat.** It now stands upright on its base and turns through the angle given.
+
+**Fixed: a schedule written to IFC left required fields blank.** The start is the earliest dated task. If no task has dates, the
+creation date is used and the result says so.
+
 ### RENT-BY-BEDS — rent for each number of bedrooms
 
 **Added: rent by bedrooms on the start page.** One rent per square foot made a studio and a three-bedroom earn the same
