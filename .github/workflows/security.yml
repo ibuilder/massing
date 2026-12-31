@@ -81,7 +81,7 @@ jobs:
           # the scanner-that-never-ran failure this step's own comment warns about.
           fetch-depth: 0
       - uses: actions/setup-python@v7
-        with: { python-version: "3.12" }   # match ci.yml — audit the interpreter that actually ships
+        with: { python-version: "3.13" }   # match ci.yml — audit the interpreter that actually ships
       - run: pip install pip-audit bandit
       - name: pip-audit (api + data)
         continue-on-error: true        # report-only

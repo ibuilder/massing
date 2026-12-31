@@ -6,6 +6,11 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### PY-313 — Python 3.13
+
+**Changed:** the API image, the desktop app's backend, the lock file and every CI job move from Python 3.12 to 3.13 together. Every
+package keeps the version it had. Python 3.12 still works for development.
+
 ### START-STEEL — the start page hears "in steel"
 
 **Fixed:** asking for steel in the sentence was ignored, with nothing said about it. It now picks the steel frame and says so.
