@@ -486,10 +486,24 @@ def list_records(db: Session, key: str, project_id: str, state: str | None = Non
         stmt = _apply_filters(db, stmt, t, REGISTRY.get(key) or {}, filters, project_id)
     stmt, _explicit_sort = _apply_sort(db, stmt, t, REGISTRY.get(key) or {}, sort, sort_dir,
                                       project_id)
-    # `created_at` stays as the last ordering key even when an explicit sort is given, so a page is
-    # STABLE across requests. Without a tiebreak, two rows with equal sort values can swap between
-    # pages and a row is then either shown twice or never — the classic pagination hole.
-    stmt = stmt.order_by(t.c.created_at).limit(limit).offset(offset)
+    # `created_at` stays as the last ordering key even when an explicit sort is given, and `id`
+    # after it, so a page is STABLE across requests. Without a tiebreak, two rows with equal sort
+    # values can swap between pages and a row is then either shown twice or never — the classic
+    # pagination hole.
+    #
+    # ORDER-TIE: the three lines above said exactly that and `created_at` WAS the tiebreak, which
+    # does not close the hole, because `created_at` is not unique. A bulk import writes many rows
+    # inside one timestamp — `modules.import_rows` stamps a batch from one `now` — and on Postgres
+    # the order within an equal key is whatever the plan happens to produce, so it can differ
+    # between two executions of the same query. A row then appears on two pages or on none.
+    # `cmms._every` walks this function with `offset` until a short page, so there the hole is not a
+    # cosmetic shuffle: it silently drops work orders out of the very population whose whole point is
+    # to be read completely, which is what CMMS-TRUNC was about.
+    #
+    # `id` is the primary key on all 139 register tables (measured, not assumed), so appending it
+    # makes the ordering TOTAL and every page a partition of the result. *A tiebreak that is not
+    # unique is not a tiebreak*, and naming the hazard in a comment is not closing it.
+    stmt = stmt.order_by(t.c.created_at, t.c.id).limit(limit).offset(offset)
     return [dict(r._mapping) for r in db.execute(stmt)]
 
 #: R22-REPORT-BUILDER — the aggregate functions a grouped query may ask for.

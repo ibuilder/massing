@@ -305,6 +305,10 @@ In the order to take them.
   baseline, and not over the gates themselves. Mutating both lists at once — so the existing
   push/pull_request parity check stays satisfied and only the new arm can see it — reds it.
 
+✅ **GROUND-SILENT — a deducted shop that nothing priced** *(M — Lane B)* — **CLOSED 2026-12-31.** `compute_massing` removes the ground floor from the apartment program whenever `ground_use` is set, on every path; `commercial_m2`, which prices the shop, is set only by `floor_layout.plan_floors`, on the corridor-with-units path. So the DEFAULT request (`units=False`, `unit_layout="grid"`) and `shape="dome"` lost the apartments and gained no shop: 29 units -> 24 and yield on cost 5.71% -> 4.73% on a 30x30 m lot at FAR 3. `commercial_income_annual: 0` meant both "no shop" and "a shop nobody priced". The repair records the gross plate in the same return as the deduction, and `_commercial_basis` reports one of three states; the rent still goes on the DRAWN area, since gross is 432.0 m2 against 249.8 m2 leasable and pricing it would overstate the shop by 73%. Gate `services/api/test_ground_shop_basis.py`.
+
+✅ **ORDER-TIE — a non-unique tiebreak is not a tiebreak** *(S — Lane B)* — **CLOSED 2026-12-31.** `modules_query.list_records` ended every paginated query `ORDER BY created_at`, with three lines of comment above it naming the pagination hole exactly — and `created_at` is not unique, so the remedy named did not close it. A bulk import shares one timestamp and PostgreSQL may order equal keys differently between two executions, so an offset page can repeat a row or skip it; `cmms._every` walks this function to read a population WHOLE, which is where that stops being cosmetic. `id` is the sole primary key on all 139 register tables (measured), so the ordering now ends there. Gate `services/api/test_order_tie.py`.
+
 - ✅ **ATTACH-SEALED — a BCF topic attachment was write-only in production, and three separate
   things hid it** *(M — Lane D)* — **CLOSED 2026-12-31.** A site photo or marked-up PDF on an RFI,
   punch item or clash could be uploaded and never retrieved: `Attachment` has no `project_id`

@@ -55,7 +55,7 @@ TESTS = ["test_provenance_report", "test_provenance_estimate_leg", "test_answers
     "test_start", "test_ground_use", "test_wide_column", "test_no_mktemp",
     "test_forwarded_address", "test_first_start", "test_start_sales",
     "test_generate_units", "test_nyc_code_screen", "test_financials", "test_money", "test_leasemgmt", "test_changeorders", "test_cmms_trunc", "test_commercial_occ",
-    "test_attach_sealed",
+    "test_attach_sealed", "test_ground_shop_basis", "test_order_tie",
          "test_migrate", "test_alembic_migrations", "test_appraisal", "test_marketing", "test_workflow_gate", "test_due_feed", "test_directory",
          # R22-CLASSIFY-AI — classification coverage + code proposals:
          "test_classify_assist", "test_classify_route",

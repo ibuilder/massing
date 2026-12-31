@@ -41,6 +41,17 @@ STOREFRONT_HEAD = 3.0     # and up to the ceiling line rather than the residenti
 USES = {"retail": "Shop", "cafe": "Cafe", "office": "Office"}
 
 
+def phrase(use: str) -> str:
+    """"a shop" / "a cafe" / "an office" — the ground use as it reads inside a sentence.
+
+    Three refusal messages interpolated the raw key and said "a retail at street level needs at
+    least two floors". `retail` is the API's value, not a noun a person uses, and the article was
+    wrong for `office` either way. `USES` already held the words; nothing was reading them.
+    """
+    word = USES.get(use, use).lower()
+    return f"{'an' if word[:1] in 'aeiou' else 'a'} {word}"
+
+
 def problem(fw: float, fd: float, use: str, walkup: bool = False) -> str | None:
     """Why this building cannot have `use` at street level, in a sentence, or None."""
     if use not in USES:

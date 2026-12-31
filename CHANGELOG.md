@@ -6,6 +6,33 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### GROUND-SILENT — asking for a shop took the apartments and added no shop rent
+
+**Fixed: on the default request, adding a street-level shop made the deal worse for no reason.** The
+zoning math gives the whole ground floor to the shop and takes those apartments out of the program.
+That happened on every path, but the shop's rent was only ever worked out when a full floor plan was
+being drawn — so on a plain massing run the apartments went and nothing replaced them. On a 30 x 30 m
+lot that was five apartments and just under a point of yield, with no error and nothing on screen
+saying a shop had been left unpriced.
+
+The starter pro forma now says which of three things happened: the shop was priced, on the leasable
+area and at the rate used; or the ground floor was given up for a shop that no plan has drawn yet, so
+its rent is missing and the return is understated — with what to do about it; or no shop was asked
+for. The rent is still only charged on the floor area a tenant could lease: the whole ground floor is
+a third larger again, and its lobby, core and stair are not rentable.
+
+**Changed:** "a retail at street level needs at least two floors" now reads "a shop at street level…"
+— and "an office", correctly, for an office.
+
+### ORDER-TIE — a register page could show a row twice, or never
+
+**Fixed: records created in the same instant could repeat or vanish between pages.** A register's rows
+were put in order by the time they were created, which is not unique — a bulk import stamps a whole
+batch with one time — so two rows created together had no defined order and could swap places between
+one page and the next. The order now ends on the record's own id, which is unique, so every page is a
+clean slice of the whole. This mattered most where the server reads a register right through, page by
+page: the check that stops a preventive-maintenance job being raised twice reads work orders that way.
+
 ### ATTACH-SEALED — photos and drawings on an issue
 
 **Fixed: a file attached to an RFI, punch item or clash could never be opened again.** Uploading worked; every attempt to

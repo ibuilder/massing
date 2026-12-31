@@ -202,6 +202,7 @@ def compute_massing(p: dict) -> dict[str, Any]:
     avg_unit = float(p.get("avg_unit_m2", 0) or 0)
     # the apartments are the floors ABOVE the shop: asking the planner for a program sized over the
     # whole building would name a unit count no floor of it was ever going to hold
+    shop_deducted = footprint if (ground_use and floors > 1) else 0.0
     resi_gfa = max(0.0, gfa - footprint) if ground_use and floors > 1 else gfa
     units = int(resi_gfa * eff / avg_unit) if avg_unit else 0
 
@@ -210,7 +211,17 @@ def compute_massing(p: dict) -> dict[str, Any]:
         "footprint_m2": round(footprint, 1), "plate_w": round(fw, 2), "plate_d": round(fd, 2),
         "floors": floors, "floor_to_floor": f2f,
         "building_height_m": round(ground_f2f + (floors - 1) * f2f if ground_use and floors else floors * f2f, 1),
-        **({"ground_use": ground_use, "ground_floor_to_floor": ground_f2f} if ground_use else {}),
+        **({"ground_use": ground_use, "ground_floor_to_floor": ground_f2f,
+            # GROUND-SILENT: the GROSS plate this deduction took out of the apartment program,
+            # recorded HERE, in the same return as the deduction that produced it. The line above
+            # removes the ground floor from `resi_gfa` on every path, while `commercial_m2` -- the
+            # area a tenant can actually lease -- is set much later and ONLY by `plan_floors`, on the
+            # corridor path. So on the default path the developer lost the apartments and gained no
+            # shop: measured at 29 units -> 24 and yield on cost 5.71% -> 4.73% on a 30x30 m lot.
+            # This is NOT a rentable area and must never be priced as one (the lobby, core and stair
+            # are in it). It exists so that a consumer can tell "there is a shop nobody has planned"
+            # from "there is no shop", which were previously the same absence.
+            "commercial_gross_m2": round(shop_deducted, 1)} if ground_use else {}),
         "buildable_gfa_m2": round(gfa, 1), "buildable_gfa_sf": round(gfa * M2_TO_SF),
         "net_sellable_m2": round(gfa * eff, 1), "units": units, "binding_constraint": binding,
         **({"buildable_polygon": buildable_poly} if buildable_poly is not None else {}),
@@ -903,7 +914,7 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
                                              ground_use=ground_use)
             if ground_use and not plans:
                 raise ValueError(ground_layout.problem(fw, fd, ground_use)
-                                 or f"a {ground_use} at street level needs at least two floors")
+                                 or f"{ground_layout.phrase(ground_use)} at street level needs at least two floors")
         else:
             grid = floor_layout.grid_counts(want)
 
