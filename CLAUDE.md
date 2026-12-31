@@ -52,8 +52,9 @@ Phase 0 smoke tests → 1 conversion → 2 large-model → 3 viewer/tools → 4 
   `numpy==2.5.2`, and numpy dropped <3.12 at 2.5.0 — so on 3.11 the install does not degrade, it
   **fails outright**: `No matching distribution found for numpy==2.5.2`. CI pins `python-version:
   "3.13"` in `ci.yml`, `db-migrations.yml`, `desktop.yml` and `security.yml`, and the lock is
-  compiled in `python:3.13-slim`, the prod base image. (All moved together from 3.12 on 2026-12-31. The lock
-  resolved to the same versions, so a 3.12 venv still works. Move them together again, never one alone.)
+  compiled in `python:3.13-slim`, the prod base image. (All moved together from 3.12 on 2026-12-31. A 3.12
+  venv still works once `manifold3d` is 3.5.4 or newer, the one package that changed; reinstall from the
+  lock to get it. Move them together again, never one alone.)
   *Same failure as the Node line above, in the other language: a floor that moved under a note
   phrased as advice.* "Prefer if available" is what a version note says when nobody has tried the
   alternative — and the alternative had stopped working. **Check a floor by creating the venv, not
