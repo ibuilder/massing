@@ -96,6 +96,16 @@ with TestClient(app) as c:
     assert c.get(f"/projects/{pid}/opendata/permits", params={"city": "sf"}).status_code == 502
     opendata._fetch = fake_fetch
 
+# A search near a point. New York stores its coordinates as TEXT, and the portal answers 400 to `between` on a
+# text column, so without the cast every New York map search failed. Checked against the live portal 2026-12-30.
+_seen: list[str] = []
+_real, opendata._fetch = opendata._fetch, lambda dom, ds, where, *a: _seen.append(where) or []
+opendata.fetch_permits("nyc", lat=40.87, lon=-73.88)
+opendata.fetch_permits("chicago", lat=41.88, lon=-87.63)
+opendata._fetch = _real
+assert "latitude::number between" in _seen[0] and "longitude::number between" in _seen[0], _seen[0]
+assert _seen[1].startswith("within_circle(location"), _seen[1]
+
 print("OPENDATA OK - 5-city registry (austin no-geo); NYC+Chicago schemas normalize (cost/units/owner/"
       "contractor/fee/coords); GeoJSON overlay; GC permit import maps to module vocab + defaults expires + "
       "preserves rich fields + dedups on re-import; upstream failure -> 502")
