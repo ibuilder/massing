@@ -1,6 +1,6 @@
 name: Lockfile (pip-compile)
 
-# B2 — produce the pinned + hashed Python lock IN the production interpreter (Linux/py3.12), so the
+# B2 — produce the pinned + hashed Python lock IN the production interpreter (Linux/py3.13), so the
 # resolved wheels always match prod. Run manually (workflow_dispatch) after editing requirements.in;
 # it uploads the compiled lock as an artifact to download + commit, and (as a gate) also fails on any
 # push that leaves services/api/requirements.lock out of date with requirements.in.
@@ -20,9 +20,9 @@ permissions:
 
 jobs:
   compile:
-    name: pip-compile --generate-hashes (py3.12)
+    name: pip-compile --generate-hashes (py3.13)
     runs-on: ubuntu-latest
-    container: python:3.12-slim   # exact prod base image, so the resolution matches the API Dockerfile
+    container: python:3.13-slim   # exact prod base image, so the resolution matches the API Dockerfile
     steps:
       # Install git BEFORE checkout. In the slim container git is absent, so actions/checkout falls
       # back to a tarball download with NO .git — then the "Verify" step's `git diff` reports "Not a

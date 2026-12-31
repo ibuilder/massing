@@ -18,7 +18,7 @@ RUN npm init -y >/dev/null 2>&1 && npm install --no-audit --no-fund \
 # --- python build stage (B3): a full toolchain compiles any source-only wheel HERE, then we lift only
 # the installed packages into the runtime image below. gcc + headers never ship to production, so the
 # runtime image is smaller and carries no compiler in its attack surface. ---
-FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS pybuild
+FROM python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS pybuild
 # build toolchain + the same shared libs, so wheels that need to compile can link during install
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libgl1 libglib2.0-0 build-essential python3-dev \
@@ -42,7 +42,7 @@ RUN pip install --prefix=/install --require-hashes -r /tmp/req/requirements.lock
 COPY services/api/src/aec_api/supply_chain.py /tmp/purge/aec_api/supply_chain.py
 RUN touch /tmp/purge/aec_api/__init__.py  && PYTHONPATH=/tmp/purge python -m aec_api.supply_chain --purge  && rm -rf /tmp/purge
 
-FROM python:3.12-slim@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76 AS runtime
+FROM python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f AS runtime
 
 WORKDIR /app
 ENV PYTHONUNBUFFERED=1 \
@@ -57,7 +57,7 @@ ENV PYTHONUNBUFFERED=1 \
 # ci.yml blocks on exactly that staleness. It blocked this image on 2026-09-13 over three fixed
 # CRITICAL perl-base CVEs (CVE-2026-13221, CVE-2026-42496, CVE-2026-8376 — all `Status: fixed`,
 # `5.40.1-6+deb13u1`) that arrived in trixie-security after the base image's last rebuild.
-# Chasing a newer `python:3.12-slim` digest would not have been a fix but a bet on upstream's rebuild
+# Chasing a newer `python:3.13-slim` digest would not have been a fix but a bet on upstream's rebuild
 # cadence: the tag's head at the time was built 2026-09-01, and nothing says a rebuild has happened
 # since a given DSA. Upgrading here is not a weaker supply-chain position than the `install` below
 # already is — same apt, same signed Debian archive, same build-time resolution — and the digest pin

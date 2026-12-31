@@ -242,7 +242,12 @@ _ships = [p for p in _direct if os.path.basename(p) in PACKAGED]
 _gate_only = [p for p in _direct if os.path.basename(p) not in PACKAGED]
 
 shipped = _scan(list(_walk_py(API_SRC)) + list(_walk_py(DATA_SRC)) + _ships)
-gates = _scan(_gate_only)
+# `packages/*/src` holds our own standalone packages. A gate may import one; SHIPPED code may not, because no
+# container installs them, so they are forgiven here and nowhere else.
+_pkgs = os.path.join(ROOT, "packages")
+OWN_PACKAGES = {d for p in os.listdir(_pkgs) if os.path.isdir(os.path.join(_pkgs, p, "src"))
+                for d in os.listdir(os.path.join(_pkgs, p, "src"))}
+gates = {m: where for m, where in _scan(_gate_only).items() if m not in OWN_PACKAGES}
 
 check("a packaging manifest still names at least one direct entry point", bool(_ships),
       ", ".join(sorted(os.path.relpath(p, ROOT).replace("\\", "/") for p in _ships))

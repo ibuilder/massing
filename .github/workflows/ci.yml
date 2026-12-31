@@ -50,7 +50,7 @@ jobs:
 
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: "3.13"
           cache: pip
 
       # system libs the scientific wheels expect (mirrors services/api/Dockerfile)
@@ -139,7 +139,7 @@ jobs:
       # forbid on the other side of the tree, so it is declared here instead of inherited.
       - uses: actions/setup-python@v7
         with:
-          python-version: "3.12"
+          python-version: "3.13"
 
       - name: Fragments/web-ifc version guard
         run: node scripts/check-fragments-version.mjs

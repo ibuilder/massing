@@ -50,7 +50,8 @@ TESTS = ["test_provenance_report", "test_provenance_estimate_leg", "test_answers
          "test_bundle", "test_bundle_preview", "test_asset_rights", "test_desktop", "test_localmode", "test_project_budget", "test_rvt_bridge",
          # R23-JURISDICTION-PACKS — authority-attributed data requirements:
          "test_jurisdiction_packs", "test_jurisdiction_route", "test_jurisdiction_authz",
-         "test_bcf", "test_engines", "test_edge_cases", "test_opendata", "test_nyc_lots", "test_setup_commands", "test_nyc_approved",
+         "test_bcf", "test_engines", "test_edge_cases", "test_opendata", "test_nyc_lots", "test_setup_commands",
+    "test_nyc_open_data_pkg", "test_nyc_approved",
     "test_start", "test_ground_use", "test_wide_column", "test_no_mktemp",
     "test_forwarded_address", "test_first_start", "test_start_sales",
     "test_generate_units", "test_nyc_code_screen", "test_financials", "test_money", "test_leasemgmt", "test_changeorders", "test_cmms_trunc", "test_commercial_occ",

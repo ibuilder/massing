@@ -10,7 +10,7 @@ commands and product detail live in the README, `docs/getting-started.md`, and t
 - Installed the web workspace deps (`npm install`, which also runs `apps/web` `predev` WASM copy).
 - Ensured **Node 24** is installed via `nvm` (the repo requires `node >=24`; Node 18 breaks the web build).
 - Installed the Python API deps into the **user site** (`~/.local`): `services/api/requirements.lock`
-  (runtime, hash-pinned, py3.12/Linux — matches prod) and `services/api/requirements-dev.txt` (test/lint:
+  (runtime, hash-pinned, py3.13/Linux — matches prod) and `services/api/requirements-dev.txt` (test/lint:
   httpx, ruff, bandit, pytest, coverage, DracoPy). `services/data`'s deps are a strict subset of the lock,
   so there is no separate install for it.
 

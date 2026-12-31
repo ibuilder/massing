@@ -21,6 +21,21 @@ than one page holds, the list says how many there are in total rather than showi
 previously came back in no particular order and without a limit, so the same issue could list its photos differently on
 two requests.
 
+### NYC-OPEN-DATA — the city data connectors are a package anyone can use
+
+**Added: `packages/nyc-open-data`.** A New York address in; zoning, floor area ratios, street width, buildings, permits,
+sales and landmark status out. MIT licensed, standard library only, no key needed, usable without Massing. Seven city
+datasets have a function each, and any other dataset can be queried by its id. A feed that fails is reported as failed
+and never as "nothing found", unrecorded values are empty rather than 0, and owner names are left out.
+
+**Fixed: a map search for New York permits always failed.** The city stores those coordinates as text and refuses a
+numeric comparison on them. The query now converts them first.
+
+### PY-313 — Python 3.13
+
+**Changed:** the API image, the desktop app's backend, the lock file and every CI job move from Python 3.12 to 3.13 together. Every
+package keeps the version it had, except `manifold3d`, which goes from 3.5.3 to 3.5.5. Python 3.12 still works for development.
+
 ### START-STEEL — the start page hears "in steel"
 
 **Fixed:** asking for steel in the sentence was ignored, with nothing said about it. It now picks the steel frame and says so.

@@ -47,6 +47,7 @@ CITIES: dict[str, dict[str, Any]] = {
         "applicant": {"business": "applicant_business_name", "first": "applicant_first_name", "last": "applicant_last_name"},
         "contractor": None,
         "lat": "latitude", "lon": "longitude", "point": None,
+        "coords_are_text": True,        # `between` on a text column is a 400 from the portal
     },
     "sf": {
         "label": "San Francisco — DBI", "region": "CA",
@@ -217,9 +218,10 @@ def fetch_permits(city: str, *, lat: float | None = None, lon: float | None = No
         elif c.get("lat") and c.get("lon"):
             dlat = radius_m / 111_320.0
             dlon = radius_m / (111_320.0 * max(0.1, math.cos(math.radians(lat))))
+            cast = "::number" if c.get("coords_are_text") else ""
             where_parts.append(
-                f"{c['lat']} between {lat - dlat} and {lat + dlat} "
-                f"and {c['lon']} between {lon - dlon} and {lon + dlon}")
+                f"{c['lat']}{cast} between {lat - dlat} and {lat + dlat} "
+                f"and {c['lon']}{cast} between {lon - dlon} and {lon + dlon}")
     text = q or address
     order = (c["map"].get("issued_date") + " DESC") if c["map"].get("issued_date") else None
     rows = _fetch(c["domain"], c["dataset"], " and ".join(where_parts) or None,
