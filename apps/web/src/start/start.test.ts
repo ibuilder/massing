@@ -110,6 +110,18 @@ describe("start page", () => {
     expect(root.querySelector(".st-rents")!.textContent).toContain("$5,200.50");
   });
 
+  it("asks about the form as it was when the button was pressed", async () => {
+    let read!: (r: unknown) => void;
+    const { root, api, send, fill, type } = mount({ startBrief: vi.fn().mockReturnValue(new Promise((r) => { read = r; })) });
+    fill(); send();
+    await vi.waitFor(() => expect(api.startBrief).toHaveBeenCalled());
+    type("width", "");
+    read(brief);
+    await vi.waitFor(() => expect(root.textContent).toContain("Yield on cost"));
+    expect(api.startOptions.mock.lastCall![0].lot_width).toBeCloseTo(30.48);
+    expect(root.textContent).toContain("You changed something");
+  });
+
   it("saves a project, and removes it again when the building can't be made", async () => {
     const ok = mount(); ok.fill(); ok.send();
     await vi.waitFor(() => expect(ok.root.textContent).toContain("Save as a project"));

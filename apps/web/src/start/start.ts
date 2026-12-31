@@ -297,16 +297,19 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
         inputs[wrong[0]!.key].focus(); return;
       }
       tell(say, [["Fitting buildings to the lot."]]);
-      const asked = edits, askedLot = lotNow();
-      const brief = await api.startBrief(idea.value);
+      const asked = edits, askedLot = lotNow();      // the form can be edited during the waits below, so it is read once, here
       const nyc = record && record.address === addr.value.trim() ? record : null;
       const same = nyc && nyc.width === inputs.width.value && nyc.depth === inputs.depth.value;
-      const body: StartRequest = {
+      const form: StartRequest = {
         lot_width: num("width") * FT, lot_depth: num("depth") * FT, far: num("far"), coverage_max: num("coverage") / 100,
         front_setback: num("front") * FT, rear_setback: num("rear") * FT, side_setback: num("side") * FT,
         land_cost: num("land"), hard_cost_psf: num("hard"), rent_psf_month: num("rent"), exit_cap: num("cap") / 100,
         rent_by_beds: Object.fromEntries(FIELDS.rents.filter((f) => inputs[f.key].value.trim()).map((f) => [f.key, num(f.key)])),
         ...(same && nyc.area ? { lot_area: nyc.area } : {}), ...(nyc ? { jurisdiction: "nyc" as const } : {}), ...(inputs.height.value.trim() ? { height_limit: num("height") * FT } : {}),
+      };
+      const brief = await api.startBrief(idea.value);
+      const body: StartRequest = {
+        ...form,
         ...(brief.units ? { units: Math.min(1000, brief.units) } : {}), ...(brief.floors ? { floors: Math.min(25, brief.floors) } : {}),
         ...(brief.avg_unit_m2 ? { avg_unit_m2: brief.avg_unit_m2 } : {}),
       };
