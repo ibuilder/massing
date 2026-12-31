@@ -56,7 +56,9 @@ def add_covering(model: ifcopenshell.file, points, predefined: str = "CEILING",
             ifcopenshell.api.run("material.assign_material", model, products=[cov], material=mat)
         except Exception:                             # noqa: BLE001 — material assignment best-effort
             pass
-    ifcopenshell.api.run("pset.add_pset", model, product=cov, name="Pset_CoveringCommon")
+    ps = ifcopenshell.api.run("pset.add_pset", model, product=cov, name="Pset_CoveringCommon")
+    ifcopenshell.api.run("pset.edit_pset", model, pset=ps, properties={
+        "IsExternal": predefined == "CLADDING", **({"Finish": material} if material else {})})
     return cov.GlobalId
 
 

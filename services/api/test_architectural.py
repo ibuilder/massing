@@ -10,6 +10,7 @@ if _DATA_SRC not in sys.path:
 
 import ifcopenshell  # noqa: E402
 import ifcopenshell.api  # noqa: E402
+import ifcopenshell.util.element as element  # noqa: E402
 
 from aec_data import edit  # noqa: E402
 from aec_data.ifc_loader import open_model  # noqa: E402
@@ -62,6 +63,9 @@ edit.apply_recipe(OUT, "add_railing", {"start": [0, 0], "end": [4, 0], "height":
 m = open_model(OUT)
 assert any(c.PredefinedType == "CLADDING" for c in m.by_type("IfcCovering")), "cladding"
 assert len(m.by_type("IfcRailing")) == 1, m.by_type("IfcRailing")
+common = {c.PredefinedType: element.get_pset(c, "Pset_CoveringCommon") or {} for c in m.by_type("IfcCovering")}
+assert {k: v.get("IsExternal") for k, v in common.items()} == {"CEILING": False, "FLOORING": False, "CLADDING": True}, common
+assert common["FLOORING"].get("Finish") == "Wood" and "Finish" not in common["CEILING"], common
 
 for f in (TMP, OUT):
     if os.path.exists(f):

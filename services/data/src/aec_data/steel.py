@@ -31,10 +31,19 @@ REBAR_SIZES: dict[str, float] = {
 }
 
 
+def section_name(name: str) -> str:
+    """The catalog's spelling of a section. One it has no dimensions for is refused: drawing another
+    shape under the asked-for name would put the wrong steel in the model and its takeoff."""
+    key = str(name).strip().lower()
+    for known in W_SHAPES:
+        if known.lower() == key:
+            return known
+    raise ValueError(f"no dimensions for steel section {name!r}; available: {', '.join(W_SHAPES)}")
+
+
 def section_dims_m(name: str) -> dict[str, float]:
-    """W-shape dimensions in METRES; falls back to W12x26 for an unknown name."""
-    s = W_SHAPES.get(name) or W_SHAPES["W12x26"]
-    return {k: v * _IN for k, v in s.items()}
+    """W-shape dimensions in METRES (ValueError for a section the catalog does not hold)."""
+    return {k: v * _IN for k, v in W_SHAPES[section_name(name)].items()}
 
 
 def i_profile(model, name: str):
