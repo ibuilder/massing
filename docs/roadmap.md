@@ -271,6 +271,40 @@ In the order to take them.
   the first call moved, so 42.0 × 30.0 at 32 floors re-optimises and moves 30 again — still with 0 columns in a
   doorway. Every production path builds its plans fresh, so this costs nothing today; it is written down because a
   function whose output depends on how many times it ran is the kind of thing a later caller discovers the hard way.
+- ✅ **AUDIT-EMPTY — the npm advisory gate read "nobody answered" as "nothing to report", and shipped a
+  false green on this very pull request** *(S — Lane F)* — **CLOSED 2026-12-31.**
+  `scripts/audit_npm_gate.py` failed closed on a report that would not parse and on one with no
+  `vulnerabilities` key, and believed one that was **present and empty** — which reads byte-for-byte
+  like a clean tree. **Measured on PR #625, same lockfile, 28 minutes apart**, both runs installing
+  `added 621 packages, and audited 623 packages`: job 164189198809 → *"3 moderate severity
+  vulnerabilities"*, red; job 164201573446 → *"found 0 vulnerabilities"*, green, printing *"OK — no
+  fixable npm advisory outside the exemption list (0 unfixed, 0 exempt)."* The advisories had **not**
+  been withdrawn: audited locally four consecutive times afterwards, the same tree reported the same
+  4 vulnerable packages every time, and the live gate still reds on them today.
+  **The obvious precondition would not have caught it, and that is the finding.** "Did the audit
+  examine the tree we expected?" passes — npm audited all 623 packages in BOTH runs *and said so*.
+  The population was right; the VERDICT over it was empty. *A precondition on the input cannot see a
+  service that answered about the right input and answered wrongly.* The evidence therefore comes
+  from outside the report: a canary lockfile pinning `minimist@1.2.0` must still be seen as
+  vulnerable before silence about our own tree is believed. Verified end-to-end against the real
+  registry in both directions — a genuinely clean fixture tree still passes, and the same tree with
+  the canary aimed at a safe version is refused with exit 2.
+  Gated by `services/api/test_audit_empty_guard.py`: the verdict is a pure function so all three
+  refusal arms mutate without network, the wiring into `_audit` is asserted by AST rather than by
+  grepping for a name that appears in the prose beside it, and the pre-fix `_audit` is reinstated and
+  must re-find the false green.
+  **Fixing it surfaced the FOURTH instance of a sentence `.github/workflows/security.yml`'s own header
+  states three times** — *"a scope that excludes its own subject is not a smaller check, it is no
+  check"*. Its paths filters listed `requirements*.lock`, the npm manifests and `.gitleaksignore`,
+  every one of them an INPUT the workflow reads; they did not list the two blocking **gates**. So an
+  edit that weakened the logic which fails this build could not trigger the build it fails, and such
+  a PR shows *no scan at all* rather than a red one — *an absent scan and a passing scan are the same
+  colour on a PR page.* Both lists now cover them, and a new arm of
+  `services/api/test_lock_advisories.py` asserts it rather than leaving it as the comment above it:
+  that file already asserted this exact property over the manifests, the locks and the gitleaks
+  baseline, and not over the gates themselves. Mutating both lists at once — so the existing
+  push/pull_request parity check stays satisfied and only the new arm can see it — reds it.
+
 - ✅ **COMMERCIAL-OCC — the shop GROUND-USE drew was paid rent in proportion to how many flats were let**
   *(M — Lane D)* — **CLOSED 2026-12-31.** GROUND-USE seeded the ground-floor rent into
   `operations.other_income_annual`, and **three** consumers multiply that bucket by the RESIDENTIAL

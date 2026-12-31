@@ -487,6 +487,39 @@ where `apps/web/src/proforma/rentRollQuality.test.ts` and
 than discovered later, because a gate whose reach is assumed is the thing these eighteen entries are
 about.
 
+**A nineteenth joined them on 2026-12-31: `services/api/test_audit_empty_guard.py`** — does the npm
+advisory gate know the difference between *nothing to report* and *nobody answered*?
+`scripts/audit_npm_gate.py` exists because an earlier scan reported success over a HIGH, and its own
+docstring says a crash "must NOT read as clean". It guarded the two shapes where the ANSWER IS
+MISSING — a report that does not parse, a report with no `vulnerabilities` key — and believed the one
+where the answer is **present and empty**, which reads byte-for-byte like a clean tree. That is the
+shape that shipped. Measured on PR #625, same lockfile, same `added 621 packages, and audited 623
+packages`, **28 minutes apart**: job 164189198809 → *"3 moderate severity vulnerabilities"*, gate
+red; job 164201573446 → *"found 0 vulnerabilities"*, gate green, printing **"OK — no fixable npm
+advisory outside the exemption list (0 unfixed, 0 exempt)."** The advisories had not been withdrawn —
+audited locally four consecutive times afterwards, the same tree reported the same 4 vulnerable
+packages every time. **A security gate that reads "nobody answered" as "nothing to report" is worse
+than no gate, because its green is what a release is cut on** — and it fails quiet in the one
+direction that matters: a transient red costs a re-run, a transient green costs the audit.
+**The obvious precondition would NOT have caught it, which is the finding.** "Did the audit examine
+the tree we expected?" passes: npm audited all 623 packages in BOTH runs *and said so*. The
+population was right and the VERDICT over it was empty — *a precondition on the input cannot see a
+service that answered about the right input and answered wrongly.* So the evidence has to come from
+outside the report: a canary lockfile pinning `minimist@1.2.0`, which must still be seen as
+vulnerable before silence about our own tree is believed. It is consulted ONLY for an empty report,
+because a non-empty one is self-evidencing — and that arm is mutation-proved too, since inverting it
+would put a second registry call on every red run and let a canary outage mask real findings.
+**And fixing it surfaced the FOURTH instance of a sentence `.github/workflows/security.yml`'s own
+header states three times** — *"a scope that excludes its own subject is not a smaller check, it is
+no check"*. Its paths filters list `requirements*.lock`, the npm manifests and `.gitleaksignore`,
+each an INPUT the workflow reads. They did not list `scripts/audit_npm_gate.py` or
+`scripts/audit_lock_gate.py`, which are not inputs — **they are the gates**. So an edit that narrowed,
+weakened or broke the logic that fails this build could not trigger the build it fails, and such a PR
+shows *no scan at all* rather than a red one. *An absent scan and a passing scan are the same colour
+on a PR page.* Both lists now cover them, asserted by a new arm of
+`services/api/test_lock_advisories.py` rather than left as the comment above them — the file was
+already asserting exactly this property over every population but the gates themselves.
+
 "Cite a gate only after `git ls-files` confirms it" is itself a rule held as prose, so it is now
 `services/api/test_claude_md_gates.py`: every backticked code file named here, in
 `docs/roadmap-directions.md` **and in `docs/roadmap.md`** must resolve to a tracked path — including

@@ -40,6 +40,13 @@ on:
       # the first where the excluded subject is the BASELINE: a line added here silences a finding,
       # and until now nothing re-ran the scanner to show what the silence covers.
       - ".gitleaksignore"
+      # FOURTH instance of the sentence twenty lines up, and the sharpest: these two files ARE the
+      # blocking gates. Until now an edit to the logic that fails this build could not trigger the
+      # build it fails -- so a change that narrowed, weakened or broke a gate was merged with that
+      # gate never once running over it. `.gitleaksignore` above is an INPUT the check reads; these
+      # are the check. (Found while fixing AUDIT-EMPTY, which is a defect in the first of them.)
+      - "scripts/audit_npm_gate.py"
+      - "scripts/audit_lock_gate.py"
 
   # THE BLOCKING GATES ABOVE COULD NOT BLOCK A MERGE UNTIL THIS EXISTED. With only `push:`, they
   # fire AFTER a PR lands — they report a merge that already happened. Same shape as
@@ -64,6 +71,8 @@ on:
       - "**/package-lock.json"
       - ".github/workflows/security.yml"
       - ".gitleaksignore"   # see the push: list above for why the baseline triggers its own scanner
+      - "scripts/audit_npm_gate.py"    # and for why a gate must trigger the build it gates
+      - "scripts/audit_lock_gate.py"
 
   workflow_dispatch:
 
