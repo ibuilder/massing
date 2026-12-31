@@ -347,7 +347,7 @@ every knob.
 Prefer not to run a stack? Install the signed **desktop app** (single-project, auto-updating, free) from
 [the latest release](https://github.com/ibuilder/massing/releases/latest).
 
-Building from source needs **Node 24 and Python 3.12** — Node 18 does not build the web app. The dev
+Building from source needs **Node 24 and Python 3.12 or newer** (3.13 is what ships) — Node 18 does not build the web app. The dev
 setup, the first-project walkthrough and the test commands are all in
 **[docs/getting-started.md](docs/getting-started.md)**.
 
