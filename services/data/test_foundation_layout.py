@@ -170,7 +170,8 @@ for layout, w, d, floors in (("walkup", 7.6, 17, 4), ("compact", 7.6, 19.8, 9), 
     assert [e.Name for e in model.by_type("IfcDoor")].count("Roof door") == len(f["bulkheads"]), layout
     from aec_data import energy
     a, b = (energy.envelope_areas(k) for k in models)
-    assert abs(a.wall - b.wall) < 0.02 * a.wall and a.window == b.window and a.door == b.door, (layout, a.wall, b.wall)      # no heated room was added
+    # no heated room was added. The areas are sums whose order depends on the worker threads, so the last digit can differ
+    assert abs(a.wall - b.wall) < 0.02 * a.wall and math.isclose(a.window, b.window) and math.isclose(a.door, b.door), (layout, a, b)
 assert math.isclose(fn.FROST, 4 * 0.3048)
 print(f"FOUNDATION OK - {sum(kinds.values())} buildings ({', '.join(f'{b} {n}' for (_, b, _), n in sorted(kinds.items()))}); "
       "loads add up, footings inside the lot and off each other, model matches the design")

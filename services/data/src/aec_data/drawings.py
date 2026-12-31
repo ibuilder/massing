@@ -2369,7 +2369,7 @@ def default_sheet(model: ifcopenshell.file, meta: dict, page: str = "A3", fmt: s
     elif len(below_roof) <= max_plans:
         chosen = below_roof
     else:                                                 # sample evenly (keep first + last + spread)
-        step = (len(below_roof) - 1) / (max_plans - 1)
+        step = (len(below_roof) - 1) / max(max_plans - 1, 1)     # one plan is the lowest level
         idx = sorted({round(i * step) for i in range(max_plans)})
         chosen = [below_roof[i] for i in idx]
     specs = [{"kind": "plan", "elevation": s["elevation"], "title": f"PLAN {s['name']}"} for s in chosen]

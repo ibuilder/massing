@@ -15,6 +15,8 @@ if os.path.exists("./test_family_shapes.db"):
 
 import ifcopenshell  # noqa: E402
 import ifcopenshell.api  # noqa: E402
+import ifcopenshell.geom  # noqa: E402
+import numpy as np  # noqa: E402
 
 from aec_data import families  # noqa: E402
 from aec_data import family_shapes as fs
@@ -123,7 +125,30 @@ g = families.create_type(m, "IfcFurnitureType", "Bollard",
                          shape={"profile": "rectangle", "x_dim": 0.1, "y_dim": 0.9,
                                 "revolve_angle": 360, "axis_x": 0.05})
 rev = m.by_guid(g).RepresentationMaps[0].MappedRepresentation.Items[0]
-assert rev.is_a("IfcRevolvedAreaSolid") and abs(rev.Angle - 360) < 1e-9, rev.is_a()
+assert rev.is_a("IfcRevolvedAreaSolid") and abs(rev.Angle - 2 * math.pi) < 1e-9, "radians unless the file says otherwise"
+
+
+def extent(turn, unit=None):
+    """The bounding box a lathed 0.1 x 0.9 section makes, 0.45 m out from its axis."""
+    f = model()
+    if unit == "degrees":
+        rad = f.create_entity("IfcSIUnit", UnitType="PLANEANGLEUNIT", Name="RADIAN")
+        deg = f.create_entity("IfcConversionBasedUnit", Dimensions=f.create_entity("IfcDimensionalExponents", 0, 0, 0, 0, 0, 0, 0),
+                              UnitType="PLANEANGLEUNIT", Name="DEGREE", ConversionFactor=f.create_entity(
+                                  "IfcMeasureWithUnit", f.create_entity("IfcPlaneAngleMeasure", math.pi / 180), rad))
+        units = f.by_type("IfcUnitAssignment")[0]
+        units.Units = [u for u in units.Units if u.UnitType != "PLANEANGLEUNIT"] + [deg]
+    solid = fs.build_solid(f, {"profile": "rectangle", "x_dim": 0.1, "y_dim": 0.9, "revolve_angle": turn, "axis_x": 0.45})
+    v = np.array(ifcopenshell.geom.create_shape(ifcopenshell.geom.settings(), solid).verts).reshape(-1, 3)
+    return solid.Angle, [round(float(x), 2) for x in (*v.min(0), *v.max(0))]
+
+
+# it stands upright on its base, and turns as far as it was asked to, in whatever angle unit the file uses
+assert extent(360)[1] == [-0.05, -0.5, 0.0, 0.95, 0.5, 0.9], extent(360)
+quarter = extent(90)
+assert abs(quarter[0] - math.pi / 2) < 1e-9 and quarter[1][5] == 0.9, quarter
+assert round(quarter[1][3] - quarter[1][0], 2) == 0.5 and round(quarter[1][4] - quarter[1][1], 2) == 0.5, quarter
+assert extent(90, "degrees")[0] == 90, extent(90, "degrees")
 # a partial revolve sweeps a volume the simple bound would overstate, so no bound is offered
 assert fs.bounding_dims({"profile": "rectangle", "x_dim": 0.1, "y_dim": 0.9,
                          "revolve_angle": 180}) is None
@@ -191,6 +216,10 @@ assert families.type_detail(m, plain)["dims"] == [1.4, 0.7, 0.75]
 
 if os.path.exists("./test_family_shapes.db"):
     os.remove("./test_family_shapes.db")
+
+padded = {"profile": " Rectangle ", "x_dim": 0.1, "y_dim": 0.9}
+assert fs.build_solid(m, {**padded, "revolve_angle": 90, "axis_x": 0.45}).is_a("IfcRevolvedAreaSolid")
+assert fs.bounding_dims({**padded, "length": 2.0}) == [0.1, 0.9, 2.0] and fs.area(padded) == 0.09
 
 print(f"W10-2 OK - a family can now be a real section, not a box: all {len(fs.PROFILES)} parameterised "
       "profiles build as native IFC (the section stays PARAMETERS, so it round-trips and measures "

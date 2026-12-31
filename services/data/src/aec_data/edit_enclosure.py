@@ -153,8 +153,8 @@ def add_roof_window(model: ifcopenshell.file, roof_guid: str, position, width: f
     except Exception:                                     # noqa: BLE001 — enum absent on IFC2x3
         pass
     try:
-        win.OverallWidth = float(width)
-        win.OverallHeight = float(length)                 # the roof-plane dimensions
+        win.OverallWidth = float(width) / scale
+        win.OverallHeight = float(length) / scale                 # the roof-plane dimensions
     except Exception:                                     # noqa: BLE001
         pass
     wpm = opm.copy()
@@ -213,7 +213,7 @@ def add_opening(model: ifcopenshell.file, host_guid: str, width: float = 0.9, he
     cls = "IfcWindow" if kind == "window" else "IfcDoor"
     el = ifcopenshell.api.run("root.create_entity", model, ifc_class=cls, name=kind.capitalize())
     try:
-        el.OverallWidth = float(width); el.OverallHeight = float(height)
+        el.OverallWidth = float(width) / scale; el.OverallHeight = float(height) / scale
     except Exception:
         pass
     ifcopenshell.api.run("geometry.edit_object_placement", model, product=el, matrix=opm)

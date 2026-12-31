@@ -121,6 +121,14 @@ assert full.count("PLAN ") <= 5, f"key-plan sheet must cap plans, got {full.coun
 _md.parseString(full)
 one_lvl = drawings.default_sheet(mtall, meta, page="A3", fmt="svg", storey="Level 3")
 assert one_lvl.count("PLAN Level") == 1, one_lvl.count("PLAN Level")   # a single-level sheet
+# any cap from one up: one plan is the lowest level, and more keep the first and the last below the roof
+massing.generate_blank_ifc(TMP3, name="Five", storeys=5, storey_height=3.0, ground_size=16.0)
+five = open_model(TMP3)
+names = [s["name"] for s in drawings.storey_elevations(five)]
+assert len(names) == 5, names
+for cap, want in ((1, [names[0]]), (2, [names[0], names[3]]), (3, [names[0], names[2], names[3]])):
+    svg = drawings.default_sheet(five, meta, max_plans=cap)
+    assert [n for n in names if f"PLAN {n}" in svg] == want, (cap, want)
 if os.path.exists(TMP3):
     os.remove(TMP3)
 for f in (TMP2,):
