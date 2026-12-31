@@ -201,7 +201,7 @@ def bounding_dims(spec: dict) -> list[float] | None:
     nominal dimensions without having to build and then re-measure the geometry. None when the spec
     does not describe a bound we can state honestly (a partial revolve, for instance, sweeps a volume
     this simple formula would overstate)."""
-    key = str(spec.get("profile") or "").lower()
+    key = str(spec.get("profile") or "").strip().lower()
     if key not in PROFILES or spec.get("revolve_angle") is not None:
         return None
     def f(k, default=0.0):
@@ -235,7 +235,7 @@ def bounding_dims(spec: dict) -> list[float] | None:
 def area(spec: dict) -> float | None:
     """Cross-sectional area (m²) for the profiles where it is exact. None when we would have to
     approximate — an approximate area silently feeds an inaccurate take-off, so it is not offered."""
-    key = str(spec.get("profile") or "").lower()
+    key = str(spec.get("profile") or "").strip().lower()
     def f(k):
         try:
             return float(spec.get(k) or 0.0)

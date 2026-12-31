@@ -108,7 +108,9 @@ def egress_analysis(elements: dict[str, dict], edition: int | None = None, build
         if e.get("ifc_class") != "IfcSpace":
             continue
         area = _space_area_ft2(e)
-        label, factor, basis = _occ_factor(_space_occupancy(e), edition, building)
+        # a stated use the table does not know keeps the assumed default; the building's would hide it
+        stated = ((e.get("psets") or {}).get("Pset_SpaceOccupancyRequirements") or {}).get("OccupancyType")
+        label, factor, basis = _occ_factor(_space_occupancy(e), edition, "" if stated else building)
         if area is None:
             spaces.append({"guid": guid, "name": e.get("name"), "occupancy": label,
                            "area_ft2": None, "load": None, "note": "no floor-area quantity"})
@@ -438,5 +440,5 @@ def egress_from_model(model, edition: int | None = None) -> dict[str, Any]:
                 "qtos": ue.get_psets(el, qtos_only=True),
             }
     # several buildings may differ, and nothing here ties a space to its own, so they count only when they agree
-    stated = {str((ue.get_pset(b, "Pset_BuildingCommon") or {}).get("OccupancyType") or "").strip() for b in model.by_type("IfcBuilding")}
+    stated = {str((ue.get_pset(b, "Pset_BuildingCommon") or {}).get("OccupancyType") or "").strip().lower() for b in model.by_type("IfcBuilding")}
     return egress_analysis(idx, edition, stated.pop() if len(stated) == 1 else "")

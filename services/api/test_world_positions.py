@@ -12,6 +12,7 @@ import sys
 import tempfile
 
 import ifcopenshell
+import ifcopenshell.api
 import ifcopenshell.geom as geom
 import numpy as np
 
@@ -28,10 +29,12 @@ def blank():
     return m, m.by_type("IfcBuildingStorey")[0].Name
 
 
+_world = geom.settings()
+_world.set("use-world-coords", True)
+
+
 def world(m, el):
-    s = geom.settings()
-    s.set("use-world-coords", True)
-    shape = geom.create_shape(s, el)
+    shape = geom.create_shape(_world, el)
     v = np.array(shape.geometry.verts).reshape(-1, 3)
     return v.min(0), v.max(0)
 
@@ -52,6 +55,16 @@ edit.delete_element(m, crossing)
 verts, _ = gltf_export._baked_by_class(m)["IfcWall"][:2]
 lo, hi = verts.min(0), verts.max(0)
 assert np.allclose([lo[0], hi[0]], [40, 60.1], atol=0.01) and np.allclose([lo[2], hi[2]], [-30.1, -9.9], atol=0.01), (lo, hi)
+
+# far from the origin (a survey grid) single precision would flatten a thin wall, so the offset sits on the node
+grid, gst = blank()
+edit.add_wall(grid, [500000, 6600000], [500004, 6600000], thickness=0.2, storey=gst)
+doc = gltf_export.export_gltf(grid)
+node = next(n for n in doc["nodes"] if n["name"] == "IfcWall")
+acc = doc["accessors"][doc["meshes"][node["mesh"]]["primitives"][0]["attributes"]["POSITION"]]
+assert np.allclose(np.subtract(acc["max"], acc["min"]), [4.0, 3.0, 0.2], atol=0.01), acc
+placed = np.add(acc["min"], node["translation"])
+assert np.allclose(placed, [500000, placed[1], -6600000.1], atol=0.01), placed
 
 # --- energy model: each surface stands on its wall, with the wall's true area even when turned ----
 diagonal = edit.add_wall(m, [70, 10], [76, 18], storey=st)
@@ -89,5 +102,38 @@ edit.program_fit(m, {"Design": 4})
 for desk in m.by_type("IfcFurnishingElement"):
     dl, dh = world(m, desk)
     assert any((dl >= a - 0.01).all() and (dh[:2] <= b[:2] + 0.01).all() for a, b in zip(lows, highs, strict=True)), (dl, dh)
+
+# --- a turned room is measured and filled along its own walls, wherever the file keeps the turn -----
+def turned_room(m, st, w, d, how):
+    c, s = np.cos(np.pi / 4), np.sin(np.pi / 4)
+    pts = [(-w / 2, -d / 2), (w / 2, -d / 2), (w / 2, d / 2), (-w / 2, d / 2), (-w / 2, -d / 2)]
+    mat = np.eye(4)
+    mat[:2, 3] = 30, 20
+    if how == "placement":
+        mat[:2, :2] = [[c, -s], [s, c]]
+    else:
+        pts = [(x * c - y * s, x * s + y * c) for x, y in pts]
+    line = m.create_entity("IfcPolyline", [m.create_entity("IfcCartesianPoint", (float(x), float(y))) for x, y in pts])
+    prof = m.create_entity("IfcArbitraryClosedProfileDef", "AREA", None, line)
+    room = ifcopenshell.api.run("root.create_entity", m, ifc_class="IfcSpace", name="Turned")
+    ifcopenshell.api.run("geometry.edit_object_placement", m, product=room, matrix=mat)
+    rep = ifcopenshell.api.run("geometry.add_profile_representation", m, context=edit._body_context(m), profile=prof, depth=3.0)
+    ifcopenshell.api.run("geometry.assign_representation", m, product=room, representation=rep)
+    ifcopenshell.api.run("aggregate.assign_object", m, products=[room], relating_object=m.by_type("IfcBuildingStorey")[0])
+
+
+for how in ("placement", "outline"):
+    m, st = blank()
+    turned_room(m, st, 2.0, 10.0, how)                       # too narrow for a desk and its aisles
+    fit = edit.program_fit(m, {"Design": 4})
+    assert fit["seats_placed"] == 0 and not fit["all_satisfied"], (how, fit)
+    m, st = blank()
+    turned_room(m, st, 5.6, 10.0, how)
+    assert edit.program_fit(m, {"Design": 4})["seats_placed"] == 4 and edit.furnish_spaces(m, "desk") > 4, how
+    for desk in m.by_type("IfcFurnishingElement"):
+        shape = geom.create_shape(_world, desk)
+        v = np.array(shape.geometry.verts).reshape(-1, 3)[:, :2] - [30, 20]
+        own = v @ np.array([[1, -1], [1, 1]]) / np.sqrt(2)                  # back into the room's own axes
+        assert (abs(own) <= [2.81, 5.01]).all(), (how, own)
 
 print("WORLD POSITIONS OK - clash, glTF, energy surfaces, scan reference, rooms and desks all use where elements stand")

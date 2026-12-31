@@ -217,6 +217,10 @@ assert families.type_detail(m, plain)["dims"] == [1.4, 0.7, 0.75]
 if os.path.exists("./test_family_shapes.db"):
     os.remove("./test_family_shapes.db")
 
+padded = {"profile": " Rectangle ", "x_dim": 0.1, "y_dim": 0.9}
+assert fs.build_solid(m, {**padded, "revolve_angle": 90, "axis_x": 0.45}).is_a("IfcRevolvedAreaSolid")
+assert fs.bounding_dims({**padded, "length": 2.0}) == [0.1, 0.9, 2.0] and fs.area(padded) == 0.09
+
 print(f"W10-2 OK - a family can now be a real section, not a box: all {len(fs.PROFILES)} parameterised "
       "profiles build as native IFC (the section stays PARAMETERS, so it round-trips and measures "
       "instead of degrading to a mesh), and the write table is asserted symmetric with the v0.3.662 "

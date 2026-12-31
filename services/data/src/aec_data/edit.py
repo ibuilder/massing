@@ -500,69 +500,84 @@ def _recipe_add_family(model, p):
     return families.add_family(model, p["family"], p.get("storey"), p.get("position"), dims)
 
 
-# recipe registry — what an API endpoint / Bonsai-MCP can invoke by name
+_FURNITURE = {"desk": (1.5, 0.75, 0.75), "table": (2.0, 1.0, 0.75), "bed": (2.0, 1.5, 0.5), "sofa": (2.0, 0.9, 0.8)}
+_AISLE = 0.8   # clear space around each item (m)
+
+
+def _room_grids(model: ifcopenshell.file, item: str) -> dict[str, dict]:
+    """How `item`s grid into each IfcSpace: columns, rows, and where the first corner of the grid is.
+
+    A room is measured along its own walls. Its box on the model's axes is bigger than a turned room, so
+    it would seat people in a room too narrow for a desk and stand desks outside it. The turn can sit in
+    the placement or in the outline, so it is read off the edges: the direction giving the smallest box,
+    kept only when it clearly beats the model's axes."""
+    import ifcopenshell.geom as geom
+    import numpy as np
+
+    w, d, _h = _FURNITURE.get(item, _FURNITURE["desk"])
+    it = bounded_iterator(geom, world_settings(geom), model)
+    rooms: dict[str, dict] = {}
+    if not it.initialize():
+        return rooms
+    while True:
+        sh = it.get()
+        el = model.by_guid(sh.guid)
+        v = np.asarray(sh.geometry.verts, dtype=float).reshape(-1, 3)
+        if el and el.is_a() == "IfcSpace" and v.size:
+            edges = np.diff(v[np.asarray(sh.geometry.edges, dtype=int).reshape(-1, 2)][:, :, :2], axis=1)[:, 0]
+            edges = edges[np.hypot(*edges.T) > 0.05]
+            # quarter turns are the same box, so every direction folds into -45..45 degrees
+            turns = np.unique(np.round((np.arctan2(edges[:, 1], edges[:, 0]) + np.pi / 4) % (np.pi / 2) - np.pi / 4, 4))
+            best = None
+            for a in (0.0, *turns):
+                rot = np.array([[np.cos(a), -np.sin(a)], [np.sin(a), np.cos(a)]])
+                own = v[:, :2] @ rot                     # plan points along and across this direction
+                lo, size = own.min(0), np.ptp(own, axis=0)
+                if best is None or size.prod() < 0.95 * best[0]:
+                    best = (size.prod(), rot, lo, size)
+            _area, rot, lo, size = best
+            rooms[sh.guid] = {"rot": rot, "lo": lo, "z": v[:, 2].min(),
+                              "cols": max(0, int((size[0] - _AISLE) // (w + _AISLE))),
+                              "rows": max(0, int((size[1] - _AISLE) // (d + _AISLE)))}
+        if not it.next():
+            return rooms
+
+
+def _furnish(model: ifcopenshell.file, item: str, seats) -> int:
+    """Stand `item`s in every space, `seats(guid, capacity)` of them, turned with the room."""
+    import ifcopenshell.util.element as ue
+    import numpy as np
+
+    w, d, h = _FURNITURE.get(item, _FURNITURE["desk"])
+    body = _body_context(model)
+    placed = 0
+    for guid, room in _room_grids(model, item).items():
+        space = model.by_guid(guid)
+        # spaces may be CONTAINED in or (more commonly) AGGREGATED under the storey — resolve either
+        st = ue.get_container(space) or ue.get_aggregate(space)
+        for k in range(min(seats(guid, room["cols"] * room["rows"]), room["cols"] * room["rows"])):
+            r, c = divmod(k, room["cols"])
+            f = ifcopenshell.api.run("root.create_entity", model, ifc_class="IfcFurnishingElement", name=item.title())
+            matrix = np.eye(4)
+            matrix[:2, :2] = room["rot"]
+            matrix[:2, 3] = room["rot"] @ (room["lo"] + _AISLE / 2 + np.array([(c + 0.5) * (w + _AISLE), (r + 0.5) * (d + _AISLE)]))
+            matrix[2, 3] = room["z"]
+            ifcopenshell.api.run("geometry.edit_object_placement", model, product=f, matrix=matrix)
+            rep = ifcopenshell.api.run("geometry.add_profile_representation", model, context=body,
+                                       profile=_rect_profile(model, w, d), depth=h)
+            ifcopenshell.api.run("geometry.assign_representation", model, product=f, representation=rep)
+            if st is not None:
+                ifcopenshell.api.run("spatial.assign_container", model, products=[f], relating_structure=st)
+            placed += 1
+    return placed
+
+
 def furnish_spaces(model: ifcopenshell.file, item: str = "desk", per_room: int = 0) -> int:
     """Generative fit-out (Wave 9 · W9-6): auto-furnish every IfcSpace by gridding furniture
     (IfcFurnishingElement) inside each room's real footprint with aisle clearance. Templates by `item`
     (metres, w×d×h). `per_room=0` fits as many as the footprint allows; otherwise caps per room.
-    Returns the number of furniture items placed. Mirrors add_spaces' geometry/placement handling."""
-
-    import ifcopenshell.geom as geom
-    import ifcopenshell.util.element as ue
-    import numpy as np
-
-    templates = {"desk": (1.5, 0.75, 0.75), "table": (2.0, 1.0, 0.75),
-                 "bed": (2.0, 1.5, 0.5), "sofa": (2.0, 0.9, 0.8)}
-    w, d, h = templates.get(item, templates["desk"])
-    body = _body_context(model)
-
-    # per-space footprint bbox from the baked geometry (SI metres, as add_spaces reads it)
-    settings = world_settings(geom)
-    it = bounded_iterator(geom, settings, model)
-    boxes: dict[str, tuple] = {}
-    if it.initialize():
-        while True:
-            sh = it.get()
-            el = model.by_guid(sh.guid)
-            if el and el.is_a() == "IfcSpace":
-                v = np.asarray(sh.geometry.verts, dtype=float).reshape(-1, 3)
-                if v.size:
-                    boxes[sh.guid] = (v[:, 0].min(), v[:, 1].min(), v[:, 0].max(), v[:, 1].max(), v[:, 2].min())
-            if not it.next():
-                break
-
-    aisle = 0.8   # clear space around each item (m)
-    cw, cd = w + aisle, d + aisle
-    placed = 0
-    for guid, (x0, y0, x1, y1, z0) in boxes.items():
-        space = model.by_guid(guid)
-        # spaces may be CONTAINED in or (more commonly) AGGREGATED under the storey — resolve either
-        st = ue.get_container(space) or ue.get_aggregate(space)
-        cols = max(0, int((x1 - x0 - aisle) // cw))
-        rows = max(0, int((y1 - y0 - aisle) // cd))
-        target = cols * rows if not per_room else min(per_room, cols * rows)
-        k = 0
-        for r in range(rows):
-            for c in range(cols):
-                if k >= target:
-                    break
-                cx = x0 + aisle / 2 + cw / 2 + c * cw
-                cy = y0 + aisle / 2 + cd / 2 + r * cd
-                f = ifcopenshell.api.run("root.create_entity", model, ifc_class="IfcFurnishingElement",
-                                         name=item.title())
-                matrix = np.eye(4)
-                matrix[0, 3] = cx
-                matrix[1, 3] = cy
-                matrix[2, 3] = z0
-                ifcopenshell.api.run("geometry.edit_object_placement", model, product=f, matrix=matrix)
-                rep = ifcopenshell.api.run("geometry.add_profile_representation", model, context=body,
-                                           profile=_rect_profile(model, w, d), depth=h)
-                ifcopenshell.api.run("geometry.assign_representation", model, product=f, representation=rep)
-                if st is not None:
-                    ifcopenshell.api.run("spatial.assign_container", model, products=[f], relating_structure=st)
-                placed += 1
-                k += 1
-    return placed
+    Returns the number of furniture items placed."""
+    return _furnish(model, item, lambda _guid, capacity: per_room or capacity)
 
 
 def program_fit(model: ifcopenshell.file, program: dict, item: str = "desk") -> dict:
@@ -573,9 +588,6 @@ def program_fit(model: ifcopenshell.file, program: dict, item: str = "desk") -> 
     gridder). Returns the allocation report — per department: spaces, seats provided vs asked,
     satisfied/short — plus unallocated spaces. Deterministic; capacity = how many `item`s the
     footprint grids with aisle clearance (the same math the furnisher uses)."""
-
-    import ifcopenshell.geom as geom
-    import numpy as np
 
     if not isinstance(program, dict) or not program:
         raise ValueError("program must be a non-empty {department: headcount} map")
@@ -590,29 +602,9 @@ def program_fit(model: ifcopenshell.file, program: dict, item: str = "desk") -> 
         asks.append((str(dept), count))
     asks.sort(key=lambda a: -a[1])                     # biggest department first
 
-    templates = {"desk": (1.5, 0.75, 0.75), "table": (2.0, 1.0, 0.75),
-                 "bed": (2.0, 1.5, 0.5), "sofa": (2.0, 0.9, 0.8)}
-    w, d, _h = templates.get(item, templates["desk"])
-    aisle = 0.8
-    cw, cd = w + aisle, d + aisle
-
-    # capacity per space from the baked footprint (same math as furnish_spaces)
-    settings = world_settings(geom)
-    it = bounded_iterator(geom, settings, model)
-    rooms: list[dict] = []
-    if it.initialize():
-        while True:
-            sh = it.get()
-            el = model.by_guid(sh.guid)
-            if el and el.is_a() == "IfcSpace":
-                v = np.asarray(sh.geometry.verts, dtype=float).reshape(-1, 3)
-                if v.size:
-                    cols = max(0, int((v[:, 0].max() - v[:, 0].min() - aisle) // cw))
-                    rows = max(0, int((v[:, 1].max() - v[:, 1].min() - aisle) // cd))
-                    rooms.append({"guid": sh.guid, "name": getattr(el, "Name", None),
-                                  "capacity": cols * rows})
-            if not it.next():
-                break
+    # capacity per space is the grid the furnisher uses
+    rooms = [{"guid": g, "name": getattr(model.by_guid(g), "Name", None), "capacity": r["cols"] * r["rows"]}
+             for g, r in _room_grids(model, item).items()]
     rooms.sort(key=lambda r: -r["capacity"])           # biggest room first
 
     allocation: dict[str, dict] = {dept: {"department": dept, "headcount": n, "seats": 0,
@@ -631,7 +623,6 @@ def program_fit(model: ifcopenshell.file, program: dict, item: str = "desk") -> 
         a["satisfied"] = a["seats"] >= a["headcount"]
         a["short_by"] = max(0, a["headcount"] - a["seats"])
 
-    placed_total = 0
     for a in allocation.values():
         for s in a["spaces"]:
             space = model.by_guid(s["guid"])
@@ -641,11 +632,8 @@ def program_fit(model: ifcopenshell.file, program: dict, item: str = "desk") -> 
             ifcopenshell.api.run("pset.edit_pset", model, pset=ps,
                                  properties={"Department": a["department"],
                                              "SeatsAllocated": int(s["seats"])})
-    # furnish each allocated room to its seat count: temporarily grid via furnish_spaces would hit
-    # EVERY space — instead reuse its per-room cap by furnishing one room at a time is heavier than
-    # needed; the gridder already caps per room, so run it once per distinct cap group
-    # (in practice: run per room via the same placement math)
-    placed_total = _furnish_allocated(model, allocation, item)
+    seats = {s["guid"]: s["seats"] for a in allocation.values() for s in a["spaces"]}
+    placed_total = _furnish(model, item, lambda guid, _capacity: seats.get(guid, 0))
 
     used = {s["guid"] for a in allocation.values() for s in a["spaces"]}
     return {"item": item,
@@ -661,69 +649,10 @@ def program_fit(model: ifcopenshell.file, program: dict, item: str = "desk") -> 
                                     "capacity": r["capacity"]}
                                    for r in rooms if r["guid"] not in used],
             "note": "largest-first greedy fit; capacity from the footprint grid with "
-                    f"{aisle} m aisle clearance around each {item}"}
+                    f"{_AISLE} m aisle clearance around each {item}"}
 
 
-def _furnish_allocated(model: ifcopenshell.file, allocation: dict, item: str) -> int:
-    """Grid `seats` items into each allocated space (the furnish_spaces placement math, scoped to
-    the allocation instead of every space)."""
-    import ifcopenshell.geom as geom
-    import ifcopenshell.util.element as ue
-    import numpy as np
-
-    templates = {"desk": (1.5, 0.75, 0.75), "table": (2.0, 1.0, 0.75),
-                 "bed": (2.0, 1.5, 0.5), "sofa": (2.0, 0.9, 0.8)}
-    w, d, h = templates.get(item, templates["desk"])
-    aisle = 0.8
-    cw, cd = w + aisle, d + aisle
-    body = _body_context(model)
-    targets = {s["guid"]: s["seats"] for a in allocation.values() for s in a["spaces"]}
-
-    settings = world_settings(geom)
-    it = bounded_iterator(geom, settings, model)
-    boxes: dict[str, tuple] = {}
-    if it.initialize():
-        while True:
-            sh = it.get()
-            if sh.guid in targets:
-                v = np.asarray(sh.geometry.verts, dtype=float).reshape(-1, 3)
-                if v.size:
-                    boxes[sh.guid] = (v[:, 0].min(), v[:, 1].min(), v[:, 0].max(), v[:, 1].max(),
-                                      v[:, 2].min())
-            if not it.next():
-                break
-    placed = 0
-    for guid, (x0, y0, x1, y1, z0) in boxes.items():
-        space = model.by_guid(guid)
-        st = ue.get_container(space) or ue.get_aggregate(space)
-        cols = max(0, int((x1 - x0 - aisle) // cw))
-        rows = max(0, int((y1 - y0 - aisle) // cd))
-        k = 0
-        for r in range(rows):
-            for c in range(cols):
-                if k >= targets[guid]:
-                    break
-                cx = x0 + aisle / 2 + cw / 2 + c * cw
-                cy = y0 + aisle / 2 + cd / 2 + r * cd
-                f = ifcopenshell.api.run("root.create_entity", model,
-                                         ifc_class="IfcFurnishingElement", name=item.title())
-                matrix = np.eye(4)
-                matrix[0, 3] = cx
-                matrix[1, 3] = cy
-                matrix[2, 3] = z0
-                ifcopenshell.api.run("geometry.edit_object_placement", model, product=f, matrix=matrix)
-                rep = ifcopenshell.api.run("geometry.add_profile_representation", model, context=body,
-                                           profile=_rect_profile(model, w, d), depth=h)
-                ifcopenshell.api.run("geometry.assign_representation", model, product=f,
-                                     representation=rep)
-                if st is not None:
-                    ifcopenshell.api.run("spatial.assign_container", model, products=[f],
-                                         relating_structure=st)
-                placed += 1
-                k += 1
-    return placed
-
-
+# recipe registry — what an API endpoint / Bonsai-MCP can invoke by name
 RECIPES = {
     "add_wall": lambda m, p: add_wall(m, p["start"], p["end"], float(p.get("height", 3.0)),
                                       float(p.get("thickness", 0.2)), p.get("storey")),

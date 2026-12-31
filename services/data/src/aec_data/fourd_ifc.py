@@ -34,7 +34,7 @@ Three behaviours are deliberate and each has a test:
 """
 from __future__ import annotations
 
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 from typing import Any
 
 import ifcopenshell
@@ -74,6 +74,12 @@ def _iso(value: Any) -> str | None:
         except (ValueError, TypeError):
             continue
     return None
+
+
+def _instant(iso: str) -> datetime:
+    """A moment to compare by: offsets count, and a date or time without one is read as UTC."""
+    d = datetime.fromisoformat(iso)
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
 
 
 def write_work_schedule(model: ifcopenshell.file, tasks: list[dict[str, Any]],
@@ -118,7 +124,7 @@ def write_work_schedule(model: ifcopenshell.file, tasks: list[dict[str, Any]],
     schedule = model.create_entity(
         "IfcWorkSchedule", GlobalId=ifcopenshell.guid.new(), OwnerHistory=owner,
         Name=name, PredefinedType=predefined_type, CreationDate=created,
-        StartTime=min(starts, default=created))
+        StartTime=min(starts, key=_instant, default=created))
 
     written, missing, undated = [], [], []
     for t, ttype in zip(batch, types, strict=True):

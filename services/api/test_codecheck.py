@@ -93,6 +93,17 @@ assert _occ() == ["Business (assumed)", "Business"], _occ()
 ps = ifcopenshell.api.run("pset.add_pset", plain, product=bldg, name="Pset_BuildingCommon")
 ifcopenshell.api.run("pset.edit_pset", plain, pset=ps, properties={"OccupancyType": "Residential"})
 assert _occ() == ["Residential", "Business"], _occ()
+# a use the table does not know is still a stated use: the building's must not replace it
+lab = ifcopenshell.api.run("pset.add_pset", plain, product=plain.by_type("IfcSpace")[0], name="Pset_SpaceOccupancyRequirements")
+ifcopenshell.api.run("pset.edit_pset", plain, pset=lab, properties={"OccupancyType": "Laboratory"})
+assert _occ() == ["Business (assumed)", "Business"], _occ()
+ifcopenshell.api.run("pset.remove_pset", plain, product=plain.by_type("IfcSpace")[0], pset=lab)
+# two buildings that differ only in capitals agree
+twin = ifcopenshell.api.run("pset.add_pset", plain, product=plain.create_entity("IfcBuilding", GlobalId=ifcopenshell.guid.new()), name="Pset_BuildingCommon")
+ifcopenshell.api.run("pset.edit_pset", plain, pset=twin, properties={"OccupancyType": "RESIDENTIAL"})
+assert _occ() == ["Residential", "Business"], _occ()
+ifcopenshell.api.run("pset.edit_pset", plain, pset=twin, properties={"OccupancyType": "Storage"})
+assert _occ() == ["Business (assumed)", "Business"], _occ()
 
 print("CODECHECK OK - detects occupancy/area/stories; assembly+large+multistory -> sprinklers + assembly "
       "egress + elevator/fire-resistance; small office omits those; R triggers dwelling separation; all "

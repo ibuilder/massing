@@ -9,10 +9,12 @@ _DATA_SRC = os.path.join(os.path.dirname(__file__), "..", "data", "src")
 if _DATA_SRC not in sys.path:
     sys.path.insert(0, _DATA_SRC)
 
+import ifcopenshell.api  # noqa: E402
 import ifcopenshell.geom as geom  # noqa: E402
 import numpy as np  # noqa: E402
 from ifcopenshell.util.unit import calculate_unit_scale as unit_scale  # noqa: E402
 
+from aec_api import design_metrics  # noqa: E402
 from aec_data import edit, massing  # noqa: E402
 from aec_data.ifc_loader import open_model  # noqa: E402
 
@@ -66,6 +68,13 @@ for span, along, unit in (([[0, 5], [6, 5]], 0, None), ([[8, 0], [8, 6]], 1, Non
     m = open_model(TMP)
     next(u for u in m.by_type("IfcSIUnit") if u.UnitType == "LENGTHUNIT").Prefix = unit
     host = edit.add_wall(m, *span, 3.0, 0.2, st)
+    if unit:                     # a wall that states its thickness states it in the file's units too
+        qto = ifcopenshell.api.run("pset.add_qto", m, product=m.by_guid(host), name="Qto_WallBaseQuantities")
+        ifcopenshell.api.run("pset.edit_qto", m, qto=qto, properties={"Width": 200.0})
+    def glazed(m=m):
+        return design_metrics.metrics(m)["daylight"]["glazed_area_m2"]
+
+    before = glazed()
     across, face = 1 - along, span[0][1 - along]
     for kind, op in (("door", None), ("door", "DOUBLE_DOOR_SINGLE_SWING"), ("door", "SLIDING_TO_LEFT"), ("window", None)):
         fill = m.by_guid(edit.add_opening(m, host, width=1.0, height=1.2, sill=0.9, kind=kind, operation=op))
@@ -73,8 +82,12 @@ for span, along, unit in (([[0, 5], [6, 5]], 0, None), ([[8, 0], [8, 6]], 1, Non
         assert abs(fill.OverallWidth * unit_scale(m) - 1.0) < 1e-6, fill.OverallWidth
         (hl, hh), (fl, fh) = _box(fill.FillsVoids[0].RelatingOpeningElement), _box(fill)
         assert abs(fl[along] + fh[along] - hl[along] - hh[along]) < 0.002, (kind, op, hl, hh, fl, fh)
+        assert abs((fh - fl)[along] - (hh - hl)[along]) < 0.06, (kind, op, hl, hh, fl, fh)      # the trim laps the hole by 25 mm a side
         assert abs((fl[across] + fh[across]) / 2 - face) < 0.04, (kind, op, fl, fh)      # a handle or a sliding panel stands proud
+        assert (fh - fl)[across] < 0.35, (kind, op, fl, fh)
         assert fl[2] >= hl[2] - 0.001 and fh[2] <= hh[2] + 0.03, (kind, op, hl, hh, fl, fh)
+
+    assert abs(glazed() - before - 1.2) < 0.11, (unit, before, glazed())      # the figure is rounded to 0.1
 
 # --- recipe path threads the operation type through /edit --------------------------------------------
 OUT = os.path.join(os.path.dirname(__file__), "_openings_out.ifc")

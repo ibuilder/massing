@@ -247,6 +247,11 @@ made = fourd_ifc.write_work_schedule(m9, [{"id": "B", "start": "2026-09-01", "fi
 assert not problems(m9), problems(m9)
 assert made["schedule"].StartTime.startswith("2026-08-03") and not made["start_assumed"], made["schedule"]
 assert not any(t.IsMilestone for t in made["tasks"])
+zoned = fourd_ifc.write_work_schedule(m9, [       # 09:00 at +02:00 is an hour before 08:00 UTC; a time with no zone counts as UTC
+    {"id": "E", "start": "2026-08-03T08:00:00+00:00", "finish": "2026-08-14"},
+    {"id": "F", "start": "2026-08-03T09:00:00+02:00", "finish": "2026-08-14"},
+    {"id": "G", "start": "2026-08-04", "finish": "2026-08-14"}])
+assert zoned["schedule"].StartTime == "2026-08-03T09:00:00+02:00", zoned["schedule"]
 undated = fourd_ifc.write_work_schedule(m9, [{"id": "D"}])
 assert undated["start_assumed"] and undated["schedule"].StartTime == undated["schedule"].CreationDate, undated
 assert not problems(m9), problems(m9)

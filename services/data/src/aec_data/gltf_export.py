@@ -220,6 +220,12 @@ def _build_gltf_doc(model: ifcopenshell.file, name: str, *, draco: bool = False,
     node_list: list[dict] = []
 
     for cls, (verts, faces) in sorted(merged.items()):
+        # Positions are stored in single precision, which at survey coordinates is coarser than a wall is
+        # thick. Past a kilometre a mesh is stored around its own middle and its node carries it back.
+        move: dict[str, list[float]] = {}
+        if np.abs(verts).max() > 1000.0:
+            origin = np.round((verts.min(axis=0) + verts.max(axis=0)) / 2)
+            verts, move = verts - origin, {"translation": origin.tolist()}
         vflat = verts.astype(np.float32)
         if draco:
             pos_acc, idx_acc, dv, pos_id = _draco_primitive(
@@ -232,7 +238,7 @@ def _build_gltf_doc(model: ifcopenshell.file, name: str, *, draco: bool = False,
                 "material": len(materials) - 1, "mode": 4,
                 "extensions": {"KHR_draco_mesh_compression": {
                     "bufferView": dv, "attributes": {"POSITION": pos_id}}}}]})
-            node_list.append({"name": cls, "mesh": len(meshes) - 1})
+            node_list.append({"name": cls, "mesh": len(meshes) - 1, **move})
             nodes.append(len(node_list) - 1)
             continue
         # INDEX WIDTH is chosen per mesh, not fixed at uint32. Indices were 60% of the geometry in a
@@ -273,7 +279,7 @@ def _build_gltf_doc(model: ifcopenshell.file, name: str, *, draco: bool = False,
                            "roughnessFactor": 0.9}, "doubleSided": True})
         meshes.append({"name": cls, "primitives": [{"attributes": {"POSITION": pos_acc},
                        "indices": idx_acc, "material": len(materials) - 1, "mode": 4}]})
-        node_list.append({"name": cls, "mesh": len(meshes) - 1})
+        node_list.append({"name": cls, "mesh": len(meshes) - 1, **move})
         nodes.append(len(node_list) - 1)
 
     doc = {

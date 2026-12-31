@@ -101,11 +101,12 @@ def _wall_thickness(host, default: float = 0.2) -> float:
     """The host wall's thickness (m) for sizing a door/window lining — from Qto_WallBaseQuantities if
     present, else a sensible default."""
     import ifcopenshell.util.element as ue
+    import ifcopenshell.util.unit as uunit
 
     q = ue.get_pset(host, "Qto_WallBaseQuantities") or {}
     w = q.get("Width")
     try:
-        return float(w) if w else default
+        return float(w) * uunit.calculate_unit_scale(host.file) if w else default
     except (TypeError, ValueError):
         return default
 
