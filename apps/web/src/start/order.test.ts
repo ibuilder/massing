@@ -89,6 +89,11 @@ describe("buying from the start page", () => {
     expect(api.startCheckout).toHaveBeenCalledWith("First study", { far: 1 });
   });
 
+  it("shows the price to the cent, because that is what gets charged", async () => {
+    const { button } = await show({ ...OPEN, price_cents: 4950 });
+    expect(button("Buy the full package for $49.50")).toBeTruthy();
+  });
+
   it("goes nowhere when the address is not a secure one", async () => {
     const { go, button, root } = await show(OPEN, { startCheckout: vi.fn().mockResolvedValue({ url: "javascript:alert(1)" }) });
     button("Buy the full package for $199")!.click();

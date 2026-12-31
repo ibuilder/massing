@@ -9,7 +9,7 @@ import { ApiClient } from "../api/client";
 import type { StartOffer, StartOption, StartRequest } from "../api/entitlements";
 import { HttpError } from "../api/httpCore";
 import type { NycLot } from "../api/types";
-import { money } from "../ui/charts";
+import { money, usd, usdCents } from "../ui/charts";
 
 import { drawFloor, drawKey, drawLot, drawSite, floorsOf, lyingDown, steelSlider, systemsKey } from "./draw";
 import { mountOrder, saveZip } from "./order";
@@ -46,7 +46,6 @@ function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""):
   return n;
 }
 const cash = (v: number | null) => v === null ? "Not calculated" : money(v);
-const usd = (cents: number) => (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: cents % 100 ? 2 : 0 });
 const pct = (v: number | null) => v === null ? "Not calculated" : `${(v * 100).toFixed(1)}%`;
 const list = (xs: string[]) => xs.length < 2 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`;
 
@@ -248,7 +247,7 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
       el("p", "", "It is a first study made by software, not a permit set. An architect and an engineer have to review and stamp drawings before anything is filed."));
       if (!offer.open || offer.price_cents === null) { buying.append(el("p", "", "Buying it isn't open yet.")); return; }
       pack.classList.remove("st-go");
-      const buy = el("button", "st-go", `Buy the full package for ${usd(offer.price_cents)}`); buy.type = "button";
+      const buy = el("button", "st-go", `Buy the full package for ${(offer.price_cents % 100 ? usdCents : usd)(offer.price_cents / 100)}`); buy.type = "button";
       buy.onclick = async () => {
         buy.disabled = true; tell(heard, [["Opening the payment page."]]);
         try {

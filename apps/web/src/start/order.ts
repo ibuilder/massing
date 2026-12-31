@@ -32,6 +32,7 @@ export function mountOrder(box: HTMLElement, api: Api, offer: Promise<StartOffer
     get.type = "button"; get.hidden = true;
     const keep = make("p", "", "Save this page's address. It is your way back to the download, and anyone who has it can download too."); keep.hidden = true;
     card.append(title, keep, get, say); box.append(card);
+    card.scrollIntoView({ block: "center" });
     get.onclick = async () => {
       get.disabled = true; tell("Preparing your package. The first time takes up to a minute.");
       try { saveZip(await api.startOrderPackage(key!), "massing-full-package.zip"); tell("Downloaded. You can come back for it whenever you like."); }
