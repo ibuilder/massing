@@ -28,7 +28,7 @@ distinction: there, asserting the SQL alone let the defect back in with the stat
 import os
 import sys
 
-os.environ.setdefault("DATABASE_URL", "sqlite:///./test_order_tie.db")
+os.environ["DATABASE_URL"] = "sqlite:///./test_order_tie.db"
 sys.path.insert(0, "src")
 sys.path.insert(0, "../data/src")
 

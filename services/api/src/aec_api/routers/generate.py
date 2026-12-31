@@ -136,6 +136,18 @@ def _proforma_seed(p: MassingIn, m: dict) -> dict:
     gfa_sf = m["buildable_gfa_sf"]
     hard = gfa_sf * p.hard_cost_psf
     commercial_income = 0.0
+    # Bound BEFORE the branch, because both returns read them unconditionally. GROUND-SILENT
+    # assigned these inside the residential `else:` only, so every `use_type="commercial"` request
+    # raised `UnboundLocalError: comm_sf` -- a 500 on a path none of my own probes took, found by
+    # CI's fragment-conversion tests and not by any of the twelve arms I had written. *A variable
+    # introduced inside one branch of a pre-existing split is bound on that branch alone, and a
+    # reader three screens down cannot see which branch it came from.*
+    #
+    # `0.0` and `False` are also the right VALUES here, not just placeholders: a wholly commercial
+    # building has no street-level shop deducted from an apartment program, so there is no
+    # ground-floor shop to price and nothing unpriced to report. `_commercial_basis` reads that pair
+    # as "none", which is what such a building should say.
+    comm_sf, shop_unpriced = 0.0, False
     if p.use_type == "commercial":
         net_lsf = m["net_sellable_m2"] * M2_TO_SF
         pgi = net_lsf * p.rent_psf_year

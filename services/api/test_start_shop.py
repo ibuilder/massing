@@ -38,7 +38,7 @@ import os
 import pathlib
 import sys
 
-os.environ.setdefault("DATABASE_URL", "sqlite:///./test_start_shop.db")
+os.environ["DATABASE_URL"] = "sqlite:///./test_start_shop.db"
 sys.path.insert(0, "src")
 sys.path.insert(0, "../data/src")
 

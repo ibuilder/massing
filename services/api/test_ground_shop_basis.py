@@ -32,7 +32,7 @@ passes while nothing tells it a shop was deducted. So this file deletes each in 
 import os
 import sys
 
-os.environ.setdefault("DATABASE_URL", "sqlite:///./test_ground_shop_basis.db")
+os.environ["DATABASE_URL"] = "sqlite:///./test_ground_shop_basis.db"
 sys.path.insert(0, "src")
 sys.path.insert(0, "../data/src")
 
@@ -176,6 +176,31 @@ check("(M3) the unpriced path charges no shop rent at all",
 check("(M3) ...and specifically not the gross plate, which would be a 73% overstatement",
       _ops["commercial_income_annual"] != _gross_would_be and _gross_would_be > 0,
       f"pricing {m_grid['commercial_gross_m2']} m2 gross at $38/sf would read ${_gross_would_be:,}")
+
+# ----------------------------------- (6) the OTHER branch, which twelve arms above never once took
+# `_proforma_seed` splits on `use_type` before any of this runs. GROUND-SILENT assigned `comm_sf` and
+# `shop_unpriced` inside the residential `else:` only, while BOTH returns read them unconditionally,
+# so every `use_type="commercial"` request raised `UnboundLocalError: comm_sf` -- a 500. Twelve arms
+# in this file, every one of them residential, and CI's fragment-conversion tests found it instead.
+# *A variable introduced inside one branch of a pre-existing split is bound on that branch alone.*
+for use in ("commercial", "residential"):
+    try:
+        b = G.MassingIn(lot_width=30, lot_depth=30, far=3.0, height_limit=25, floor_to_floor=3.2,
+                        units=False, unit_layout="grid", use_type=use)
+        pf = G._proforma_seed(b, G.compute_massing_only(b))
+        check(f"(6) use_type={use!r} is served at all -- not an UnboundLocalError",
+              isinstance(pf.get("commercial_basis"), dict),
+              f"commercial_basis = {pf.get('commercial_basis')!r}")
+        if use == "commercial":
+            # Not merely bound: the VALUE must be right. A wholly commercial building has no
+            # street-level shop carved out of an apartment program, so there is nothing unpriced.
+            check("(6) ...and a wholly commercial building reports `none`, not a false `unpriced`",
+                  pf["commercial_basis"].get("state") == "none",
+                  f"state = {pf['commercial_basis'].get('state')!r}")
+    except Exception as e:  # noqa: BLE001
+        check(f"(6) use_type={use!r} is served at all -- not an UnboundLocalError", False,
+              f"{type(e).__name__}: {e}")
+
 
 # ------------------------------------------- (5) the WORKBOOK, which is what a lender actually opens
 # The JSON payload already reported the shop beside the apartment rent. The xlsx did not, and it is
