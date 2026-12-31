@@ -24068,6 +24068,11 @@ export interface components {
              */
             logistics: boolean;
             /**
+             * Systems
+             * @default false
+             */
+            systems: boolean;
+            /**
              * Soil Tsf
              * @default 3
              */

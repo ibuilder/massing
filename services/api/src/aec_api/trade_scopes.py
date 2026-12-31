@@ -69,9 +69,14 @@ _EVIDENCE: dict[str, tuple[str, ...]] = {
     "03": ("IfcSlab", "IfcColumn", "IfcBeam", "IfcFooting"), "05": ("IfcStair", "IfcRailing", "IfcMember"),
     "08": ("IfcDoor", "IfcWindow", "IfcCurtainWall"), "09": ("IfcWall", "IfcCovering"),
     "14": ("IfcTransportElement",), "21": ("IfcFireSuppressionTerminal",),
-    "22": ("IfcPipeSegment", "IfcSanitaryTerminal"), "23": ("IfcDuctSegment", "IfcFlowTerminal", "IfcAirTerminal"),
-    "26": ("IfcLightFixture", "IfcOutlet", "IfcCableSegment"), "07": ("IfcRoof",),
+    "22": ("IfcPipeSegment", "IfcSanitaryTerminal"),
+    "23": ("IfcDuctSegment", "IfcFlowTerminal", "IfcAirTerminal", "IfcUnitaryEquipment", "IfcAirToAirHeatRecovery"),
+    "26": ("IfcLightFixture", "IfcOutlet", "IfcCableSegment", "IfcCableCarrierSegment", "IfcElectricDistributionBoard"), "07": ("IfcRoof",),
 }
+
+
+#: A pipe in one of these systems is another trade's work: system type -> the class it counts with.
+_NOT_PLUMBING = {"FIREPROTECTION": "IfcFireSuppressionTerminal", "REFRIGERATION": "IfcUnitaryEquipment", "AIRCONDITIONING": "IfcUnitaryEquipment"}
 
 
 # --- the building ------------------------------------------------------------
@@ -87,6 +92,11 @@ def building_facts(model: Any) -> dict[str, Any]:
             return []
 
     counts = {c: len(of(c)) for cs in _EVIDENCE.values() for c in cs}
+    for system in of("IfcDistributionSystem"):
+        if trade := _NOT_PLUMBING.get(system.PredefinedType or ""):
+            pipes = sum(e.is_a("IfcPipeSegment") for rel in system.IsGroupedBy for e in rel.RelatedObjects)
+            counts["IfcPipeSegment"] -= pipes
+            counts[trade] += pipes
 
     def materials(*classes: str) -> str:
         names: set[str] = set()

@@ -6,6 +6,24 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### SYSTEMS — pipes, sprinklers, ducts and feeders inside the building
+
+**Added: building systems** in the model, the drawings and on the start page. They run from the utility lines at the front wall
+to every bath, kitchen and apartment, and take the place of the stand-in risers and mains.
+- Drains, cold and hot water, sprinklers on every floor, a heat pump and a ventilator in each apartment with its unit on the
+  roof, and an electric feeder and panel for each apartment. Nothing runs through a stair or an elevator but the fire riser.
+- First sizes from the New York City plumbing and mechanical codes and the sprinkler pipe schedule.
+- Four new sheets (plumbing, sprinklers, heating and cooling, electric feeders) and a notes file in the package.
+- A see-through "Pipes and ducts" view on the start page, where each system can be hidden.
+- Each system is a system of its own in the model, with its own color and material, so sprinkler pipe counts for the sprinkler trade.
+- **What is not done is said on every sheet**: fittings, valves, vents, slopes, lights and wiring are not drawn, pressure and heat
+  loss are not calculated, and it counts the pieces that still touch another system: about one in nine.
+
+**Added: a lobby and a room for meters, main switch and the water and fire entries** on the ground floor of corridor and compact
+buildings, in place of the apartment beside the way in. It says what the room needs when it is too small, or when there is none.
+
+**Added: `systems` on the massing generator**, off by default. It needs units, rooms, a core and the logistics plan.
+
 ### LOGISTICS — how the building goes up
 
 **Added: a site logistics plan** for each building on the start page and in its package. It lays out the fence and
@@ -24,7 +42,7 @@ permits and agreements to get.
 - The stormwater tank and release rate under New York's 2022 rule for combined sewers.
 - How high a 100 ft ladder reaches from the street, whether the building needs a standpipe, how near a hydrant must be, and a clear
   6 ft path across the roof between the stairs. It says which lines run into the front footing.
-- **Mains, hydrants and street pressure are not known**, and the floor plans do not hold a meter or electric room yet.
+- **Mains, hydrants and street pressure are not known**.
 
 **Fixed: the New York check on how far the entrance sits from the street** counted from the lot line. The rule counts from the curb,
 so it now adds the sidewalk, assumed 13 ft wide.

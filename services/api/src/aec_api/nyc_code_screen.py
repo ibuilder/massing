@@ -126,8 +126,9 @@ def _habitable(plan: dict, u: dict, fw: float, fd: float) -> list[dict]:
     outside walls. Empty when no rooms were laid out."""
     compact = plan.get("compact")
     street = (-fw / 2, fw / 2)
-    if plan.get("entry"):                                # the way in from the street takes some of the wall
-        street = u["front"] if compact else (plan["units"][0]["poly"][-1][0], fw / 2)
+    if e := plan.get("entry"):                           # the way in from the street takes some of the wall
+        street = u["front"] if compact else (plan["units"][0]["poly"][-1][0], fw / 2) if plan.get("walkup") else (
+            max(*e["front"], *plan["service"]["front"]), fw / 2)
     out = []
     for r in (u.get("rooms") or {}).get("rooms", []):
         if r["name"] != "Bedroom" and not r["name"].startswith("Living"):

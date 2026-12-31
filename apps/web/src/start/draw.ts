@@ -70,6 +70,21 @@ export function drawKey(shapes: SiteShape[], key: [string, string][]): HTMLEleme
   return list;
 }
 
+/** The systems drawn inside the building, each a switch: press one to hide or show it. */
+export function systemsKey(key: [string, string, string][], show: (kind: number, on: boolean) => void): HTMLElement {
+  const list = document.createElement("ul");
+  list.className = "st-key is-switch";
+  key.forEach(([, name, color], i) => {
+    const row = document.createElement("li"), b = document.createElement("button"), mark = document.createElementNS(NS, "svg");
+    mark.setAttribute("viewBox", "0 0 24 12"); mark.setAttribute("aria-hidden", "true");
+    add(mark, "line", { x1: 0, x2: 24, y1: 6, y2: 6, stroke: color, "stroke-width": 5 });
+    b.type = "button"; b.setAttribute("aria-pressed", "true"); b.append(mark, name);
+    b.onclick = () => { const on = b.getAttribute("aria-pressed") !== "true"; b.setAttribute("aria-pressed", String(on)); show(i, on); };
+    row.append(b); list.append(row);
+  });
+  return list;
+}
+
 /** The lot and the street in front, street at the bottom: how the building goes up, or, with a `key` for its lines, what reaches it. */
 export function drawSite(shapes: SiteShape[], key: [string, string][] = []): SVGElement | null {
   const road = shapes.find((s) => s.kind === "road")?.rect, lot = shapes.find((s) => s.kind === "lot")?.rect;
