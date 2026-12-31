@@ -52,7 +52,9 @@ export function mountModel(host: HTMLElement, o: StartOption, inside?: StartOpti
     }
   }
   const top = o.layouts[o.layout_of[o.floors - 1] ?? 0], below = o.foundation, roof = o.floors * h;
-  const footings: B[] = (below?.boxes ?? []).map(([x0, y0, x1, y1, lo, hi]) =>
+  // The foundation stops under the ground slab: with both tops at the same height the two flicker through each other.
+  const under = (below?.boxes ?? []).map(([x0, y0, x1, y1, lo, hi]) => [x0, y0, x1, y1, lo, Math.min(hi!, -0.3)]);
+  const footings: B[] = under.map(([x0, y0, x1, y1, lo, hi]) =>
     [(x0! + x1!) / 2, lo!, (y0! + y1!) / 2, x1! - x0!, hi! - lo!, y1! - y0!, 0]);
   if (below) {
     walls.push([0, roof, d / 2, w + 0.2, 1.1, 0.2, 0], [0, roof, -d / 2, w + 0.2, 1.1, 0.2, 0],
