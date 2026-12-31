@@ -21,12 +21,22 @@ than one page holds, the list says how many there are in total rather than showi
 previously came back in no particular order and without a limit, so the same issue could list its photos differently on
 two requests.
 
+### NYC-ZERO — a zero the city means is no longer read as a blank
+
+**Fixed:** looking up a New York lot whose base district allows no housing, such as an industrial one, said no floor area
+ratio was "recorded". It now says that district allows none. A park or a lot with no district still says nothing is recorded.
+
+**Fixed in `packages/nyc-open-data`:** the same zero comes back as 0 instead of empty, and a building with no recorded size no
+longer shows a built ratio of 0. Searches near a point return every street and building instead of stopping at a limit. A reply
+cut off midway is retried, then reported against that one feed, instead of ending the whole `site` lookup. The command line
+takes short lot numbers such as `2-3334-42`. A minimum sale price with cents is no longer rounded down.
+
 ### NYC-OPEN-DATA — the city data connectors are a package anyone can use
 
 **Added: `packages/nyc-open-data`.** A New York address in; zoning, floor area ratios, street width, buildings, permits,
-sales and landmark status out. MIT licensed, standard library only, no key needed, usable without Massing. Seven city
+and landmark status out, plus recent sales by zip code. MIT licensed, standard library only, no key needed, usable without Massing. Seven city
 datasets have a function each, and any other dataset can be queried by its id. A feed that fails is reported as failed
-and never as "nothing found", unrecorded values are empty rather than 0, and owner names are left out.
+and never as "nothing found", unrecorded values are empty rather than 0, and those functions leave owner names out.
 
 **Fixed: a map search for New York permits always failed.** The city stores those coordinates as text and refuses a
 numeric comparison on them. The query now converts them first.

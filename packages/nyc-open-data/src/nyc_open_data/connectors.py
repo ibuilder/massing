@@ -1,7 +1,7 @@
 """One function per city dataset. Each returns plain dictionaries with units in the key names.
 
-Two rules hold throughout. A value the city did not record is `None`, never 0: the lot file writes 0 for
-"unknown", and a 0 ft lot is not a fact. And a feed that fails raises; it never looks like "nothing found".
+Two rules hold throughout. A value the city did not record is `None`: the lot file writes 0 for "unknown", and a
+0 ft lot is not a fact. A 0 that comes back is a real one, such as no homes or a use the zoning does not allow. And a feed that fails raises; it never looks like "nothing found".
 """
 from __future__ import annotations
 
@@ -43,6 +43,20 @@ def _int(v: Any) -> int | None:
     return None if n is None else int(n)
 
 
+def _fars(r: dict) -> dict[str, float | None]:
+    """Allowed floor area ratios. In a mapped district 0 means the use is not allowed (housing in M1-1). When all
+    are 0 there is no such rule to read: a park, no district, or Battery Park City. Those come back as None."""
+    out = {"far_residential": _num(r.get("residfar")), "far_affordable": _num(r.get("affresfar")),
+           "far_commercial": _num(r.get("commfar")), "far_community_facility": _num(r.get("facilfar"))}
+    return out if any(out.values()) else dict.fromkeys(out)
+
+
+def _built(r: dict) -> float | None:
+    """0 only on a lot with no buildings. With a building on it, 0 means its floor area was not recorded."""
+    empty = _num(r.get("numbldgs")) == 0 and not _pos(r.get("bldgarea"))
+    return _pos(r.get("builtfar")) or (0.0 if empty else None)
+
+
 def _day(v: Any) -> str | None:
     return str(v)[:10] if v else None
 
@@ -79,9 +93,7 @@ def _lot(r: dict) -> dict[str, Any]:
         "zoning_districts": _some(r, "zonedist1", "zonedist2", "zonedist3", "zonedist4"),
         "commercial_overlays": _some(r, "overlay1", "overlay2"),
         "special_districts": _some(r, "spdist1", "spdist2", "spdist3"), "split_zone": _yes(r.get("splitzone")),
-        "far_residential": _pos(r.get("residfar")), "far_affordable": _pos(r.get("affresfar")),
-        "far_commercial": _pos(r.get("commfar")), "far_community_facility": _pos(r.get("facilfar")),
-        "far_built": _num(r.get("builtfar")),
+        **_fars(r), "far_built": _built(r),
         "inclusionary_options": _some(r, "mih_opt1", "mih_opt2", "mih_opt3", "mih_opt4"),
         "parking_zone": r.get("transitzone"), "in_preliminary_floodplain": _yes(r.get("pfirm15_flag")),
         "in_2007_floodplain": _yes(r.get("firm07_flag")), "environmental_designation": r.get("edesignum"),
@@ -117,8 +129,7 @@ def find_lots(address: str, client: Client | None = None) -> dict[str, Any]:
     block, digits, street = m.groups()
     wild = digits[:-2] + "__" if len(digits) > 2 else "_" * len(digits)
     found = []
-    for r in c.query(DATASETS["lots"], f"address like {quote(f'{block}{wild} {street}')}{extra}", order="address",
-                     limit=200):
+    for r in c.pages(DATASETS["lots"], ":id", where=f"address like {quote(f'{block}{wild} {street}')}{extra}"):
         h = re.match(r"^(?:\d+-)?(\d+) ", str(r.get("address") or ""))
         if h and int(h[1]) % 2 == int(digits) % 2 and _pos(r.get("lotarea")):       # same side of the street
             found.append((abs(int(h[1]) - int(digits)), int(h[1]) > int(digits), r))
@@ -147,8 +158,8 @@ def streets_near(lat: float, lon: float, radius_m: float = 60, client: Client | 
     s, n, w, e = _box(lat, lon, radius_m)
     ring = ", ".join(f"{x:.7f} {y:.7f}" for x, y in ((w, s), (e, s), (e, n), (w, n), (w, s)))
     # `intersects`, not `within_circle`: that one only returns lines lying wholly inside the circle
-    rows = (client or Client()).query(
-        DATASETS["streets"], f"intersects(the_geom, 'POLYGON (({ring}))') AND rw_type=1", limit=200, order="physicalid",
+    rows = (client or Client()).pages(
+        DATASETS["streets"], ":id", where=f"intersects(the_geom, 'POLYGON (({ring}))') AND rw_type=1",
         select="physicalid,full_street_name,streetwidth,trafdir,l_low_hn,l_high_hn,r_low_hn,r_high_hn")
     return [{"segment_id": str(r.get("physicalid")), "street": street_name(str(r.get("full_street_name") or "")),
              "roadway_width_ft": _pos(r.get("streetwidth")),
@@ -178,8 +189,8 @@ def _building(r: dict) -> dict[str, Any]:
 def buildings_on(bbl: str | int, client: Client | None = None) -> list[dict[str, Any]]:
     """Buildings standing on a lot, with roof height and outline (GeoJSON, longitude first)."""
     b = quote(normalize_bbl(bbl))
-    return [_building(r) for r in (client or Client()).query(
-        DATASETS["buildings"], f"mappluto_bbl={b} OR base_bbl={b}", order="bin", limit=200)]
+    return [_building(r) for r in (client or Client()).pages(
+        DATASETS["buildings"], ":id", where=f"mappluto_bbl={b} OR base_bbl={b}")]
 
 
 def buildings_near(lat: float, lon: float, radius_m: float = 60, client: Client | None = None) -> list[dict[str, Any]]:
@@ -187,8 +198,8 @@ def buildings_near(lat: float, lon: float, radius_m: float = 60, client: Client 
     _point(lat, lon, radius_m, 500)
     s, n, w, e = _box(lat, lon, radius_m)
     ring = ", ".join(f"{x:.7f} {y:.7f}" for x, y in ((w, s), (e, s), (e, n), (w, n), (w, s)))
-    return [_building(r) for r in (client or Client()).query(
-        DATASETS["buildings"], f"intersects(the_geom, 'POLYGON (({ring}))')", order="bin", limit=1000)]
+    return [_building(r) for r in (client or Client()).pages(
+        DATASETS["buildings"], ":id", where=f"intersects(the_geom, 'POLYGON (({ring}))')")]
 
 
 # ---- permits, sales, landmarks ------------------------------------------------------------------------
@@ -235,7 +246,7 @@ def sales(zipcode: str, vacant_land_only: bool = False, min_price: float = 10_00
     between related owners, which are not market prices."""
     if not re.fullmatch(r"1[01]\d{3}", str(zipcode)):
         raise ValueError("enter a five-digit New York City zip code")
-    where = f"zip_code={quote(zipcode)} AND sale_price >= {float(min_price):.0f}"
+    where = f"zip_code={quote(zipcode)} AND sale_price >= {math.ceil(min_price)}"
     if vacant_land_only:
         where += " AND building_class_category like '%VACANT LAND%'"
     out = []
@@ -252,7 +263,7 @@ def sales(zipcode: str, vacant_land_only: bool = False, min_price: float = 10_00
 
 def landmarks(bbl: str | int, client: Client | None = None) -> list[dict[str, Any]]:
     """Landmark and historic-district records on a lot, including sites only calendared for a hearing."""
-    rows = (client or Client()).query(DATASETS["landmarks"], f"bbl={quote(normalize_bbl(bbl))}", order="lp_number", limit=50)
+    rows = (client or Client()).pages(DATASETS["landmarks"], ":id", where=f"bbl={quote(normalize_bbl(bbl))}")
     return [{"name": r.get("lm_name"), "type": r.get("lm_type"), "status": r.get("status"),
              "designated": _day(r.get("desdate")), "report": r.get("lp_number")} for r in rows]
 

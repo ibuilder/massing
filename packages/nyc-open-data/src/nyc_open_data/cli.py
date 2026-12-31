@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import re
 import sys
 
 from . import connectors as c
@@ -15,7 +14,7 @@ def main(argv: list[str] | None = None) -> int:
     p = argparse.ArgumentParser(prog="nyc-open-data", description="Look up New York City property data. Prints JSON.")
     sub = p.add_subparsers(dest="cmd", required=True)
     for name, text in (("lot", "the tax lot and its zoning figures"), ("site", "the lot and every other connector")):
-        sub.add_parser(name, help=text).add_argument("where", help="an address, or a 10-digit BBL")
+        sub.add_parser(name, help=text).add_argument("where", help="an address, or a BBL such as 2033340042 or 2-3334-42")
     s = sub.add_parser("sales", help="sales in a zip code over the last 12 months")
     s.add_argument("zipcode")
     s.add_argument("--vacant-land", action="store_true")
@@ -24,9 +23,9 @@ def main(argv: list[str] | None = None) -> int:
         if a.cmd == "sales":
             out = c.sales(a.zipcode, vacant_land_only=a.vacant_land)
         else:
-            if re.fullmatch(r"[1-5][-\d]{9,11}", a.where):
+            try:
                 bbl = normalize_bbl(a.where)
-            else:
+            except ValueError:
                 found = c.find_lots(a.where)
                 if len(found["exact"]) != 1:
                     print(json.dumps(found, indent=2))
