@@ -75,12 +75,14 @@ elif any("*" in hop or hop.strip().endswith("/0") for hop in env("FORWARDED_ALLO
                 "Name the proxy's address or network instead of '*' or a /0 network.")
 
 # --- selling on the start page -------------------------------------------------------------------
-if env("START_PRICE_USD") not in ("", "0"):
+price = env("START_PRICE_USD").lstrip("$").replace(",", "")          # read the way the API reads it
+readable = re.fullmatch(r"\d{1,5}(\.\d{2})?", price)
+if price and not (readable and float(price) == 0):
     gone = [k for k in ("STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "START_PUBLIC_URL", "START_SUPPORT_EMAIL") if not env(k)]
     if gone:
         FAIL.append(f"START_PRICE_USD is set but {', '.join(gone)} {'is' if len(gone) == 1 else 'are'} not - the full model is "
                     "held back from everybody and nobody can buy it.")
-    if not re.fullmatch(r"\$?[\d,]{1,6}(\.\d{2})?", env("START_PRICE_USD")) or float(env("START_PRICE_USD").strip("$").replace(",", "") or 0) < 0.5:
+    if not readable or float(price) < 0.5:
         FAIL.append("START_PRICE_USD has to be dollars like 199 or 199.00, and at least 0.50 - nobody can buy the full model.")
     if env("START_PUBLIC_URL") and not env("START_PUBLIC_URL").startswith("https://"):
         FAIL.append("START_PUBLIC_URL has to start with https:// - nobody can buy the full model.")

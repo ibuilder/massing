@@ -261,6 +261,19 @@ with TestClient(app) as c:
     assert stands(four) == stands(four) == ("paid", 200) and [m[0] for m in mail[2:]] == ["patient@example.com"]
     mail.pop()
 
+    # mail that fails gives its turn back, so the buyer can ask again at once
+    works, start_sales.mailer.send_email = start_sales.mailer.send_email, lambda *a: "error"
+    c.post("/start/checkout", json=ask)
+    stripe.pay(max(stripe.sessions), "unlucky@example.com")
+    hook("checkout.session.completed", stripe.sessions[max(stripe.sessions)])
+    start_sales.mailer.send_email = works
+    c.post("/start/order/mail", json={"email": "unlucky@example.com"})
+    assert mail.pop()[0] == "unlucky@example.com"
+    with SessionLocal() as db:
+        db.delete(db.scalars(select(StartOrder).where(StartOrder.email == "unlucky@example.com")).one())
+        db.commit()
+    del stripe.sessions[max(stripe.sessions)]
+
     # --- a test card buys nothing that lasts: the link works while testing and not once real money is taken
     os.environ["STRIPE_SECRET_KEY"] = "sk_test_pretend"
     c.post("/start/checkout", json=ask)

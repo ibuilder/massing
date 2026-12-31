@@ -202,7 +202,7 @@ def refresh(db: Session, order: StartOrder) -> StartOrder:
     db.commit()
     db.refresh(order)
     if state == "paid" and _claim_mail(db, order.id, StartOrder.mailed_at.is_(None)):
-        _mail(order)
+        _mail(db, order)
     return order
 
 
@@ -245,14 +245,18 @@ def _claim_mail(db: Session, oid: str, when: Any) -> bool:
     return bool(won)
 
 
-def _mail(order: StartOrder) -> None:
+def _mail(db: Session, order: StartOrder) -> None:
+    """Send the link. When it could not be sent, give the turn back, so the buyer can ask for it at once."""
     if not order.email:
         return
-    mailer.send_email(order.email, f"Your building model: {order.name}", (
+    said = mailer.send_email(order.email, f"Your building model: {order.name}", (
         f"Thank you. This is your private link to the full package for {order.name}:\n\n{link(order.id)}\n\n"
         "Anyone with the link can download it, so share it only with people who should have it.\n\n"
         "It is a first study made by software. It is not a permit set. An architect and an engineer have to review and stamp drawings before anything is filed.\n\n"
         f"Questions, or a refund: {_set('START_SUPPORT_EMAIL')}\n"))
+    if said != "sent":
+        _do(db, update(StartOrder).where(StartOrder.id == order.id).values(mailed_at=None))
+        db.commit()
 
 
 def mail_again(db: Session, email: str) -> None:
@@ -260,7 +264,7 @@ def mail_again(db: Session, email: str) -> None:
     since = datetime.now(timezone.utc) - MAIL_AGAIN
     for order in db.scalars(select(StartOrder).where(StartOrder.email == email.strip().lower(), StartOrder.status == "paid", StartOrder.live.is_(live())).order_by(StartOrder.created_at.desc()).limit(10)):
         if _claim_mail(db, order.id, (StartOrder.mailed_at.is_(None)) | (StartOrder.mailed_at < since)):      # so nobody can fill somebody's inbox
-            _mail(order)
+            _mail(db, order)
 
 
 def package(db: Session, order: StartOrder, build: Any) -> bytes:
