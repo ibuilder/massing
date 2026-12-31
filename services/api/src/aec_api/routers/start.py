@@ -1,6 +1,6 @@
 """The public start page's endpoints: read a brief, offer buildings, hand over a package.
 
-Open to anyone, like the other stateless calculators, and nothing is stored. What protects the server is
+Open to anyone, like the other stateless calculators, and nothing is stored unless somebody buys. What protects the server is
 bounds on the lot, a per-caller rate limit on each route, and a cap on how many buildings and packages are worked out at
 once, because each is seconds of CPU and an anonymous caller can ask for one."""
 from __future__ import annotations
@@ -10,13 +10,18 @@ import datetime
 import json
 import re
 import threading
+from collections.abc import Callable
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, Response
+from fastapi.concurrency import run_in_threadpool
 from fastapi.encoders import jsonable_encoder
 from pydantic import BaseModel, ConfigDict, Field
+from sqlalchemy.orm import Session
 
-from .. import quickstart
+from .. import quickstart, start_sales
+from ..db import SessionLocal, get_db
+from ..models import StartOrder
 from ..throttle import rate_limited
 from .generate import MassingIn
 
@@ -109,10 +114,8 @@ def _worked_out(body: StartIn) -> list:
     return found
 
 
-@router.post("/start/package", dependencies=[Depends(rate_limited("start_package", 6))])
-def start_package(body: PackageIn):
-    """One option as a zip: IFC model, drawings, pro forma workbook, trade scopes and open decisions."""
-    r = body.request
+def _only_offered(r: MassingIn) -> MassingIn:
+    """The request as the page would have made it, or 422: these routes are not a way to order an enormous model."""
     span = max(r.lot_width or 0, r.lot_depth or 0)
     if r.shape != "box" or r.use_type != "residential" or r.lot_polygon or not r.lot_width or not r.lot_depth or span > 150 \
             or (r.lot_area or 0) > 22_500 or r.far > 15 or not 0 < (r.height_limit or 1e9) <= 80 \
@@ -123,15 +126,127 @@ def start_package(body: PackageIn):
                              "unit_layout": r.unit_layout if r.unit_layout in ("walkup", "compact") else "corridor", "parking": 0})
     if r.unit_layout == "compact" and r.jurisdiction != "nyc":
         raise HTTPException(422, "Ask for a package with one of the options this page offered.")
-    name = " ".join(re.sub(r"[^\w .,&'-]", " ", body.name).split()).strip("-' ") or "First study"
+    return r
+
+
+def _name(said: str) -> str:
+    return " ".join(re.sub(r"[^\w .,&'-]", " ", said).split()).strip("-' ") or "First study"
+
+
+def _built(r: MassingIn, name: str, full: bool) -> bytes:
     if not _BUILDING.acquire(timeout=20):
         raise HTTPException(503, "Several packages are being made right now. Try again in a minute.",
                             headers={"Retry-After": "30"})
     try:
-        blob = quickstart.package(r, name)
+        return quickstart.package(r, name, full)
     except ValueError:
         raise HTTPException(422, "That lot and those limits leave no room for a building.") from None
     finally:
         _BUILDING.release()
-    return Response(blob, media_type="application/zip",
-                    headers={"Content-Disposition": 'attachment; filename="massing-first-study.zip"'})
+
+
+def _zip(blob: bytes, file: str) -> Response:
+    return Response(blob, media_type="application/zip", headers={"Content-Disposition": f'attachment; filename="{file}"'})
+
+
+@router.post("/start/package", dependencies=[Depends(rate_limited("start_package", 6))])
+def start_package(body: PackageIn):
+    """One option as a zip: IFC model, drawings, pro forma workbook, trade scopes and open decisions. Where the full model
+    is for sale, the plans, elevations, pro forma and open decisions."""
+    return _zip(_built(_only_offered(body.request), _name(body.name), not start_sales.price_cents()), "massing-first-study.zip")
+
+
+# --- buying the full model ---------------------------------------------------------
+class OrderIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    key: str = Field(max_length=120)
+
+
+class MailIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    email: str = Field(max_length=254, pattern=r"^[^@\s]+@[^@\s]+$")
+
+
+def _order(db: Session, key: str) -> StartOrder:
+    """The order behind a private link, as Stripe says it stands now, or as it was last known when Stripe cannot be reached."""
+    if not (order := start_sales.find(db, key)):
+        raise HTTPException(404, "That link doesn't match an order. Check that all of it was copied.")
+    try:
+        return start_sales.refresh(db, order)
+    except start_sales.NotForSale:
+        return order
+
+
+def _with_db(do: Callable[[Session], None]) -> None:
+    with SessionLocal() as db:
+        do(db)
+
+
+@router.get("/start/offer")
+def start_offer():
+    """Whether the full model is for sale here, and for how much."""
+    return start_sales.offer()
+
+
+@router.post("/start/checkout", dependencies=[Depends(rate_limited("start_checkout", 6))])
+def start_checkout(body: PackageIn, later: BackgroundTasks, db: Session = Depends(get_db)):
+    """The address of the payment page for one option. The building is worked out first, so nobody pays for one that cannot be made."""
+    r = _only_offered(body.request)
+    if not start_sales.selling():
+        raise HTTPException(503, "Buying the full model isn't open yet.")
+    if not _PLANNING.acquire(timeout=20):
+        raise HTTPException(503, "Many people are asking for buildings right now. Try again in a minute.", headers={"Retry-After": "30"})
+    try:
+        quickstart.designed(r)
+    except ValueError:
+        raise HTTPException(422, "That lot and those limits leave no room for a building.") from None
+    finally:
+        _PLANNING.release()
+    later.add_task(_with_db, start_sales.forget)
+    try:
+        return {"url": start_sales.checkout(db, _name(body.name), r.model_dump(mode="json"))}
+    except start_sales.NotForSale as e:
+        raise HTTPException(503, str(e)) from None
+
+
+@router.post("/start/order", dependencies=[Depends(rate_limited("start_order", 30))])
+def start_order(body: OrderIn, db: Session = Depends(get_db)):
+    """What the holder of a private link bought, and whether it has been paid for."""
+    order = _order(db, body.key)
+    return {"name": order.name, "status": order.status, "support": start_sales.support()}
+
+
+@router.post("/start/order/package", dependencies=[Depends(rate_limited("start_package", 6))])
+def start_order_package(body: OrderIn, db: Session = Depends(get_db)):
+    """The full package, for the holder of a paid order's link."""
+    order = _order(db, body.key)
+    if order.status != "paid":
+        raise HTTPException(402, {"pending": "The payment hasn't arrived yet. Try again in a minute.", "refunded": "This order was refunded, so its download is closed."}
+                            .get(order.status, "The bank is looking into this payment, so the download is on hold."))
+    blob = start_sales.package(db, order, lambda: _built(MassingIn(**order.request), order.name, True))
+    return _zip(blob, "massing-full-package.zip")
+
+
+@router.post("/start/order/mail", status_code=202, dependencies=[Depends(rate_limited("start_mail", 3))])
+def start_order_mail(body: MailIn, later: BackgroundTasks):
+    """Mail the links bought with this address back to it. The answer is the same whether or not there were any."""
+    later.add_task(_with_db, lambda db: start_sales.mail_again(db, body.email))
+    return {"ok": True}
+
+
+@router.post("/start/stripe", dependencies=[Depends(rate_limited("start_stripe", 600))])
+async def start_stripe(request: Request, stripe_signature: str = Header(default="")):
+    """Messages from the payment company. Each has to carry its signature."""
+    body = b""
+    async for part in request.stream():
+        body += part
+        if len(body) > 1_000_000:
+            raise HTTPException(413, "too large")
+    if not start_sales.signed(body, stripe_signature):
+        raise HTTPException(400, "bad signature")
+
+    try:
+        await run_in_threadpool(_with_db, lambda db: start_sales.heard(db, start_sales.event(body)))
+    except start_sales.NotForSale:
+        raise HTTPException(503, "try again later") from None        # and Stripe does
+    return {"ok": True}

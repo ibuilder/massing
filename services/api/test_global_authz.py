@@ -146,6 +146,11 @@ BASELINE = {
     ("POST", "/client-errors"),
     # the public start page: takes no Session and stores nothing; each route is rate limited and bounded
     ("POST", "/start/brief"), ("POST", "/start/options"), ("POST", "/start/package"),
+    # buying from it: a buyer has no account. The order's signed key IS the credential on two of these, the checkout only opens
+    # a payment page at the server's own price, and the mail route answers the same for every address and mails only its owner
+    ("POST", "/start/checkout"), ("POST", "/start/order"), ("POST", "/start/order/package"), ("POST", "/start/order/mail"),
+    # signed webhook: refused without a valid signature from the last five minutes
+    ("POST", "/start/stripe"),
     # (SCIM is NOT here: `require_scim` is in AUTHORISING, so the enumerator already clears those
     #  four routes. Listing them anyway would have been a silent lie about why they are safe — the
     #  first run of this test reported them as stale baseline entries, which is the check working.)

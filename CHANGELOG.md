@@ -6,6 +6,16 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### START-SALES — the full building model can be sold from the start page
+
+**Added: a price for the full package.** Off by default, so nothing changes where no price is set. With one, the start page gives
+away the study, floor plans and pro forma, and sells the IFC model, engineering sheets and trade scopes.
+- Buyers pay on Stripe's page and get a private link instead of an account. No card number reaches the server.
+- What an order's state is comes from asking Stripe, never from a message or the buyer's browser.
+- With a price set and anything else missing, the full package is held back. Refunds close the download.
+- The bought package is kept, so the buyer always gets the same model. A lost link can be mailed again.
+- Setup steps are in `docs/deploy.md`.
+
 ### CMMS-OPS — maintenance work orders stop duplicating as the building ages
 
 **Fixed: after a few years of work orders, every PM schedule got a duplicate work order on every run.**

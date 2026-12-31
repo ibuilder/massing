@@ -17,6 +17,11 @@ export interface StartBrief {
   /** A use the page now DRAWS at street level, rather than refusing. Empty when none was asked for. */
   ground_use: "" | "retail" | "cafe" | "office";
 }
+/** Whether the full building model is for sale, and for how much. */
+export interface StartOffer { priced: boolean; open: boolean; price_cents: number | null; currency: string; support: string | null; mail: boolean }
+export interface StartCheckout { url: string }
+export interface StartMailed { ok: boolean }
+export interface StartOrderState { name: string; status: "pending" | "paid" | "refunded" | "disputed"; support: string | null }
 /** A lot and its limits in metres, what was asked for, and the money assumptions. */
 export interface StartRequest {
   lot_width: number; lot_depth: number; lot_area?: number; far: number; coverage_max: number;
@@ -112,6 +117,15 @@ export interface StartOptions { options: StartOption[]; reason: string | null }
  */
 type Ctor<T> = new (...args: any[]) => T;
 
+/** A zip, or the reason in words that there is none. */
+async function startZip(url: string, auth: Record<string, string>, body: unknown): Promise<Blob> {
+  const res = await fetch(url, { method: "POST", body: JSON.stringify(body),
+    headers: { "Content-Type": "application/json", ...auth } });
+  if (res.ok) return res.blob();
+  const said = await res.json().then((b: { detail?: unknown }) => b.detail).catch(() => undefined);
+  throw new HttpError(typeof said === "string" ? said : `The package could not be made (${res.status}).`, res.status);
+}
+
 export function withEntitlements<TBase extends Ctor<HttpCore>>(Base: TBase) {
   return class Entitlements extends Base {
   /** R22-ENTITLEMENT review rounds, split by whose court held them. See {@link ReviewCycles}. */
@@ -162,11 +176,23 @@ export function withEntitlements<TBase extends Ctor<HttpCore>>(Base: TBase) {
   }
   /** The start page's package: one option as a zip with its model, drawings, pro forma, trade scopes. */
   async startPackage(name: string, request: MassingParams): Promise<Blob> {
-    const res = await fetch(this.url("/start/package"), { method: "POST", body: JSON.stringify({ name, request }),
-      headers: { "Content-Type": "application/json", ...this.authHeaders() } });
-    if (res.ok) return res.blob();
-    const said = await res.json().then((b: { detail?: unknown }) => b.detail).catch(() => undefined);
-    throw new HttpError(typeof said === "string" ? said : `The package could not be made (${res.status}).`, res.status);
+    return startZip(this.url("/start/package"), this.authHeaders(), { name, request });
+  }
+  /** startOffer: whether the full model is for sale here. `priced` without `open` means it is held back and can't be bought yet. */
+  startOffer() { return this.json<StartOffer>("/start/offer"); }
+  /** startCheckout: the address of the payment page for one option. */
+  startCheckout(name: string, request: MassingParams) {
+    return this.json<StartCheckout>("/start/checkout", { method: "POST", body: JSON.stringify({ name, request }) });
+  }
+  /** startOrder: what the holder of a private link bought, and whether it is paid. */
+  startOrder(key: string) {
+    return this.json<StartOrderState>("/start/order", { method: "POST", body: JSON.stringify({ key }) });
+  }
+  /** startOrderPackage: the full package for a paid order. */
+  startOrderPackage(key: string): Promise<Blob> { return startZip(this.url("/start/order/package"), this.authHeaders(), { key }); }
+  /** startOrderMail: mail the links bought with an address back to it. */
+  startOrderMail(email: string) {
+    return this.json<StartMailed>("/start/order/mail", { method: "POST", body: JSON.stringify({ email }) });
   }
   /** nycLot — a New York City address or BBL to its tax lot, zoning and massing inputs. */
   nycLot(where: { address: string } | { bbl: string }, useType: "residential" | "commercial" = "residential") {

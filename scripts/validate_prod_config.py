@@ -12,6 +12,7 @@ but are printed for review. Stdlib only."""
 from __future__ import annotations
 
 import os
+import re
 import sys
 
 FAIL: list[str] = []
@@ -72,6 +73,23 @@ if rpm not in ("", "0") and not env("FORWARDED_ALLOW_IPS"):
 elif any("*" in hop or hop.strip().endswith("/0") for hop in env("FORWARDED_ALLOW_IPS").split(",")):
     FAIL.append("FORWARDED_ALLOW_IPS trusts everybody, so a caller can claim any address and pass the per-IP limit. "
                 "Name the proxy's address or network instead of '*' or a /0 network.")
+
+# --- selling on the start page -------------------------------------------------------------------
+price = env("START_PRICE_USD").lstrip("$").replace(",", "")          # read the way the API reads it
+readable = re.fullmatch(r"\d{1,5}(\.\d{2})?", price)
+if price and not (readable and float(price) == 0):
+    gone = [k for k in ("STRIPE_SECRET_KEY", "STRIPE_WEBHOOK_SECRET", "START_PUBLIC_URL", "START_SUPPORT_EMAIL") if not env(k)]
+    if gone:
+        FAIL.append(f"START_PRICE_USD is set but {', '.join(gone)} {'is' if len(gone) == 1 else 'are'} not - the full model is "
+                    "held back from everybody and nobody can buy it.")
+    if not readable or float(price) < 0.5:
+        FAIL.append("START_PRICE_USD has to be dollars like 199 or 199.00, and at least 0.50 - nobody can buy the full model.")
+    if env("START_PUBLIC_URL") and not env("START_PUBLIC_URL").startswith("https://"):
+        FAIL.append("START_PUBLIC_URL has to start with https:// - nobody can buy the full model.")
+    if env("STRIPE_SECRET_KEY").startswith(("sk_test_", "rk_test_")):
+        WARN.append("STRIPE_SECRET_KEY is a test key - anybody can use a test card to get the full package for nothing. Keep the site closed to the public until the live key is in.")
+    if not env("AEC_SMTP_HOST"):
+        WARN.append("AEC_SMTP_HOST is unset - buyers get their link on screen only, and a lost one cannot be mailed again.")
 
 # --- storage / data ------------------------------------------------------------------------------
 if not env("S3_ENDPOINT") and not env("STORAGE_DIR"):

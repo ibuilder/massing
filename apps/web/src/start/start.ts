@@ -6,15 +6,16 @@
 import "./start.css";
 
 import { ApiClient } from "../api/client";
-import type { StartOption, StartRequest } from "../api/entitlements";
+import type { StartOffer, StartOption, StartRequest } from "../api/entitlements";
 import { HttpError } from "../api/httpCore";
 import type { NycLot } from "../api/types";
-import { money } from "../ui/charts";
+import { money, usd, usdCents } from "../ui/charts";
 
 import { drawFloor, drawKey, drawLot, drawSite, floorsOf, lyingDown, steelSlider, systemsKey } from "./draw";
+import { mountOrder, saveZip } from "./order";
 
 type Api = Pick<ApiClient, "nycLot" | "startBrief" | "startOptions" | "startPackage" | "createProject"
-  | "generateMassing" | "deleteProject">;
+  | "generateMassing" | "deleteProject" | "startOffer" | "startCheckout" | "startOrder" | "startOrderPackage" | "startOrderMail">;
 type Key = "width" | "depth" | "far" | "height" | "front" | "rear" | "side" | "coverage" | "land" | "hard" | "rent" | "cap" | "Studio" | "1BR" | "2BR" | "3BR";
 interface Field { key: Key; label: string; value: string; min: number; max: number; optional?: boolean; limit?: string; money?: string }
 
@@ -63,8 +64,14 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
       + "plan, a 3D model, costs and draft scopes for every trade."), cols,
     el("p", "st-foot", "This is a first study, not a permit set, an appraisal or advice. Zoning has to be confirmed with the "
       + "city, and an architect or engineer has to develop and stamp drawings before anything is filed. Lot records come from "
-      + "NYC City Planning. Nothing you enter here is saved on the server unless you save a project."));
+      + "NYC City Planning. Nothing you enter here is saved on the server unless you save a project or buy a package."));
   cols.append(form, out); root.replaceChildren(page);
+
+  // --- buying: what is for sale is asked once, and until the answer comes the page reads as it does where nothing is sold
+  let offer: StartOffer | null = null;
+  const offered = api.startOffer().then((o) => { offer = o; if (o.priced) root.dispatchEvent(new Event("st-offer")); }, () => undefined);
+  const bought = el("div"); page.insertBefore(bought, cols);
+  mountOrder(bought, api, offered.then(() => offer));
 
   // --- the form
   const inputs = {} as Record<Key, HTMLInputElement>;
@@ -220,9 +227,9 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
       pack.disabled = true; tell(heard, [["Drawing the building and writing the scopes. This takes a few seconds."]]);
       try {
         const blob = await api.startPackage(idea.value.trim().slice(0, 60) || "First study", o.request);
-        const a = el("a"); a.href = URL.createObjectURL(blob); a.download = "massing-first-study.zip";
-        document.body.append(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 30_000);
-        tell(heard, [["Downloaded: the 3D model, drawings, pro forma workbook and trade scopes, in one zip file."]]);
+        saveZip(blob, "massing-first-study.zip");
+        tell(heard, [[offer?.priced ? "Downloaded: floor plans, elevations and the pro forma workbook, in one zip file."
+          : "Downloaded: the 3D model, drawings, pro forma workbook and trade scopes, in one zip file."]]);
       } catch (e) { tell(heard, [[(e as Error).message, true]]); } finally { pack.disabled = false; }
     };
     save.onclick = async () => {
@@ -241,6 +248,27 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
       }
     };
     acts.append(pack, save);
+    const buying = el("div", "st-buy");
+    const sell = () => {
+      if (!offer?.priced || buying.childElementCount) return;
+      pack.textContent = "Download the free study"; save.remove();
+      buying.append(el("h3", "", "The full package"), el("p", "", "The 3D building model with its foundation, structure, pipes, ducts and facade, the engineering, "
+        + "site logistics and fire access sheets, and a draft scope of work for each trade."),
+      el("p", "", "It is a first study made by software, not a permit set. An architect and an engineer have to review and stamp drawings before anything is filed."));
+      if (!offer.open || offer.price_cents === null) { buying.append(el("p", "", "Buying it isn't open yet.")); return; }
+      pack.classList.remove("st-go");
+      const buy = el("button", "st-go", `Buy the full package for ${(offer.price_cents % 100 ? usdCents : usd)(offer.price_cents / 100)}`); buy.type = "button";
+      buy.onclick = async () => {
+        buy.disabled = true; tell(heard, [["Opening the payment page."]]);
+        try {
+          const { url } = await api.startCheckout(idea.value.trim().slice(0, 60) || "First study", o.request);
+          if (!url.startsWith("https://")) throw new Error("The payment page could not be opened. You have not been charged.");
+          go(url);
+        } catch (e) { tell(heard, [[(e as Error).message, true]]); buy.disabled = false; }
+      };
+      buying.append(buy, el("p", "st-hint", `You pay on Stripe's page. Afterwards you get a private link to the download. Questions or a refund: ${offer.support ?? ""}`));
+    };
+    sell(); root.addEventListener("st-offer", sell, { once: true });
     const more = ([["How it goes up, and the permits to get", o.site, "Permits and agreements"], ["Fire access, water, sewer and power", o.services, "Approvals to get"],
       ["Pipes, sprinklers, heating and electric inside", o.systems, ""], ["The steel frame, and the order it goes up", o.steel, "Before and during"]] as const).map(([name, p, needs]) => {
       const box = el("details", "st-site");
@@ -253,7 +281,7 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
       box.hidden = !p;
       return box;
     });
-    result.replaceChildren(el("p", "st-verdict", verdict), facts, roll, el("h2", "", "Check before relying on this"), checks, ...more, acts, heard);
+    result.replaceChildren(el("p", "st-verdict", verdict), facts, roll, el("h2", "", "Check before relying on this"), checks, ...more, acts, buying, heard);
     result.hidden = false;
   }
 

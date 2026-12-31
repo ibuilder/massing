@@ -480,6 +480,19 @@ STEEL_READ_ME = """  steel-erection.txt   The order the steel goes up in, step b
   steel-lifts.csv      Every piece: when it is lifted, its weight and how far from the crane. Sheet S-102 shows the zones.
   steel-holes.csv      Every hole the pipes and ducts need in a beam, and which ones an engineer has to look at.
 """
+FREE_READ_ME = """{name}
+
+What is in here
+  drawings.pdf         A plan of each different floor and two elevations.
+  pro-forma.xlsx       Costs, rent for each size of apartment, and returns, with every assumption listed.
+  decide-first.txt     What nobody has decided yet, and what the model could not know.
+
+The full package adds the 3D building model (IFC) with its foundation, structure, pipes, ducts and facade, the
+engineering, site logistics and fire access sheets, and a draft scope of work for each trade.
+
+This is a first study made by software. It is not a permit set, an appraisal, an offer or legal or
+financial advice. An architect and an engineer have to review it before anybody relies on it.
+"""
 READ_ME = """{name}
 
 What is in here
@@ -585,24 +598,11 @@ def _footings(f: dict) -> str:
     return "\n".join(rows) + "\n"
 
 
-def package(body: Any, name: str) -> bytes:
-    """Generate one building and return the zip. CPU-bound; the route limits how many run at once.
-    ValueError when the request does not hold a building the page would have offered."""
-    import ifcopenshell
-    from pypdf import PdfWriter
-
-    from aec_data import drawings  # type: ignore
+def designed(body: Any) -> tuple[dict, list, dict]:
+    """Everything about the building short of drawing it, in a second or two. Raises ValueError when it does not fit."""
     from aec_data.massing import compute_massing  # type: ignore
 
-    from . import scope_docx, site_sheet, steel_sheet, systems_sheet, trade_scopes
-    from .routers.generate import (
-        _proforma_seed,
-        _structure_and_units,
-        _write_ifc,
-        add_foundation,
-        add_logistics,
-        add_systems,
-    )
+    from .routers.generate import _structure_and_units, add_foundation, add_logistics, add_systems
 
     metrics = compute_massing(body.model_dump())
     walkup, compact = body.unit_layout == "walkup", body.unit_layout == "compact"
@@ -616,6 +616,23 @@ def package(body: Any, name: str) -> bytes:
     add_foundation(metrics, plans, rec, body)
     add_logistics(metrics, plans, rec, body)
     add_systems(metrics, plans, rec, body)
+    return metrics, plans, rec
+
+
+def package(body: Any, name: str, full: bool = True) -> bytes:
+    """Generate one building and return the zip. CPU-bound; the route limits how many run at once. Not `full` is the study
+    given away where the model is for sale: floor plans, elevations, the pro forma and what is still to decide.
+    ValueError when the request does not hold a building the page would have offered."""
+    import ifcopenshell
+    from pypdf import PdfWriter
+
+    from aec_data import drawings  # type: ignore
+
+    from . import scope_docx, site_sheet, steel_sheet, systems_sheet, trade_scopes
+    from .routers.generate import _proforma_seed, _write_ifc
+
+    metrics, plans, rec = designed(body)
+    walkup, compact = body.unit_layout == "walkup", body.unit_layout == "compact"
     pf = _proforma_seed(body, metrics)
     with tempfile.TemporaryDirectory() as tmp:
         path = str(Path(tmp) / "model.ifc")
@@ -630,43 +647,46 @@ def package(body: Any, name: str) -> bytes:
     pit = plans[0]["lift"]["cx"] if compact else plans[0]["stair"]["cx"] if walkup else plans[0]["core"]["cx"]
     sheets_ = [(number, [{**v, "fixtures": True} for v in drawings.parse_views(view)], cols)
                for number, view, cols in [*views, ("A-201", "elevation:south,elevation:east", 2)]]
-    sheets_.append(("S-101", [{"kind": "plan", "cut_height": -0.3, "footings": True, "title": "FOUNDATION PLAN"},
-                              {"kind": "section", "axis": "x", "offset": pit, "title": "BUILDING SECTION"}], 2))
+    if full:
+        sheets_.append(("S-101", [{"kind": "plan", "cut_height": -0.3, "footings": True, "title": "FOUNDATION PLAN"},
+                                  {"kind": "section", "axis": "x", "offset": pit, "title": "BUILDING SECTION"}], 2))
     for number, specs, cols in sheets_:
         writer.append(io.BytesIO(drawings.sheet(model, specs, {
             "project": textwrap.shorten(name.upper(), 40, placeholder="..."), "sheet": number, "purpose": "FIRST STUDY", "revision": "",
             "date": "NOT FOR CONSTRUCTION", "drawn_by": "Massing"}, page="A3", cols=cols, fmt="pdf")))
-    writer.append(io.BytesIO(site_sheet.pdf(metrics["logistics"], name)))
-    writer.append(io.BytesIO(site_sheet.service_pdf(metrics["services"], name)))
-    if metrics.get("steel"):
-        writer.append(io.BytesIO(steel_sheet.pdf(metrics["steel"], metrics["erection"], metrics["logistics"]["shapes"], name)))
-    for sheet in systems_sheet.pdfs(metrics["systems"], plans, metrics["plate_w"], metrics["plate_d"], name):
-        writer.append(io.BytesIO(sheet))
+    if full:
+        writer.append(io.BytesIO(site_sheet.pdf(metrics["logistics"], name)))
+        writer.append(io.BytesIO(site_sheet.service_pdf(metrics["services"], name)))
+        if metrics.get("steel"):
+            writer.append(io.BytesIO(steel_sheet.pdf(metrics["steel"], metrics["erection"], metrics["logistics"]["shapes"], name)))
+        for sheet in systems_sheet.pdfs(metrics["systems"], plans, metrics["plate_w"], metrics["plate_d"], name):
+            writer.append(io.BytesIO(sheet))
     sheets = io.BytesIO()
     writer.write(sheets)
     facts = trade_scopes.building_facts(model)
     decide = [*trade_scopes.decisions(facts), *_notes(metrics, layout=body.unit_layout, stairs=len(plans[0]["stairs"]) if compact else 2)]
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("README.txt", READ_ME.format(name=name, steel=STEEL_READ_ME if metrics.get("steel") else ""))
-        z.writestr("model.ifc", ifc)
+        z.writestr("README.txt", (READ_ME if full else FREE_READ_ME).format(name=name, steel=STEEL_READ_ME if metrics.get("steel") else ""))
         z.writestr("drawings.pdf", sheets.getvalue())
-        z.writestr("site-logistics.txt", site_sheet.text(metrics["logistics"]))
-        z.writestr("fire-and-utilities.txt", site_sheet.service_text(metrics["services"]))
-        if metrics.get("steel"):
-            z.writestr("steel-erection.txt", steel_sheet.text(metrics["steel"], metrics["erection"]))
-            z.writestr("steel-lifts.csv", steel_sheet.lifts_csv(metrics["erection"]))
-            z.writestr("steel-holes.csv", steel_sheet.holes_csv(metrics["steel"]))
-        z.writestr("building-systems.txt", systems_sheet.text(metrics["systems"], body.jurisdiction == "nyc"))
-        z.writestr("footings.csv", _footings(metrics["foundation"]))
         if "returns" in pf:
             z.writestr("pro-forma.xlsx", _workbook(name, body, metrics, pf, _rent_roll(plans, body)))
-        for t in trade_scopes.needed(facts):
-            ctx = {"project": name, "vendor": t["name"], "trade": t["trade"], "owner": "the Owner",
-                   "scope_clauses": trade_scopes.clauses_for(t["division"], facts),
-                   "spec_sections": [f"{trade_scopes.section_number(c)} {trade_scopes.section_title(c)}"
-                                     for c in trade_scopes.sections_for(t["division"], facts)]}
-            z.writestr(f"trade-scopes/{t['division']} {t['name'].replace(',', '')}.docx", scope_docx.build(ctx))
+        if full:
+            z.writestr("model.ifc", ifc)
+            z.writestr("site-logistics.txt", site_sheet.text(metrics["logistics"]))
+            z.writestr("fire-and-utilities.txt", site_sheet.service_text(metrics["services"]))
+            if metrics.get("steel"):
+                z.writestr("steel-erection.txt", steel_sheet.text(metrics["steel"], metrics["erection"]))
+                z.writestr("steel-lifts.csv", steel_sheet.lifts_csv(metrics["erection"]))
+                z.writestr("steel-holes.csv", steel_sheet.holes_csv(metrics["steel"]))
+            z.writestr("building-systems.txt", systems_sheet.text(metrics["systems"], body.jurisdiction == "nyc"))
+            z.writestr("footings.csv", _footings(metrics["foundation"]))
+            for t in trade_scopes.needed(facts):
+                ctx = {"project": name, "vendor": t["name"], "trade": t["trade"], "owner": "the Owner",
+                       "scope_clauses": trade_scopes.clauses_for(t["division"], facts),
+                       "spec_sections": [f"{trade_scopes.section_number(c)} {trade_scopes.section_title(c)}"
+                                         for c in trade_scopes.sections_for(t["division"], facts)]}
+                z.writestr(f"trade-scopes/{t['division']} {t['name'].replace(',', '')}.docx", scope_docx.build(ctx))
         z.writestr("decide-first.txt", "Settle these before relying on the study:\n\n"
                    + "\n".join(f"- {d}" for d in decide) + "\n")
     return buf.getvalue()

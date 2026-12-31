@@ -36,7 +36,9 @@ function mount(over: Record<string, unknown> = {}) {
   const api = {
     startBrief: vi.fn().mockResolvedValue(brief), startOptions: vi.fn().mockResolvedValue({ options: [option(), option({ id: "most", units: 60 })], reason: null }),
     startPackage: vi.fn().mockResolvedValue(new Blob(["x"])), nycLot: vi.fn(), createProject: vi.fn().mockResolvedValue({ id: "p1" }),
-    generateMassing: vi.fn().mockResolvedValue({}), deleteProject: vi.fn().mockResolvedValue({}), ...over };
+    generateMassing: vi.fn().mockResolvedValue({}), deleteProject: vi.fn().mockResolvedValue({}),
+    startOffer: vi.fn().mockResolvedValue({ priced: false, open: false, price_cents: null, currency: "usd", support: null, mail: false }),
+    startCheckout: vi.fn().mockResolvedValue({ url: "https://checkout.stripe.com/c/pay/1" }), startOrder: vi.fn(), startOrderPackage: vi.fn(), startOrderMail: vi.fn(), ...over };
   const root = document.createElement("div"), go = vi.fn();
   document.body.replaceChildren(root);
   mountStart(root, api as never, go);
