@@ -202,6 +202,10 @@ return {
         // config and believing it.
         codeSplitting: {
           groups: [
+            // Vite's helper for `import()`, which every page needs. A vendor library that uses `import()`
+            // itself (fragments, since 3.4.8) otherwise takes the helper into its own chunk, and the whole 3D
+            // engine then loads with the first page: 892 KB instead of 227. `npm run budget` fails if it does.
+            { name: "preload", test: /vite[\\/]preload-helper/, priority: 10 },
             { name: "three", test: /[\\/]node_modules[\\/]three[\\/]/ },
             { name: "thatopen", test: /[\\/]@thatopen[\\/](components|components-front|fragments)[\\/]/ },
           ],

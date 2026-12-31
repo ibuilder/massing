@@ -6,6 +6,23 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### VIEWER-LIBS — newer 3D viewer libraries
+
+**Changed:** `@thatopen/components` 3.4.9, `components-front` 3.4.5, `fragments` 3.4.8, `three` 0.186.1 and `web-ifc` 0.0.81, in the app and
+in both server images. Old and new draw the same elements, triangles and section cut for the same building.
+- `web-ifc` skips 0.0.78. Its browser binary did not match its own code, so no IFC file would have opened in the browser, and
+  no test would have said so. A new test opens a small IFC file with the binary the app ships.
+- The new `fragments` pulled the whole 3D engine into the first page load, 892 KB instead of 227. The build now keeps it out.
+
+### GLOB-15 — a patched file-matching library
+
+**Security:** `glob` moves from 14.0.9 to 15.0.20 for two published advisories (GHSA-ph72-6qx5-m2gq, GHSA-w4g8-mp59-hhc3). It is only used while
+building the app. The built app stores the same files for offline use as before.
+
+### COMPANION-KITS — optional kits in the README and on the home page
+
+**Added:** links to iBuilder's companion kits for Excel, Word and Claude, with the free ones first. Massing itself is unchanged.
+
 ### START-SALES — the full building model can be sold from the start page
 
 **Added: a price for the full package.** Off by default, so nothing changes where no price is set. With one, the start page gives
