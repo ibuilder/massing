@@ -99,7 +99,7 @@ assert sf.crossed(s, [[mid - 0.1, y - 1, z - 0.05, mid + 0.1, y + 1, z + 0.05], 
 
 one = sf.beam(6.0, 10.0, 5.0)
 assert sf.section(one)["zx"] * 0.9 * sf.FY >= 10 * 36 / 8
-for refuse in (lambda: sf.beam(25.0, 60.0, 20.0), lambda: sf.column(90_000.0, 3.1), lambda: sf.design({"columns": [], "beams": []}, [], floors=2, f2f=3.1)):
+for refuse in (lambda: sf.beam(25.0, 60.0, 20.0), lambda: sf.column(90_000.0, 3.1), lambda: sf.design({"columns": [], "beams": []}, [], floors=2, f2f=3.1), lambda: sf.design(frame, blocks, floors=2, f2f=10.0)):
     try:
         refuse()
     except ValueError:

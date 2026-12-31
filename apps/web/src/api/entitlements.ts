@@ -64,14 +64,14 @@ export interface StartOption {
    *  floor: a run is [kind number, x, y, z, x, y, z, width or 0, thickness], and gear [kind number, x, y, z, width, depth, height]. */
   systems?: { key: [string, string, string][]; groups: { floors: number[]; runs: number[][]; gear: number[][] }[]; notes: string[]; unknown: string[] };
   /** A steel frame in the order it goes up. A lift is [0 column, 1 girder, 2 beam or 3 filler beam, x, y, z, x, y, z, depth, width, kilograms,
-   *  metres from the crane]. `steps` run from lift `from` up to `to`, with the crane at `crane`. */
+   *  metres from the crane, working day]. `steps` run from lift `from` up to `to`, with the crane at `crane`. */
   steel?: SteelPlan | null;
   request: MassingParams; walkup: boolean; compact?: boolean; stairs?: number;
 }
 
 export interface SteelPlan {
   lifts: number[][]; marks: string[]; days: number; notes: string[]; needs: string[]; unknown: string[];
-  steps: { from: number; to: number; zone: number; what: string; days: Point; crane: Point }[];
+  steps: { from: number; to: number; zone: number; what: string; crane: Point }[];
 }
 
 /** One thing on the site plan: a rectangle [x0, y0, x1, y1], a line [x0, y0, x1, y1] or a circle [x, y, radius]. */

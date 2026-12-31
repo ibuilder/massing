@@ -250,8 +250,8 @@ describe("start page", () => {
 
   it("puts the steel up one lift at a time, and only offers it for a steel building", async () => {
     const steel: NonNullable<StartOption["steel"]> = { days: 4, notes: ["The frame: 80 tons"], needs: ["Two bolts wrench-tight"], unknown: ["Fireproofing"], marks: ["C1, W10x49", "G1, W16x31"],
-      lifts: [[0, 0, 0, 0, 0, 0, 7, 0.25, 0.25, 550, 26], [1, 0, 0, 3, 6, 0, 3, 0.4, 0.14, 280, 24]],
-      steps: [{ from: 0, to: 1, zone: 1, what: "floor 2", days: [1, 1], crane: [0, -18] }, { from: 1, to: 2, zone: 2, what: "the roof", days: [3, 3], crane: [5, -18] }] };
+      lifts: [[0, 0, 0, 0, 0, 0, 7, 0.25, 0.25, 550, 26, 1], [1, 0, 0, 3, 6, 0, 3, 0.4, 0.14, 280, 24, 3]],
+      steps: [{ from: 0, to: 1, zone: 1, what: "floor 2", crane: [0, -18] }, { from: 1, to: 2, zone: 2, what: "the roof", crane: [5, -18] }] };
     expect(liftWords(steel, 0)).toContain("No steel is up yet");
     expect(liftWords(steel, 2)).toBe("Day 3, zone 2, the roof. Lift 2 of 2: girder G1, W16x31, 620 lb, 79 ft from the crane.");
     const show = vi.fn(), { node, stop } = steelSlider(steel, show), bar = node.querySelector("input")!, play = node.querySelector("button")!;

@@ -69,7 +69,7 @@ with TestClient(app) as c:  # context manager triggers startup -> create tables
     got = r.json()["metrics"]
     assert got["structure"]["system"].startswith("Steel frame") and got["steel"]["tons"] > 5 and "pieces" not in got["steel"], got["steel"]
     assert got["erection"]["days"] >= 1 and "lifts" not in got["erection"], got["erection"]
-    for lacks in ({"core": False}, {"frame": False}, {"unit_layout": "walkup"}):
+    for lacks in ({"core": False}, {"frame": False}, {"units": False}, {"use_type": "commercial"}, {"unit_layout": "walkup"}):
         r = c.post("/generate/massing/preview", json={**ask, "steel": True, **lacks})
         assert r.status_code == 422 and "steel frame" in r.text, (lacks, r.status_code, r.text[:200])
 

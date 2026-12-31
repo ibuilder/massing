@@ -91,8 +91,7 @@ const KIND = ["column", "girder", "beam", "filler beam"];
 export function liftWords(s: SteelPlan, n: number): string {
   if (!n) return "The footings and the concrete core are ready. No steel is up yet.";
   const i = n - 1, l = s.lifts[i]!, step = s.steps.find((t) => i >= t.from && i < t.to)!;
-  const day = step.days[0] + Math.round((step.days[1] - step.days[0]) * (i - step.from) / Math.max(1, step.to - step.from - 1));
-  return `Day ${day}, zone ${step.zone}, ${step.what}. Lift ${n} of ${s.lifts.length}: ${KIND[l[0]!]} ${s.marks[i]}, `
+  return `Day ${l[11]}, zone ${step.zone}, ${step.what}. Lift ${n} of ${s.lifts.length}: ${KIND[l[0]!]} ${s.marks[i]}, `
     + `${(Math.round(l[9]! * 0.22046) * 10).toLocaleString()} lb, ${Math.round(l[10]! * M_TO_FT)} ft from the crane.`;
 }
 

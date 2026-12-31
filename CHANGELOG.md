@@ -14,13 +14,14 @@ beams on the column lines and filler beams between them, each the lightest secti
 - The model holds one element for each piece that is lifted, with its section, piece mark, weight, lift number and day.
 
 **Added: a steel erection plan.** It cuts the frame into zones, starts beside the core and works outward, and never lifts a
-beam before what it rests on or works over a floor that is not decked.
+beam before what it rests on. A zone gets its next two floors only once its last two are decked, so a deck is never more than
+two stories or 30 ft below the work.
 - Where the crane stands for each zone, the heaviest and farthest lifts, whether the crane in the site plan is big enough,
   trucks, and working days at 30 lifts a day.
 - A new sheet, S-102, a notes file, and a list of every lift in the package. The start page plays it piece by piece.
 - It counts how many pipes and ducts run into a beam, and does not move them yet.
 
-**Added: `steel` on the massing generator**, off by default, and 32 more wide-flange sections in the steel catalog.
+**Added: `steel` on the massing generator**, off by default. It needs planned apartments along a corridor and a core. Also 32 more wide-flange sections in the steel catalog.
 
 **Changed: the website and README** now say what the start page draws beyond the floor plan.
 

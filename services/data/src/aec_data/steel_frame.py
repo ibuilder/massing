@@ -30,6 +30,7 @@ FACTORED = 1.2 * DEAD + 1.6 * LIVE
 FILLER = 3.05                                              # farthest the deck spans without shoring
 DEEPEST = 18.5                                             # inches; deeper beams only where nothing else works
 SPLICE = 1.22                                              # columns stop 48 in. over the floor, so safety cables can go on them (OSHA 1926.756(e))
+DECK_BELOW = 9.14                                          # 30 ft: the farthest a decked floor may be under the work
 BOLT_KN = 79.6                                             # a 3/4 in. A325 bolt in single shear
 NEAR_WALL = 0.3                                            # a column line this close to a concrete wall has no column: a bracket on the wall carries it
 FINISH = 0.1                                               # fireproofing and board round a column, both sides together
@@ -120,6 +121,8 @@ def design(frame: dict[str, Any], blocks: list[Rect], *, floors: int, f2f: float
     posts = [tuple(c) for c in frame["columns"]]
     if not posts or not frame["beams"]:
         raise ValueError("A steel frame needs columns.")
+    if f2f > DECK_BELOW:
+        raise ValueError("Floors over 30 ft apart need a deck partway up while the steel goes in, which this does not plan. Bring the floors closer.")
     lines = [tuple(b) for b in frame["beams"]]
     girders = [b for b in lines if b[1] == b[3]]
     across = [b for b in lines if b[1] != b[3]]
@@ -166,7 +169,7 @@ def design(frame: dict[str, Any], blocks: list[Rect], *, floors: int, f2f: float
             if what == "column":
                 per_floor[c] += p["end_kn"]
 
-    tall = 2 if 2 * f2f <= 9.14 else 1                     # a decked floor within two storeys or 30 ft below the work (OSHA 1926.754(b)(3))
+    tall = 2 if 2 * f2f <= DECK_BELOW else 1                     # a decked floor within two storeys or 30 ft below the work (OSHA 1926.754(b)(3))
     tiers = [(k, min(floors, k + tall)) for k in range(0, floors, tall)]
     pieces: list[dict[str, Any]] = []
     for t, (low, high) in enumerate(tiers):

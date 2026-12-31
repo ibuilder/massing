@@ -158,7 +158,7 @@ def plan(frame: dict[str, Any], *, crane: dict[str, Any], lot: list[float], bldg
     moment = (worst["kg"] / 1000 + RIGGING_T) * worst["radius_m"]
     deck = (BUNDLE_KG / 1000 + RIGGING_T) * max(s["radius_m"] for s in steps)
     return {"lifts": lifts, "steps": steps, "zones": [[round(v, 2) for v in cut[z]] for z in order], "spots": [spots[z] for z in order], "days": math.ceil(max(s["decked"] for s in steps) - 1e-9),
-            "lift_days": math.ceil(day - 1e-9), "waited": round(sum(s["waited"] for s in steps), 1), "trucks": len(trucks), "trucks_a_day": max(a_day.values()), "long": sum(n["length_m"] > TRUCK_M for n in lifts),
+            "lift_days": math.ceil(day - 1e-9), "waited": round(sum(s["waited"] for s in steps), 1), "trucks": len(trucks), "deck_trucks": math.ceil(sum(s["bundles"] for s in steps) * BUNDLE_KG / TRUCK_KG), "trucks_a_day": max(a_day.values()), "long": sum(n["length_m"] > TRUCK_M for n in lifts),
             "heaviest": heavy, "farthest": far, "hardest": worst, "hardest_tm": round(moment, 1), "crane": {**crane, "moves": street and len({tuple(s) for s in spots.values()}) > 1},
             "enough": max(moment, deck) <= crane["moment_tm"] + 1e-6 and (crane["type"] != "Truck crane" or max(s["boom_m"] for s in steps) <= crane["boom_m"] + 0.5),
             "pour_by": [[n - POUR_WITHIN, n] for n in range(POUR_WITHIN + 1, frame["floors"] + 1)]}

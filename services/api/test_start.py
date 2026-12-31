@@ -310,6 +310,7 @@ with TestClient(app) as c:
     model = ifcopenshell.file.from_string(z.read("model.ifc").decode())
     iron = {e.Tag: e for e in [*model.by_type("IfcBeam"), *model.by_type("IfcColumn")] if e.Tag}
     assert len(rows) == len(s["steel"]["lifts"]) == len(iron) and {r[5] for r in rows} == set(iron)
+    assert [ln[11] for ln in s["steel"]["lifts"]] == [int(r[1]) for r in rows], "the page and the list give a lift different days"
     assert [int(r[0]) for r in rows] == list(range(1, len(rows) + 1))
     for r in rows[::9]:                                      # the right section, the right size and the right way up
         e = iron[r[5]]

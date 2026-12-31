@@ -567,7 +567,10 @@ def add_logistics(metrics: dict, plans: list | None, rec: dict, body: MassingIn)
     if metrics.get("steel"):
         from aec_data import steel_erection  # type: ignore
         at = {s["kind"]: s["rect"] for s in metrics["logistics"]["shapes"] if s["kind"] in ("lot", "building")}
-        metrics["erection"] = steel_erection.plan(metrics["steel"], crane=metrics["logistics"]["crane"], lot=at["lot"], bldg=at["building"])
+        try:
+            metrics["erection"] = steel_erection.plan(metrics["steel"], crane=metrics["logistics"]["crane"], lot=at["lot"], bldg=at["building"])
+        except ValueError as e:
+            raise HTTPException(422, str(e)) from None
     if metrics["units"]:                                   # fixtures and loads are only known for homes
         try:
             _add_services(metrics, plans, roof + slab + foundation_layout.ROOFING + foundation_layout.PARAPET, body.jurisdiction == "nyc")
@@ -711,21 +714,14 @@ def _steel(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -> Non
     """Swap the concrete frame for a steel one. The columns have to clear the doors with their fireproofing on, so the
     column lines are laid out again until the widest section fits the space kept for it."""
     from aec_data import frame_layout, steel_frame  # type: ignore
-    from aec_data.massing import _open_core  # type: ignore
-    fw, fd, f2f, lat = float(metrics["plate_w"]), float(metrics["plate_d"]), float(metrics["floor_to_floor"]), rec["lateral_core"]
-    blocks: list = []
-    if plans and plans[0].get("core"):
-        blocks = [frame_layout._rect(plans[0]["core"], plans[0]["core"]["wall"] / 2), frame_layout._rect(plans[0]["stair2"])]
-    elif body.core:
-        w, d, cx, cy = _open_core(fw, fd, lat)
-        t = lat["wall_mm"] / 2000
-        blocks = [(cx - w / 2 - t, cy - d / 2 - t, cx + w / 2 + t, cy + d / 2 + t)]
-    if not blocks:
-        raise HTTPException(422, "A steel frame needs the service core, whose walls brace it. Turn on core.")
+    fw, fd, f2f = float(metrics["plate_w"]), float(metrics["plate_d"]), float(metrics["floor_to_floor"])
+    if body.use_type == "commercial" or not plans or not plans[0].get("core") or not plans[0].get("stair2"):
+        # its loads are for apartments, and only a planned floor has walls round the second stair for beams to bear on
+        raise HTTPException(422, "A steel frame needs planned apartments along a corridor, with a core whose walls brace it. Turn on units and core.")
+    blocks = [frame_layout._rect(plans[0]["core"], plans[0]["core"]["wall"] / 2), frame_layout._rect(plans[0]["stair2"])]
     try:
         for side in (0.35, 0.4, 0.45, 0.5, 0.55, 0.6):
-            frame = (frame_layout.plan_frame(fw, fd, plans, bay=body.bay_m, side=side) if plans else
-                     frame_layout.grid_frame(fw, fd, body.bay_m, side, blocks[0]))
+            frame = frame_layout.plan_frame(fw, fd, plans, bay=body.bay_m, side=side)
             steel = steel_frame.design(frame, blocks, floors=metrics["floors"], f2f=f2f)
             if steel["column_m"] + steel_frame.FINISH <= side + 1e-9:
                 break

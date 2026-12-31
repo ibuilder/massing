@@ -42,8 +42,8 @@ def notes(f: dict[str, Any], e: dict[str, Any]) -> list[str]:
            (f"The crane in the site plan is big enough: the hardest lift is {e['hardest_tm']:.0f} metric ton-meters and it was sized for {crane['moment_tm']:.0f}." if e["enough"] else
             f"The crane in the site plan is too small for this. The hardest lift is {e['hardest_tm']:.0f} metric ton-meters and it was sized for {crane['moment_tm']:.0f}.")
            + " The supplier's load chart decides.",
-           f"Trucks: {e['trucks']}, at most {e['trucks_a_day']} new one{'s' if e['trucks_a_day'] != 1 else ''} a day, loaded so the first piece needed comes off first."
-           + (f" {e['long']} pieces are longer than 40 ft and need a longer trailer." if e["long"] else "")]
+           f"Trucks for the steel: {e['trucks']}, at most {e['trucks_a_day']} new one{'s' if e['trucks_a_day'] != 1 else ''} a day, loaded so the first piece needed comes off first."
+           + (f" {e['long']} pieces are longer than 40 ft and need a longer trailer." if e["long"] else "") + f" The deck comes on {e['deck_trucks']} more."]
     if e["waited"]:
         out.append(f"The crane waits {e['waited']:g} days for deck. Another deck crew would save that.")
     return out
@@ -87,17 +87,16 @@ def lifts_csv(e: dict[str, Any]) -> str:
 
 
 def page(f: dict[str, Any], e: dict[str, Any]) -> dict[str, Any]:
-    """For the start page. A lift is [kind, x, y, z, x, y, z, depth, width, kilograms, metres from the crane], in order."""
+    """For the start page. A lift is [kind, x, y, z, x, y, z, depth, width, kilograms, metres from the crane, working day], in order."""
     from aec_data.steel_frame import section  # type: ignore
     kinds = ["column", "girder", "beam", "filler"]
     rows = []
     for n in e["lifts"]:
         s = section(n["section"])
-        rows.append([kinds.index(n["kind"]), *(round(v, 2) for v in (*n["a"], *n["b"])), round(s["d"], 2), round(s["bf"], 2), round(n["kg"]), n["radius_m"]])
+        rows.append([kinds.index(n["kind"]), *(round(v, 2) for v in (*n["a"], *n["b"])), round(s["d"], 2), round(s["bf"], 2), round(n["kg"]), n["radius_m"], n["day"]])
     steps, at = [], 0
     for s in e["steps"]:
-        mine = e["lifts"][at:at + s["pieces"]]
-        steps.append({"from": at, "to": at + s["pieces"], "zone": s["zone"], "what": _floors(s, f["floors"]), "days": [mine[0]["day"], mine[-1]["day"]] if mine else [int(s["start"]) + 1] * 2, "crane": s["spot"]})
+        steps.append({"from": at, "to": at + s["pieces"], "zone": s["zone"], "what": _floors(s, f["floors"]), "crane": s["spot"]})
         at += s["pieces"]
     return {"lifts": rows, "marks": [f"{n['mark']}, {n['section']}" for n in e["lifts"]], "steps": steps, "days": e["days"], "notes": notes(f, e), "needs": needs(e), "unknown": unknowns(f)}
 
