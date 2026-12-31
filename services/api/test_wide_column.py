@@ -190,8 +190,11 @@ from aec_api import quickstart  # noqa: E402
 lot = {"lot_width": 46.0, "lot_depth": 24.0, "far": 30.0, "coverage_max": 0.99, "side_setback": 2.0,
        "front_setback": 0.0, "rear_setback": 0.0, "height_limit": 32 * 3.2 + 0.05, "land_cost": 5e6,
        "hard_cost_psf": 400.0, "exit_cap": 0.05}
+# `_candidate`'s third argument is `quickstart.Rents` -- (rent psf a month, monthly rents given for
+# particular sizes) -- not a bare psf. It was a bare float when this gate was written; passing one now
+# raises inside `_candidate` rather than returning None, so this is a hard break, not a silent skip.
 cand = quickstart._candidate({**lot, "units": True, "core": True, "frame": True, "envelope": True,
-                              "unit_layout": "corridor"}, 35.0, 5.0)
+                              "unit_layout": "corridor"}, 35.0, (5.0, {}))
 assert cand, "the tall small-unit option must plan"
 from aec_api.routers.generate import _structure_and_units  # noqa: E402
 

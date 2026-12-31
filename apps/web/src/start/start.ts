@@ -15,11 +15,11 @@ import { drawFloor, drawKey, drawLot, drawSite, floorsOf, lyingDown } from "./dr
 
 type Api = Pick<ApiClient, "nycLot" | "startBrief" | "startOptions" | "startPackage" | "createProject"
   | "generateMassing" | "deleteProject">;
-type Key = "width" | "depth" | "far" | "height" | "front" | "rear" | "side" | "coverage" | "land" | "hard" | "rent" | "cap";
+type Key = "width" | "depth" | "far" | "height" | "front" | "rear" | "side" | "coverage" | "land" | "hard" | "rent" | "cap" | "Studio" | "1BR" | "2BR" | "3BR";
 interface Field { key: Key; label: string; value: string; min: number; max: number; optional?: boolean; limit?: string; money?: string }
 
 const FT = 0.3048;
-const FIELDS: Record<"lot" | "limits" | "money", Field[]> = {
+const FIELDS: Record<"lot" | "limits" | "money" | "rents", Field[]> = {
   lot: [{ key: "width", label: "Width along the street (ft)", value: "", min: 10, max: 490 },
     { key: "depth", label: "Depth (ft)", value: "", min: 10, max: 490 },
     { key: "far", label: "Floor area ratio allowed", value: "", min: 0.1, max: 15 }],
@@ -32,8 +32,11 @@ const FIELDS: Record<"lot" | "limits" | "money", Field[]> = {
     { key: "hard", label: "Building cost ($ per sq ft)", value: "400", min: 1, max: 5000, money: "building cost" },
     { key: "rent", label: "Rent ($ per sq ft a month)", value: "4.50", min: 0.1, max: 100, money: "rent" },
     { key: "cap", label: "Cap rate when sold (%)", value: "5", min: 1, max: 25, money: "cap rate" }],
+  rents: ([["Studio", "Studio"], ["1BR", "One-bedroom"], ["2BR", "Two-bedroom"], ["3BR", "Three-bedroom"]] as const)
+    .map(([key, name]) => ({ key, label: `${name} rent ($)`, value: "", min: 100, max: 100_000, optional: true })),
 };
-const ALL = [...FIELDS.lot, ...FIELDS.limits, ...FIELDS.money];
+const KIND: Record<string, string> = { Studio: "Studio", "1BR": "One-bedroom", "2BR": "Two-bedroom", "3BR": "Three-bedroom", Open: "Left open" };
+const ALL = [...FIELDS.lot, ...FIELDS.limits, ...FIELDS.money, ...FIELDS.rents];
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls = "", text = ""): HTMLElementTagNameMap[K] {
   const n = document.createElement(tag);
@@ -93,7 +96,8 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
   const say = el("div", "st-say"); say.setAttribute("role", "status");
   form.append(ideaLabel, find, group("The lot", "Anywhere else, type these in.", FIELDS.lot),
     group("Zoning limits", "These are starting values. Replace them with the limits for the lot.", FIELDS.limits),
-    group("Money", "Starting values, not market data. Use your own.", FIELDS.money), submit, say);
+    group("Money", "Starting values, not market data. Use your own.", FIELDS.money),
+    group("Rent by bedrooms", "Monthly rents. Fill in the ones you know. A blank one uses the rent per square foot.", FIELDS.rents), submit, say);
 
   const tell = (host: HTMLElement, lines: [string, boolean?][]) => host.replaceChildren(
     ...lines.map(([t, bad]) => el("p", bad ? "is-bad" : "", t)));
@@ -108,7 +112,7 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
   out.append(sheet, result);
 
   let shown: StartOption[] = [], chosen: StartOption | null = null, view: "model" | "floor" | "lot" | "site" | "services" = "model";
-  let lotShown: Parameters<typeof drawLot>[0] | null = null, doubts: string[] = [], runs = 0, drops = 0;
+  let lotShown: Parameters<typeof drawLot>[0] | null = null, doubts: string[] = [], guessed: string[] = [], runs = 0, drops = 0, edits = 0;
   let unmount: (() => void) | null = null;
   const clear = () => { unmount?.(); unmount = null; drops++; keyed.replaceChildren(); };
 
@@ -116,8 +120,10 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
     const lot = { width: num("width"), depth: num("depth"), front: num("front") || 0, rear: num("rear") || 0, side: num("side") || 0 };
     return lot.width > 0 && lot.depth > 0 && lot.width <= 490 && lot.depth <= 490 ? lot : null;
   };
+  const stale = "You changed something. Show buildings again to update the results.";
   function changed() {
-    if (shown.length) { tell(say, [["You changed something. Show buildings again to update the results."]]); return; }
+    edits++;
+    if (shown.length) { tell(say, [[stale]]); return; }
     const lot = lotNow();
     draw.replaceChildren(lot ? drawLot(lot) : el("p", "", "Your lot will be drawn here, to scale."));
   }
@@ -159,7 +165,14 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
     [...picks.children].forEach((c, i) => c.setAttribute("aria-pressed", String(shown[i] === o)));
     drawView();
     const facts = el("dl", "st-facts");
-    const mix = Object.entries(o.mix).map(([k, n]) => `${n} ${k === "Open" ? "left open" : k === "Studio" ? (n === 1 ? "studio" : "studios") : `${({ 1: "one", 2: "two", 3: "three" } as Record<string, string>)[k.replace("BR", "")] ?? k}-bedroom`}`);
+    const roll = el("table", "st-rents"), head = el("tr");
+    roll.append(el("caption", "", "Apartments and rent"), head);
+    for (const t of ["Type", "Number", "Average size", "Rent a month, each"]) { const th = el("th", "", t); th.scope = "col"; head.append(th); }
+    for (const r of o.rents) {
+      const tr = el("tr"), th = el("th", "", KIND[r.kind] ?? r.kind); th.scope = "row";
+      tr.append(th, el("td", "", String(r.units)), el("td", "", `${r.avg_sf.toLocaleString()} sq ft`), el("td", "", `$${r.rent_month.toLocaleString(undefined, { minimumFractionDigits: r.rent_month % 1 ? 2 : 0, maximumFractionDigits: 2 })}`));
+      roll.append(tr);
+    }
     // A shop at street level gets its own two rows. Without them the page would show a building whose
     // cost includes a shop and whose rent does not mention it, which is the shape of every dark
     // capability this repo has had to find twice.
@@ -180,7 +193,9 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
       : o.pencils ? "At these numbers the finished building is worth more than it costs."
         : "At these numbers the finished building is worth less than it costs. Land price, building cost or rent would have to change.";
     const checks = el("ul", "st-check");
-    for (const d of [...doubts, ...o.notes]) checks.append(el("li", "", d));
+    // the rent per square foot matters only to the sizes nobody gave a rent for
+    const mine = guessed.filter((g) => g !== "rent" || o.rents.some((r) => !r.given));
+    for (const d of [...doubts, ...(mine.length ? [`Not your numbers yet: ${list(mine)}.`] : []), ...o.notes]) checks.append(el("li", "", d));
     const acts = el("div", "st-acts"), heard = el("div", "st-say"); heard.setAttribute("role", "status");
     const pack = el("button", "st-go", "Download the package"), save = el("button", "", "Save as a project");
     pack.type = save.type = "button";
@@ -220,7 +235,7 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
       box.hidden = !p;
       return box;
     });
-    result.replaceChildren(el("p", "st-verdict", verdict), facts, el("p", "st-hint", `Laid out as ${list(mix)}.`), el("h2", "", "Check before relying on this"), checks, ...more, acts, heard);
+    result.replaceChildren(el("p", "st-verdict", verdict), facts, roll, el("h2", "", "Check before relying on this"), checks, ...more, acts, heard);
     result.hidden = false;
   }
 
@@ -292,14 +307,19 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
         inputs[wrong[0]!.key].focus(); return;
       }
       tell(say, [["Fitting buildings to the lot."]]);
-      const brief = await api.startBrief(idea.value);
+      const asked = edits, askedLot = lotNow();      // the form can be edited during the waits below, so it is read once, here
       const nyc = record && record.address === addr.value.trim() ? record : null;
       const same = nyc && nyc.width === inputs.width.value && nyc.depth === inputs.depth.value;
-      const body: StartRequest = {
+      const form: StartRequest = {
         lot_width: num("width") * FT, lot_depth: num("depth") * FT, far: num("far"), coverage_max: num("coverage") / 100,
         front_setback: num("front") * FT, rear_setback: num("rear") * FT, side_setback: num("side") * FT,
         land_cost: num("land"), hard_cost_psf: num("hard"), rent_psf_month: num("rent"), exit_cap: num("cap") / 100,
+        rent_by_beds: Object.fromEntries(FIELDS.rents.filter((f) => inputs[f.key].value.trim()).map((f) => [f.key, num(f.key)])),
         ...(same && nyc.area ? { lot_area: nyc.area } : {}), ...(nyc ? { jurisdiction: "nyc" as const } : {}), ...(inputs.height.value.trim() ? { height_limit: num("height") * FT } : {}),
+      };
+      const brief = await api.startBrief(idea.value);
+      const body: StartRequest = {
+        ...form,
         ...(brief.units ? { units: Math.min(1000, brief.units) } : {}), ...(brief.floors ? { floors: Math.min(25, brief.floors) } : {}),
         ...(brief.avg_unit_m2 ? { avg_unit_m2: brief.avg_unit_m2 } : {}),
         // The shop has to be carried from the sentence to the planner. Without this the server read the
@@ -317,16 +337,16 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
         shown = []; chosen = null; clear(); picks.hidden = views.hidden = result.hidden = true; changed();
         tell(say, [[r.reason ?? "Nothing fits that lot.", true]]); return;
       }
+      if (edits !== asked) heard.push([stale, true]);
       tell(say, heard);
-      lotShown = lotNow();
+      lotShown = askedLot;
       const loose = FIELDS.limits.filter((f) => !touched.has(f.key) && !settled.has(f.key)).map((f) => f.limit!);
-      const guessed = FIELDS.money.filter((f) => !touched.has(f.key)).map((f) => f.money!);
+      guessed = FIELDS.money.filter((f) => !touched.has(f.key)).map((f) => f.money!);
       const want = brief.units, near = r.options[0]!;
       doubts = [
         ...(want && Math.abs(near.units - want) / want > 0.1 ? [`You asked for ${want} apartments. The closest that fits these limits is ${near.units}.`] : []),
         ...(brief.floors && near.floors !== brief.floors ? [`You asked for ${brief.floors} floors. The closest that fits these limits is ${near.floors}.`] : []),
         ...(loose.length ? [`Not checked against zoning: ${list(loose)}. ${loose.length > 1 ? "They are still this page's starting values" : "It is still this page's starting value"}.`] : []),
-        ...(guessed.length ? [`Not your numbers yet: ${list(guessed)}.`] : []),
         ...(nyc ? nyc.notes : []),
       ];
       shown = r.options;

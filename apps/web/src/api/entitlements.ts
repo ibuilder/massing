@@ -24,6 +24,8 @@ export interface StartRequest {
   units?: number; floors?: number; avg_unit_m2?: number; jurisdiction?: "" | "nyc";
   ground_use?: "" | "retail" | "cafe" | "office";
   land_cost: number; hard_cost_psf: number; rent_psf_month: number; exit_cap: number;
+  /** Monthly rent for the sizes somebody has a figure for. The others earn `rent_psf_month` on their area. */
+  rent_by_beds?: Partial<Record<"Studio" | "1BR" | "2BR" | "3BR", number>>;
 }
 type Point = [number, number];
 /** A wall centre line in metres, `t` thick, with the doors in it. */
@@ -53,6 +55,8 @@ export interface StartOption {
   yield_on_cost: number | null; irr: number | null; equity_multiple: number | null;
   /** `boxes` are [x0, y0, x1, y1, bottom, top] in metres, the ground at 0; `bulkheads` are plan rectangles on the roof. */
   foundation?: { system: string; soil_tsf: number; depth_ft: number; borings: number; boxes: number[][]; bulkheads: number[][] };
+  /** What each kind of apartment in `mix` earns. `given` is false where it came from the rent per square foot. */
+  rents: { kind: string; units: number; avg_sf: number; rent_month: number; given: boolean }[];
   /** How it goes up: plan shapes in metres (street along the bottom), and what the plan works out in sentences. */
   site?: { shapes: SiteShape[]; notes: string[]; needs: string[]; unknown: string[] };
   /** Fire access and the lines to the street. `key` names each kind of line or box, with its size. */

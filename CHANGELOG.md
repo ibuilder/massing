@@ -95,6 +95,16 @@ true 26.7 m. Across 51 limits tested the old rule described an over-height build
 **A shop is refused where it does not fit, by name and with a reason.** An 18 or 20 ft frontage leaves under 3.1 m
 beside the stair and is turned down; 25 ft and up is fine. Parking at street level is still not drawn and still says
 so — structured parking needs a curb cut, a drive aisle and a ramp.
+### RENT-BY-BEDS — rent for each number of bedrooms
+
+**Added: rent by bedrooms on the start page.** One rent per square foot made a studio and a three-bedroom earn the same
+per foot. A monthly rent can now be entered for each size, and "Best return" compares buildings on it. A size left blank
+still uses the rent per square foot, though a yearly total can move slightly because each size is now rounded on its own.
+The page shows a table of apartments, sizes and rents, and the package's workbook gains a Rent sheet that adds up to the
+yearly figure.
+
+**Added: `rent_by_beds` on the massing generator**, a monthly rent by drawn bedrooms, used when `rooms` is on.
+
 ### LOGISTICS — how the building goes up
 
 **Added: a site logistics plan** for each building on the start page and in its package. It lays out the fence and
