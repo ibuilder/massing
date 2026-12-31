@@ -58,6 +58,9 @@ export interface StartOption {
   site?: { shapes: SiteShape[]; notes: string[]; needs: string[]; unknown: string[] };
   /** Fire access and the lines to the street. `key` names each kind of line or box, with its size. */
   services?: { shapes: SiteShape[]; key: [string, string][]; notes: string[]; needs: string[]; unknown: string[] };
+  /** The pipes, ducts and feeders. `key` is [kind, name, colour]. Each group repeats on its `floors`, with heights above that
+   *  floor: a run is [kind number, x, y, z, x, y, z, width or 0, thickness], and gear [kind number, x, y, z, width, depth, height]. */
+  systems?: { key: [string, string, string][]; groups: { floors: number[]; runs: number[][]; gear: number[][] }[]; notes: string[]; unknown: string[] };
   request: MassingParams; walkup: boolean; compact?: boolean; stairs?: number;
 }
 

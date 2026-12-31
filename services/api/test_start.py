@@ -87,7 +87,7 @@ with TestClient(app) as c:
                         assert min(lap) <= 0.01, (change, a, b)
                 lift, stair = plan["lift"], plan["stairs"][0]
                 assert min(lift[0], stair[0]) >= plan["core"][0] and max(lift[2], stair[2]) <= plan["core"][2]
-                assert lift[2] <= stair[0] and sum(len(wl["doors"]) for wl in plan["walls"]) == len(plan["units"]) + 3
+                assert lift[2] <= stair[0] and sum(len(wl["doors"]) for wl in plan["walls"]) == len(plan["units"]) + 3 + 2 * bool(plan["service"])          # the lobby, and the meter room off it
 
     # --- rent follows the bedrooms: a size with its own figure earns that, the rest earn their area
     def roll(o):
@@ -116,7 +116,7 @@ with TestClient(app) as c:
     small = {**LOT, "lot_width": 15.24, "far": 1.0, "coverage_max": 0.8, "jurisdiction": "nyc", "floors": 1,
              "rent_by_beds": {"Studio": 2000, "1BR": 4000}}
     top = max(c.post("/start/options", json=small).json()["options"], key=lambda o: o["yield_on_cost"])
-    assert (top["units"], roll(top)["1BR"]["units"], top["rent_year"]) == (4, 3, 14_000 * 12), top["rents"]
+    assert (top["units"], roll(top)["1BR"]["units"], top["rent_year"]) == (3, 3, 12_000 * 12), top["rents"]      # the fourth place is the meter room
     # the workbook and a saved project price it the same way
     o = priced[0]
     assert {r["given"] for r in o["rents"]} == {True, False}, o["rents"]
@@ -197,7 +197,7 @@ with TestClient(app) as c:
     facts = building_facts(row)
     assert (facts["units"], facts["elevators"], facts["stairs"]) == (walk["units"], 0, walk["floors"]), facts
     assert not row.by_type("IfcColumn") and not any("Elevator" in n for n in z.namelist())
-    assert len(PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages) == 4 + len(walk["layouts"])
+    assert len(PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages) == 8 + len(walk["layouts"])
     assert "no elevator" in z.read("decide-first.txt").decode()
     for bad in ({"height_limit": 15.6}, {"lot_width": 14.0}, {"lot_width": 5.0}):      # five floors, too wide, too narrow
         got = c.post("/start/package", json={"request": {**walk["request"], "far": 9, "side_setback": 0, **bad}})
@@ -217,7 +217,8 @@ with TestClient(app) as c:
     assert len(model.by_type("IfcBuildingStorey")) >= o["floors"]
     assert building_facts(model)["units"] == o["units"]             # the model holds the apartments that were priced
     pages = PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages
-    assert [n in p.extract_text() for n, p in zip(("A-101", "A-201", "S-101", "L-101", "L-102"), pages, strict=True)] == [True] * 5
+    sheets = [*(f"A-10{k + 1}" for k in range(len(o["layouts"]))), "A-201", "S-101", "L-101", "L-102", "P-101", "FP-101", "M-101", "E-101"]
+    assert [n in p.extract_text() for n, p in zip(sheets, pages, strict=True)] == [True] * len(sheets)
     # what it stands on: the page draws the footings the model and the schedule hold, and says the soil is a guess
     under = o["foundation"]
     assert under["soil_tsf"] == 3 and under["boxes"] and under["bulkheads"] and all(b[4] < b[5] <= 0 for b in under["boxes"])
@@ -244,6 +245,26 @@ with TestClient(app) as c:
     assert {k for k, _ in line["key"]} >= {s["kind"] for s in line["shapes"]} - {"road", "sidewalk", "lot", "building", "truck"}
     assert any(f"for {o['units']} apartments with" in n for n in line["notes"]) and any("standpipe" in n or "sprinklers" in n for n in line["notes"])
     assert any("Concrete pump" in n for n in o["site"]["notes"]) and any("street is assumed" in n for n in o["site"]["unknown"])
+    # the pipes, ducts and feeders: the same ones on the page, in the notes and in the model, in place of the stand-in boxes
+    inside, said = o["systems"], z.read("building-systems.txt").decode()
+    assert all(n in said for n in (*inside["notes"], *inside["unknown"])), said
+    drawn = sum(len(g["runs"]) * len(g["floors"]) for g in inside["groups"])
+    runs = [e for cls in ("IfcPipeSegment", "IfcDuctSegment", "IfcCableCarrierSegment") for e in model.by_type(cls)]
+    assert 0 < drawn <= len(runs) and len(runs) - drawn < 0.02 * len(runs), (drawn, len(runs))      # two runs a hair apart are one to the page
+    assert not any(e.Name in ("Supply riser", "Plumbing riser", "Diffuser") for e in model.by_type("IfcDistributionElement"))
+    grouped = {s.PredefinedType: len(s.IsGroupedBy[0].RelatedObjects) for s in model.by_type("IfcDistributionSystem")}
+    assert set(grouped) == {"FIREPROTECTION", "ELECTRICAL", "REFRIGERATION", "DOMESTICCOLDWATER", "DOMESTICHOTWATER", "VENTILATION", "AIRCONDITIONING", "WASTEWATER"}, grouped
+    assert len([e for e in model.by_type("IfcElectricDistributionBoard") if e.Name.endswith(" panel")]) == o["units"]
+    heads = list(model.by_type("IfcFireSuppressionTerminal"))
+    assert any(n.startswith(f"{len(heads):,} sprinklers") for n in inside["notes"]), (len(heads), inside["notes"])
+    # drawn the right way round: a pipe is as long as it says, and stays inside the building and under its roof
+    w, d = o["plate"]
+    for e in runs[::7]:
+        shape = ifcopenshell.geom.create_shape(world, e)      # held, because its points go when it does
+        v = list(shape.geometry.verts)
+        assert max(map(abs, v[0::3])) < w / 2 + 0.2 and max(map(abs, v[1::3])) < d / 2 + 0.2 and -1.5 < min(v[2::3]) and max(v[2::3]) < o["floors"] * o["floor_height_m"] + 1.5, e.Name
+    facts = building_facts(model)["counts"]
+    assert facts["IfcPipeSegment"] < len(model.by_type("IfcPipeSegment")) and facts["IfcFireSuppressionTerminal"] > len(heads), "sprinkler pipe is the sprinkler trade's"
     from aec_data import drawings
     plain, shown = (len(drawings._view_for_spec(drawings.bake(model), {"kind": "plan", "fixtures": f})[0]) for f in (False, True))
     laid = o["layouts"][0]["units"]
@@ -274,7 +295,7 @@ with TestClient(app) as c:
     # a building whose floors differ gets a plan of each, and the same count in the model
     r = c.post("/start/package", json={"request": mixed["request"]})
     z = zipfile.ZipFile(io.BytesIO(r.content))
-    assert len(PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages) == 4 + len(mixed["layouts"])
+    assert len(PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages) == 8 + len(mixed["layouts"])
     assert building_facts(ifcopenshell.file.from_string(z.read("model.ifc").decode()))["units"] == mixed["units"]
 
     # --- only what the page can offer, so the route is not a way to order an enormous model

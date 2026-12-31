@@ -6,7 +6,7 @@ import { HttpError } from "../api/httpCore";
 import type { NycLot } from "../api/types";
 
 vi.mock("./model3d", () => ({ mountModel: () => () => undefined }));
-import { drawFloor, drawKey, drawLot, drawSite, lyingDown } from "./draw";
+import { drawFloor, drawKey, drawLot, drawSite, lyingDown, systemsKey } from "./draw";
 import { mountStart } from "./start";
 
 const ROOMS: Pick<StartUnit, "baths" | "rooms" | "partitions" | "fixtures"> = {
@@ -230,6 +230,22 @@ describe("start page", () => {
     expect(root.querySelector(".st-key")!.textContent).toContain("Hose connection");
     press("Building it");
     expect(root.querySelector(".st-key")).toBeNull();
+  });
+
+  it("names the pipes and ducts inside, and lets each be hidden", async () => {
+    const systems: NonNullable<StartOption["systems"]> = { key: [["drain", "Drains", "#4f5d2f"], ["cold", "Cold water", "#1769aa"]], notes: ["Drains: 4 stacks"],
+      unknown: ["Fittings are not drawn"], groups: [{ floors: [0, 1], runs: [[0, 0, 0, 0, 0, 0, 3, 0, 0.1]], gear: [] }] };
+    const show = vi.fn(), key = systemsKey(systems.key, show), [, cold] = [...key.querySelectorAll("button")];
+    expect(key.textContent).toBe("DrainsCold water");
+    cold!.click(); expect(cold!.getAttribute("aria-pressed")).toBe("false"); cold!.click();
+    expect(show.mock.calls).toEqual([[1, false], [1, true]]);
+    const { root, send, fill, press } = mount({ startOptions: vi.fn().mockResolvedValue({ options: [option({ systems }), option()], reason: null }) });
+    fill(); send();
+    await vi.waitFor(() => expect(root.textContent).toContain("Drains: 4 stacks"));
+    expect([...root.querySelectorAll("details")].find((d) => d.textContent!.includes("4 stacks"))!.querySelectorAll("h3")).toHaveLength(2);      // no permits of its own
+    press("Pipes and ducts");
+    [...root.querySelectorAll<HTMLButtonElement>(".st-picks button")][1]!.click();
+    expect(root.querySelector(".st-draw")!.textContent).toContain("no pipes and ducts");
   });
 
   it("draws the lot and the floor from the numbers", () => {

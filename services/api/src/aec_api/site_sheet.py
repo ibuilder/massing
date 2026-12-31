@@ -147,7 +147,6 @@ def service_needs(p: dict[str, Any]) -> list[str]:
 def service_unknowns(p: dict[str, Any]) -> list[str]:
     return ["Where the mains, sewers, hydrants and existing lines are, how deep they are, and the pressure in the street.",
             "The ground floor is taken as level with the sidewalk, and the sewer in the street as deep enough to drain to.",
-            "Meters, pumps and the electric room need space on the ground floor or in a cellar. The floor plans do not show it yet.",
             "These are first sizes, with a washer and dryer counted in every apartment. An engineer has to set them."
             + (" The stormwater figures are for a combined sewer. Areas with separate storm sewers have their own." if p["nyc"] else "")]
 
@@ -229,12 +228,34 @@ def _sheet(shapes: list[dict], project: str, title: str, number: str, key: list[
     for label, x, y, left_side in names:
         (c.drawString if left_side else c.drawCentredString)(x, y, label)
     c.restoreState()
+
+    def mark(kind: str) -> Any:
+        def draw(x: float, y: float) -> None:
+            st, fl = pen(kind)
+            if fl or kind == "crane":
+                c.rect(x, y - 1, 14, 7, stroke=st, fill=fl)
+            else:
+                c.line(x, y + 2.5, x + 14, y + 2.5)
+            c.setDash([])
+        return draw
+    finish(c, project, title, number, k, "Street at the bottom. Street sizes are assumed.",
+           [(name, mark(kind)) for kind, name in key if any(s["kind"] == kind for s in shapes)], columns)
+    return buf.getvalue()
+
+
+def finish(c: Any, project: str, title: str, number: str, k: float, says: str, key: list[tuple[str, Any]], columns: list[tuple[str, list[str]]]) -> None:
+    """Everything on a sheet but the drawing: its title and scale (`k` points to a metre), the key, the notes and the title
+    strip. Each row of the key is a name and a function that draws its mark at a point."""
+    from reportlab.lib.colors import HexColor
+    from reportlab.pdfbase.pdfmetrics import stringWidth
+    pw, ph = c._pagesize
+    x0 = 40.0
     # --- title, scale, key
     c.setFillColor(HexColor("#111111"))
     c.setFont("Helvetica-Bold", 12)
     c.drawString(x0, ph - 34, title)
     c.setFont("Helvetica", 8)
-    c.drawString(x0 + 16 + stringWidth(title, "Helvetica-Bold", 12), ph - 34, f"1:{round(1 / (k * 0.000352778))}. Street at the bottom. Street sizes are assumed.")
+    c.drawString(x0 + 16 + stringWidth(title, "Helvetica-Bold", 12), ph - 34, f"1:{round(1 / (k * 0.000352778))}. {says}")
     bar = 20 * FT * k
     c.setLineWidth(1.5)
     c.setStrokeColor(HexColor("#111111"))
@@ -258,15 +279,8 @@ def _sheet(shapes: list[dict], project: str, title: str, number: str, key: list[
         ny -= 6
     c.drawString(nx, ny, "KEY")
     ny -= 13
-    for kind, name in key:
-        if not any(s["kind"] == kind for s in shapes):
-            continue
-        st, fl = pen(kind)
-        if fl or kind == "crane":
-            c.rect(nx, ny - 1, 14, 7, stroke=st, fill=fl)
-        else:
-            c.line(nx, ny + 2.5, nx + 14, ny + 2.5)
-        c.setDash([])
+    for name, mark in key:
+        mark(nx, ny)
         c.setFillColor(HexColor("#111111"))
         c.setFont("Helvetica", 7.6)
         c.drawString(nx + 20, ny, name)
@@ -289,4 +303,3 @@ def _sheet(shapes: list[dict], project: str, title: str, number: str, key: list[
     c.rect(14, 14, pw - 28, ph - 28, stroke=1, fill=0)
     c.showPage()
     c.save()
-    return buf.getvalue()

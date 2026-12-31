@@ -53,6 +53,16 @@ with TestClient(app) as c:  # context manager triggers startup -> create tables
     assert c.post(f"/projects/{lp}/generate/massing", json=ask).status_code == 200
     assert [x["label"] for x in c.get(f"/projects/{lp}/logistics").json()["resources"]] == ["Ours"], "an edited plan was replaced"
     # what the panel saved before, east, up, north, is read the right way round
+    # --- building systems: drawn in the model, counted in the reply, and refused without what they start from -----
+    whole = {**ask, "rooms": True, "systems": True}
+    r = c.post(f"/projects/{lp}/generate/massing", json=whole)
+    assert r.status_code == 200, r.text[:300]
+    inside = r.json()["metrics"]["systems"]
+    assert inside["sprinklers"] > 20 and inside["feet"]["cold"] > 100 and "runs" not in inside and "gear" not in inside, inside
+    for lacks in ("rooms", "logistics", "core"):
+        r = c.post(f"/projects/{lp}/generate/massing", json={**whole, lacks: False})
+        assert r.status_code == 422 and "Building systems need" in r.text, (lacks, r.status_code, r.text[:200])
+
     from aec_api import logistics
     old = [{"id": "old", "kind": "crane", "radius": 9, "position": [3, 0, 7]}]
     assert logistics.resources_of({"resources": old})[0]["position"] == [3, 7, 0]

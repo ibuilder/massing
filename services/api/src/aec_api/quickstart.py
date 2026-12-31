@@ -166,7 +166,7 @@ def _candidate(base: dict, avg_m2: float, rents: Rents) -> dict[str, Any] | None
             return None
     elif not metrics["units"]:
         return None
-    rec = _structure_and_units(metrics, body)
+    rec = _structure_and_units(metrics, body.model_copy(update={"systems": False}))      # routed once the three are picked
     if body.jurisdiction == "nyc":
         from .nyc_code_screen import most_homes
         if metrics["units"] > most_homes(metrics["lot_area_exact_m2"], metrics["far"]):
@@ -257,7 +257,7 @@ def options(base: dict, want: dict, rent_psf: float, rent_by_beds: dict[str, flo
     """Up to three buildings that differ in something a person can see. Fewer when the lot allows fewer."""
     rents = (rent_psf, rent_by_beds or {})
     base = {**base, "use_type": "residential", "units": True, "core": True, "envelope": True, "frame": True,
-            "rooms": True, "unit_layout": "corridor", "walls_inside_lot": True}
+            "rooms": True, "unit_layout": "corridor", "walls_inside_lot": True, "systems": True}
     allowed = int(base["height_limit"] // base["floor_to_floor"])
     size = want.get("avg_unit_m2") or 70.0
     found: dict[tuple, dict] = {}
@@ -270,7 +270,7 @@ def options(base: dict, want: dict, rent_psf: float, rent_by_beds: dict[str, flo
     pool = [*found.values(), *_walkups(base, want, size, rents), *_compacts(base, want, size, rents)]
     if not pool:
         return []
-    from .routers.generate import add_foundation, add_logistics
+    from .routers.generate import add_foundation, add_logistics, add_systems
     for c in pool:                                         # before the filter, which also asks whether the soil can carry it
         c["body"] = c["body"].model_copy(update={"foundation": True})
         add_foundation(c["metrics"], c["plans"], c["rec"], c["body"])
@@ -311,6 +311,7 @@ def options(base: dict, want: dict, rent_psf: float, rent_by_beds: dict[str, flo
         c = o["_c"]
         c["body"] = c["body"].model_copy(update={"logistics": True})
         add_logistics(c["metrics"], c["plans"], c["rec"], c["body"])
+        add_systems(c["metrics"], c["plans"], c["rec"], c["body"])
     more = base["lot_depth"] - base["front_setback"] - base["rear_setback"] > MAX_BAR_M + 0.5
     return [_public(o["id"], o["title"], o["_c"], more and o["_c"]["metrics"]["plate_d"] > MAX_BAR_M - 0.05)
             for o in out]
@@ -324,7 +325,7 @@ def _plain(v: Any) -> float | None:
 def _notes(metrics: dict, kept_shallow: bool = False, layout: str = "corridor", stairs: int = 2) -> list[str]:
     """What the drawn building leaves open, and each code check it fails."""
     screened = metrics.get("code_screen")
-    out = ["Rooms are a first layout. Bedrooms are counted from the plan, each on a window. Plumbing, closets and "
+    out = ["Rooms are a first layout. Bedrooms are counted from the plan, each on a window. Closets and "
            "step-free kitchens and baths are not worked out."]
     if n := metrics.get("mix", {}).get("Open"):
         out.append(f"{n} {'apartment is' if n == 1 else 'apartments are'} too tight to lay out and drawn open.")
@@ -385,7 +386,7 @@ def _public(key: str, title: str, c: dict, kept_shallow: bool) -> dict[str, Any]
     from aec_data import room_layout  # type: ignore
     from aec_data.floor_layout import outline  # type: ignore
 
-    from . import site_sheet
+    from . import site_sheet, systems_sheet
     m, body = c["metrics"], c["body"]
     walkup, compact = body.unit_layout == "walkup", body.unit_layout == "compact"
     stairs = len(c["plans"][0]["stairs"]) if compact else 1 if walkup else 2
@@ -414,6 +415,7 @@ def _public(key: str, title: str, c: dict, kept_shallow: bool) -> dict[str, Any]
                  "unknown": site_sheet.assumptions(m["logistics"])},
         "services": {"shapes": m["services"]["shapes"], "key": site_sheet.service_key(m["services"]), "notes": site_sheet.service_notes(m["services"]),
                      "needs": site_sheet.service_needs(m["services"]), "unknown": site_sheet.service_unknowns(m["services"])},
+        "systems": systems_sheet.page(m["systems"], m["floors"], m["floor_to_floor"]),
         "cost": _plain(su.get("total_uses")), "equity": _plain(su.get("equity")), "rent_year": a["operations"]["potential_rent_annual"],
         # worth more than it costs only when the income beats the cap rate a buyer would pay
         "pencils": bool((r.get("yield_on_cost") or 0) > body.exit_cap), "exit_cap": body.exit_cap,
@@ -429,10 +431,12 @@ READ_ME = """{name}
 What is in here
   model.ifc            The 3D building. Opens in Massing and other BIM software.
   drawings.pdf         A plan of each different floor, two elevations, the foundation in plan and
-                       section, the site logistics plan, and the fire access and utilities plan.
+                       section, the site logistics plan, the fire access and utilities plan, and plans of the
+                       plumbing, sprinklers, heating and cooling, and electric feeders.
   pro-forma.xlsx       Costs, rent for each size of apartment, and returns, with every assumption listed.
   site-logistics.txt   How it goes up: fence, sidewalk shed, concrete pump, crane, and the permits to get.
   fire-and-utilities.txt  Fire truck, hydrant and roof access, and first sizes for water, sewer, stormwater and electric.
+  building-systems.txt Pipes, sprinklers, ducts and feeders: what is drawn and what is not.
   footings.csv         Size, depth and load of each footing, for soil nobody has tested yet.
   trade-scopes/        A draft scope of work for each trade.
   decide-first.txt     What nobody has decided yet, and what the model could not know.
@@ -536,20 +540,28 @@ def package(body: Any, name: str) -> bytes:
     from aec_data import drawings  # type: ignore
     from aec_data.massing import compute_massing  # type: ignore
 
-    from . import scope_docx, site_sheet, trade_scopes
-    from .routers.generate import _proforma_seed, _structure_and_units, _write_ifc, add_foundation, add_logistics
+    from . import scope_docx, site_sheet, systems_sheet, trade_scopes
+    from .routers.generate import (
+        _proforma_seed,
+        _structure_and_units,
+        _write_ifc,
+        add_foundation,
+        add_logistics,
+        add_systems,
+    )
 
     metrics = compute_massing(body.model_dump())
     walkup, compact = body.unit_layout == "walkup", body.unit_layout == "compact"
     if not metrics["units"] and not walkup and not compact:
         raise ValueError("no apartments fit")
     # the foundation waits until the building is known to fit: a request that does not should cost little
-    rec = _structure_and_units(metrics, body.model_copy(update={"foundation": False, "logistics": False}))
+    rec = _structure_and_units(metrics, body.model_copy(update={"foundation": False, "logistics": False, "systems": False}))
     plans = _plans(metrics, rec, body)
     if not _fits(plans):
         raise ValueError("no apartments fit")
     add_foundation(metrics, plans, rec, body)
     add_logistics(metrics, plans, rec, body)
+    add_systems(metrics, plans, rec, body)
     pf = _proforma_seed(body, metrics)
     with tempfile.TemporaryDirectory() as tmp:
         path = str(Path(tmp) / "model.ifc")
@@ -572,6 +584,8 @@ def package(body: Any, name: str) -> bytes:
             "date": "NOT FOR CONSTRUCTION", "drawn_by": "Massing"}, page="A3", cols=cols, fmt="pdf")))
     writer.append(io.BytesIO(site_sheet.pdf(metrics["logistics"], name)))
     writer.append(io.BytesIO(site_sheet.service_pdf(metrics["services"], name)))
+    for sheet in systems_sheet.pdfs(metrics["systems"], plans, metrics["plate_w"], metrics["plate_d"], name):
+        writer.append(io.BytesIO(sheet))
     sheets = io.BytesIO()
     writer.write(sheets)
     facts = trade_scopes.building_facts(model)
@@ -583,6 +597,7 @@ def package(body: Any, name: str) -> bytes:
         z.writestr("drawings.pdf", sheets.getvalue())
         z.writestr("site-logistics.txt", site_sheet.text(metrics["logistics"]))
         z.writestr("fire-and-utilities.txt", site_sheet.service_text(metrics["services"]))
+        z.writestr("building-systems.txt", systems_sheet.text(metrics["systems"], body.jurisdiction == "nyc"))
         z.writestr("footings.csv", _footings(metrics["foundation"]))
         if "returns" in pf:
             z.writestr("pro-forma.xlsx", _workbook(name, body, metrics, pf, _rent_roll(plans, body)))

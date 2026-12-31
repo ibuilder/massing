@@ -11,7 +11,7 @@ import { HttpError } from "../api/httpCore";
 import type { NycLot } from "../api/types";
 import { money } from "../ui/charts";
 
-import { drawFloor, drawKey, drawLot, drawSite, floorsOf, lyingDown } from "./draw";
+import { drawFloor, drawKey, drawLot, drawSite, floorsOf, lyingDown, systemsKey } from "./draw";
 
 type Api = Pick<ApiClient, "nycLot" | "startBrief" | "startOptions" | "startPackage" | "createProject"
   | "generateMassing" | "deleteProject">;
@@ -111,7 +111,7 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
   const result = el("div", "st-result"); result.hidden = true;
   out.append(sheet, result);
 
-  let shown: StartOption[] = [], chosen: StartOption | null = null, view: "model" | "floor" | "lot" | "site" | "services" = "model";
+  let shown: StartOption[] = [], chosen: StartOption | null = null, view: "model" | "floor" | "lot" | "site" | "services" | "systems" = "model";
   let lotShown: Parameters<typeof drawLot>[0] | null = null, doubts: string[] = [], guessed: string[] = [], runs = 0, drops = 0, edits = 0;
   let unmount: (() => void) | null = null;
   const clear = () => { unmount?.(); unmount = null; drops++; keyed.replaceChildren(); };
@@ -148,11 +148,17 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
       });
       draw.replaceChildren(plans); return;
     }
+    const inside = view === "systems" ? o.systems : undefined;
+    if (view === "systems" && !inside) { draw.replaceChildren(el("p", "", "There are no pipes and ducts for this building.")); return; }
     draw.replaceChildren(el("p", "", "Loading the 3D view"));
-    import("./model3d").then(({ mountModel }) => { if (mine === drops) unmount = mountModel(draw, o); })
+    import("./model3d").then(({ mountModel }) => {
+      if (mine !== drops) return;
+      const model = mountModel(draw, o, inside); unmount = model.stop;
+      if (inside) keyed.replaceChildren(el("p", "st-hint", "Press a name to hide or show it."), systemsKey(inside.key, model.show));
+    })
       .catch(() => { if (mine === drops) draw.replaceChildren(el("p", "", "This device can't show the 3D view. The floor plan still works.")); });
   }
-  for (const [key, name] of [["model", "3D"], ["floor", "Floor plan"], ["lot", "On the lot"], ["site", "Building it"], ["services", "Fire and utilities"]] as const) {
+  for (const [key, name] of [["model", "3D"], ["floor", "Floor plan"], ["lot", "On the lot"], ["site", "Building it"], ["services", "Fire and utilities"], ["systems", "Pipes and ducts"]] as const) {
     const b = el("button", "", name); b.type = "button"; b.setAttribute("aria-pressed", String(key === view));
     b.onclick = () => {
       view = key; [...views.children].forEach((c) => c.setAttribute("aria-pressed", String(c === b))); drawView();
@@ -214,10 +220,11 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
       }
     };
     acts.append(pack, save);
-    const more = ([["How it goes up, and the permits to get", o.site, "Permits and agreements"], ["Fire access, water, sewer and power", o.services, "Approvals to get"]] as const).map(([name, p, needs]) => {
+    const more = ([["How it goes up, and the permits to get", o.site, "Permits and agreements"], ["Fire access, water, sewer and power", o.services, "Approvals to get"],
+      ["Pipes, sprinklers, heating and electric inside", o.systems, ""]] as const).map(([name, p, needs]) => {
       const box = el("details", "st-site");
       box.append(el("summary", "", name));
-      for (const [title, rows] of p ? [["The plan", p.notes], [needs, p.needs], ["Not known yet", p.unknown]] as const : []) {
+      for (const [title, rows] of p ? [["The plan", p.notes], ...("needs" in p ? [[needs, p.needs] as const] : []), ["Not known yet", p.unknown]] as const : []) {
         const ul = el("ul", "st-check");
         for (const r of rows) ul.append(el("li", "", r));
         box.append(el("h3", "", title), ul);

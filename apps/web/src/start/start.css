@@ -58,6 +58,8 @@ body { margin: 0; background: var(--desk); color: var(--ink);
 .st-draw canvas { touch-action: pan-y; cursor: grab; }
 .st-key { list-style: none; margin: .5rem 0 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .15rem 1rem; }
 .st-key li { display: flex; align-items: center; gap: .6rem; }
+.st-page .st-key.is-switch button { border: 0; padding: .3rem 0; background: none; display: flex; align-items: center; gap: .6rem; text-align: left; font: inherit; }
+.st-key.is-switch button[aria-pressed="false"] { text-decoration: line-through; opacity: .55; }
 .st-key svg { width: 1.6rem; height: .8rem; flex: none; }
 .st-draw p { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; text-align: center; padding: 1rem; }
 .st-plans { display: flex; flex-direction: column; height: 100%; gap: .5rem; }

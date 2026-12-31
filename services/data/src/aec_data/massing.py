@@ -15,7 +15,7 @@ from __future__ import annotations
 import math
 from typing import Any
 
-from . import compact_layout, floor_layout, frame_layout, room_layout, walkup_layout
+from . import compact_layout, floor_layout, frame_layout, room_layout, systems_layout, walkup_layout
 from .frame_layout import gridlines
 from .ifc_scaffold import new_project, rect_profile
 
@@ -197,6 +197,7 @@ def compute_massing(p: dict) -> dict[str, Any]:
         "buildable_gfa_m2": round(gfa, 1), "buildable_gfa_sf": round(gfa * M2_TO_SF),
         "net_sellable_m2": round(gfa * eff, 1), "units": units, "binding_constraint": binding,
         **({"buildable_polygon": buildable_poly} if buildable_poly is not None else {}),
+        **({"ground_rooms": True} if p.get("systems") else {}),
     }
 
 
@@ -443,12 +444,11 @@ def _floor_spaces(fac: _ElementFactory, storey, elev, i, fw, fd, n_units, plan):
                            u["cx"], u["cy"], u["w"], u["d"], "UNIT", poly=u.get("poly"), net=u.get("area"))
             if u.get("rooms"):
                 _unit_rooms(fac, storey, elev, f"L{i + 1} Unit {k:02d}", space, u["rooms"])
-        if plan.get("walkup") or plan.get("compact"):
-            for key, nm in (("hall", "Hall"), ("entry", "Entrance"), ("service", "Services")):
-                if r := plan.get(key):
-                    fac.make_space(storey, elev, f"L{i + 1} {nm}", nm, r["cx"], r["cy"], r["w"], r["d"],
-                                   "SERVICE" if key == "service" else "CIRCULATION", poly=r.get("poly"), net=r.get("area"))
-        else:
+        for key, nm in (("hall", "Hall"), ("entry", "Entrance"), ("service", "Services")):
+            if r := plan.get(key):
+                fac.make_space(storey, elev, f"L{i + 1} {nm}", nm, r["cx"], r["cy"], r["w"], r["d"],
+                               "SERVICE" if key == "service" else "CIRCULATION", poly=r.get("poly"), net=r.get("area"))
+        if not (plan.get("walkup") or plan.get("compact")):
             fac.make_space(storey, elev, f"L{i + 1} Corridor", "Corridor", 0.0, 0.0, fw - floor_layout.EXT_WALL,
                            plan["corridor_w"], "CIRCULATION")
         walls = [fac.add_planar("IfcWall", storey, elev, *w, 1.0, floor_layout.PARTITION, fac.f2f,
@@ -560,9 +560,12 @@ def _floor_envelope(fac: _ElementFactory, storey, elev, fw, fd, wwr, plan=None):
         if party:
             continue
         spans = [(x1, x2)]
-        if blind and y1 < 0 and (entry := plan["entry"]):
+        if plan and y1 < 0 and y1 == y2 and (entry := plan.get("entry")):
             fac.add_door(wall, elev, entry["cx"], y1, "Street door")
-            if plan.get("compact"):
+            if not blind:                                  # no glass across the lobby and the service room
+                ends = [v for r in (entry, plan["service"]) for v in r["front"]]
+                spans = [(x1, min(ends)), (max(ends), x2)]
+            elif plan.get("compact"):
                 rooms = [*plan["units"], *([plan["service"]] if plan["service"] else [])]
                 spans = [r["front"] for r in rooms if r["cy"] - r["d"] / 2 < -hd + 0.2 and "front" in r]
             else:
@@ -608,6 +611,14 @@ def _floor_core(fac: _ElementFactory, storey, elev, i, fw, fd, bay, lat_core, co
     if plan is not None:                    # the stair and lift open onto the corridor
         for x, nm in ((stair1["cx"], "Stair 1 door"), (lift["cx"], "Elevator door")):
             fac.add_door(core_walls[0], elev, x, ccy - half_d, f"L{i + 1} {nm}", wall_t)
+    # A2 — a SECOND means of egress, placed at the opposite corner from the rear core so the
+    # two stairs are remote (≥⅓-diagonal separation, IBC 1007.1.1) — two code-positioned exits.
+    esx, esy, esd = _open_stair2(fw, fd, cd, end_col)
+    if plan is not None:
+        esx, esy, esd = plan["stair2"]["cx"], plan["stair2"]["cy"], plan["stair2"]["d"]
+    fac.add_box("IfcStair", storey, elev, esx, esy, 2.6, esd, f2f, name="Egress stair 2")
+    if not fac.stubs:
+        return
     fac.add_box("IfcDuctSegment", storey, elev, ccx - half_w + 0.4, ccy + half_d - 0.4,
                 0.5, 0.5, f2f, name="Supply riser")
     fac.add_box("IfcPipeSegment", storey, elev, ccx + half_w - 0.4, ccy + half_d - 0.4,
@@ -625,12 +636,6 @@ def _floor_core(fac: _ElementFactory, storey, elev, i, fw, fd, bay, lat_core, co
         for ty in gridlines(fd, diff_sp):
             fac.add_box("IfcFlowTerminal", storey, elev + f2f - 0.3, tx, ty, 0.4, 0.4, 0.15,
                         predefined="AIRTERMINAL", name="Diffuser")
-    # A2 — a SECOND means of egress, placed at the opposite corner from the rear core so the
-    # two stairs are remote (≥⅓-diagonal separation, IBC 1007.1.1) — two code-positioned exits.
-    esx, esy, esd = _open_stair2(fw, fd, cd, end_col)
-    if plan is not None:
-        esx, esy, esd = plan["stair2"]["cx"], plan["stair2"]["cy"], plan["stair2"]["d"]
-    fac.add_box("IfcStair", storey, elev, esx, esy, 2.6, esd, f2f, name="Egress stair 2")
 
 
 def _floor_walkup(fac: _ElementFactory, storey, elev, i, fd, plan):
@@ -638,6 +643,8 @@ def _floor_walkup(fac: _ElementFactory, storey, elev, i, fd, plan):
     this floor. The stair's walls and door come from the plan."""
     s, f2f = plan["stair"], fac.f2f
     fac.add_box("IfcStair", storey, elev, s["cx"], s["cy"], s["w"], s["d"], f2f, name="Egress stair")
+    if not fac.stubs:
+        return
     x, back = s["cx"] + s["w"] / 2 + floor_layout.PARTITION, s["cy"] + s["d"] / 2
     fac.add_box("IfcDuctSegment", storey, elev, x + 0.25, back - 0.25, 0.5, 0.5, f2f, name="Supply riser")
     fac.add_box("IfcPipeSegment", storey, elev, x + 0.15, back - 0.75, 0.3, 0.3, f2f, name="Plumbing riser")
@@ -661,6 +668,8 @@ def _floor_compact(fac: _ElementFactory, storey, elev, i, fd, plan, col_side):
                 predefined="ELEVATOR", name="Elevator")
     for x, y in plan["columns"]:
         fac.add_column(storey, elev, x, y, side=col_side)
+    if not fac.stubs:
+        return
     r = plan["riser"]
     x, y = r["cx"] - r["w"] / 2, r["cy"] - r["d"] / 2
     fac.add_box("IfcDuctSegment", storey, elev, x + 0.25, y + 0.25, 0.5, 0.5, f2f, name="Supply riser")
@@ -672,6 +681,85 @@ def _floor_compact(fac: _ElementFactory, storey, elev, i, fd, plan, col_side):
                   (fd / 2 - 2.0 if u["cy"] + u["d"] / 2 > fd / 2 - 0.2 else -fd / 2 + 2.0)}:
             fac.add_box("IfcFlowTerminal", storey, elev + f2f - 0.3, sum(u["front"]) / 2, y, 0.4, 0.4, 0.15,
                         predefined="AIRTERMINAL", name="Diffuser")
+
+
+#: systems_layout kind -> (IFC class of its runs, their type, the system's name, its type, what the runs are made of)
+_SYSTEMS = {"fire": ("IfcPipeSegment", "RIGIDSEGMENT", "Sprinklers", "FIREPROTECTION", "Black steel"),
+            "power": ("IfcCableCarrierSegment", "CONDUITSEGMENT", "Electric feeders", "ELECTRICAL", "Steel conduit"),
+            "refrigerant": ("IfcPipeSegment", "RIGIDSEGMENT", "Heat pump lines", "REFRIGERATION", "Insulated copper"),
+            "cold": ("IfcPipeSegment", "RIGIDSEGMENT", "Cold water", "DOMESTICCOLDWATER", "Copper"),
+            "hot": ("IfcPipeSegment", "RIGIDSEGMENT", "Hot water", "DOMESTICHOTWATER", "Insulated copper, hot water"),
+            "air": ("IfcDuctSegment", "RIGIDSEGMENT", "Fresh air and exhaust", "VENTILATION", "Galvanised steel, round"),
+            "supply": ("IfcDuctSegment", "RIGIDSEGMENT", "Heating and cooling", "AIRCONDITIONING", "Insulated galvanised steel"),
+            "drain": ("IfcPipeSegment", "RIGIDSEGMENT", "Drains", "WASTEWATER", "Cast iron")}
+_GEAR_TYPES = {"IfcFireSuppressionTerminal": "SPRINKLER", "IfcElectricDistributionBoard": "DISTRIBUTIONBOARD",
+               "IfcAirTerminal": "GRILLE", "IfcUnitaryEquipment": "SPLITSYSTEM", "IfcElectricAppliance": "FREESTANDINGWATERHEATER"}
+
+
+def _systems(model, body, storeys, s):
+    """The runs and gear of a `systems_layout.design`. There are thousands, so entities are written directly and share
+    profiles, directions and property sets, and each storey and system gets one relation for all of its members."""
+    import ifcopenshell.guid
+    new, make = ifcopenshell.guid.new, model.create_entity
+    ways = {k: make("IfcDirection", v) for k, v in {"x": (1.0, 0.0, 0.0), "y": (0.0, 1.0, 0.0), "z": (0.0, 0.0, 1.0)}.items()}
+    origin = make("IfcAxis2Placement3D", Location=make("IfcCartesianPoint", (0.0, 0.0, 0.0)))
+    flat = make("IfcAxis2Placement2D", Location=make("IfcCartesianPoint", (0.0, 0.0)), RefDirection=make("IfcDirection", (1.0, 0.0)))
+    profiles: dict[tuple, Any] = {}
+    styles: dict[str, Any] = {}
+    sizes: dict[tuple, list] = {}
+    inside: dict[int, list] = {}
+    members: dict[str, list] = {}
+
+    def profile(key: tuple):
+        if key not in profiles:
+            profiles[key] = (make("IfcCircleProfileDef", ProfileType="AREA", Position=flat, Radius=key[1]) if key[0] == "round" else
+                             make("IfcRectangleProfileDef", ProfileType="AREA", Position=flat, XDim=key[1], YDim=key[2]))
+        return profiles[key]
+
+    def style(kind: str):
+        if kind not in styles:
+            rgb = [int(systems_layout.COLORS[kind][i:i + 2], 16) / 255 for i in (1, 3, 5)]
+            colour = make("IfcColourRgb", Red=rgb[0], Green=rgb[1], Blue=rgb[2])
+            styles[kind] = make("IfcSurfaceStyle", Name=_SYSTEMS[kind][2], Side="BOTH", Styles=[make("IfcSurfaceStyleShading", SurfaceColour=colour, Transparency=0.0)])
+        return styles[kind]
+
+    def solid(cls, name, kind, at, floor, shape, depth, axis="z", ref="x", type_=None):
+        spot = make("IfcAxis2Placement3D", Location=make("IfcCartesianPoint", tuple(float(v) for v in at)), Axis=ways[axis], RefDirection=ways[ref])
+        item = make("IfcExtrudedAreaSolid", SweptArea=profile(shape), Position=origin, ExtrudedDirection=ways["z"], Depth=float(depth))
+        make("IfcStyledItem", Item=item, Styles=[style(kind)])
+        rep = make("IfcShapeRepresentation", ContextOfItems=body, RepresentationIdentifier="Body", RepresentationType="SweptSolid", Items=[item])
+        el = make(cls, GlobalId=new(), Name=name, ObjectPlacement=make("IfcLocalPlacement", RelativePlacement=spot),
+                  Representation=make("IfcProductDefinitionShape", Representations=[rep]))
+        if type_:
+            el.PredefinedType = type_
+        inside.setdefault(floor, []).append(el)
+        members.setdefault(kind, []).append(el)
+        return el
+
+    for r in s["runs"]:
+        cls, type_, name, *_ = _SYSTEMS[r["kind"]]
+        a, b = (r["a"], r["b"]) if sum(r["a"]) <= sum(r["b"]) else (r["b"], r["a"])      # along +x, +y or +z
+        axis = max(range(3), key=lambda k: abs(a[k] - b[k]))
+        shape = ("flat", r["wide"], systems_layout.DUCT_H) if r["wide"] else ("round", r["in"] * systems_layout.IN / 2)
+        # the profile's own x is level, so a flat duct lies flat
+        el = solid(cls, f"{name} {'riser' if axis == 2 else 'run'}", r["kind"], a, r["floor"], shape, math.dist(a, b), "xyz"[axis], "yxx"[axis], type_)
+        sizes.setdefault((round(r["wide"] * 1000) or round(r["in"] * 25.4), "rect" if r["wide"] else "round"), []).append(el)
+    for g in s["gear"]:
+        w, d, h = g["size"]
+        solid(g["cls"], g["name"], g["kind"], g["at"], g["floor"], ("flat", w, d), h, type_=_GEAR_TYPES.get(g["cls"]))
+    for floor, els in inside.items():
+        make("IfcRelContainedInSpatialStructure", GlobalId=new(), RelatedElements=els, RelatingStructure=storeys[floor])
+    for (mm, shape), els in sizes.items():
+        pset = make("IfcPropertySet", GlobalId=new(), Name="Pset_Massing_MEPSizing", HasProperties=[
+            make("IfcPropertySingleValue", Name="NominalSize_mm", NominalValue=make("IfcReal", float(mm))),
+            make("IfcPropertySingleValue", Name="Shape", NominalValue=make("IfcLabel", shape))])
+        make("IfcRelDefinesByProperties", GlobalId=new(), RelatedObjects=els, RelatingPropertyDefinition=pset)
+    for kind, els in members.items():
+        _, _, name, type_, material = _SYSTEMS[kind]
+        stuff = make("IfcMaterial", Name=material, Category="services")
+        make("IfcRelAssociatesMaterial", GlobalId=new(), RelatedObjects=els, RelatingMaterial=stuff)
+        system = make("IfcDistributionSystem", GlobalId=new(), Name=name, PredefinedType=type_)
+        make("IfcRelAssignsToGroup", GlobalId=new(), RelatedObjects=els, RelatingGroup=system)
 
 
 def _parking_storey(model, fac: _ElementFactory, building, fw, fd, n, parcel_polygon):
@@ -714,7 +802,7 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
                  envelope: bool = False, wwr: float = 0.4, core: bool = False,
                  unit_layout: str = "grid", members: dict | None = None,
                  parking: int = 0, parcel_polygon: list | None = None, rooms: bool = False,
-                 foundation: dict | None = None) -> str:
+                 foundation: dict | None = None, systems: dict | None = None) -> str:
     """Write an IFC4 model: site → building → one storey + slab per level. Each floor gets either a
     single floor-plate space, or — with `units=True` — the floor subdivided into per-unit IfcSpaces
     (the proforma's unit count), so areas/COBie/rent are grounded in real apartments. With
@@ -724,6 +812,7 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
     `rooms=True` lays out each planned apartment (`room_layout`): partitions, doors, baths and a kitchen counter.
     `foundation` is a `foundation_layout.design`: its footings, walls and pit go on the first level, a roof, parapet
     and bulkheads on the last, so the number of storeys stays the number of floors.
+    `systems` is a `systems_layout.design`: its pipes, ducts, feeders and gear take the place of the stand-in risers and mains.
     `parking` stalls go on a Site Parking storey, packed into `parcel_polygon` when given.
 
     This function only orchestrates: each feature block lives in its own `_floor_*` helper over a
@@ -786,10 +875,13 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
                                                                 cy + d / 2 + t) if core else None)
     if rooms and plans[0] is not None:
         plans = [room_layout.add_rooms(p, columns) for p in plans]
+    storeys = []
+    fac.stubs = not systems
     for i in range(floors):
         elev = i * f2f
         storey = ifcopenshell.api.run("root.create_entity", model, ifc_class="IfcBuildingStorey",
                                       name=f"Level {i + 1}")
+        storeys.append(storey)
         storey.Elevation = elev
         ifcopenshell.api.run("aggregate.assign_object", model, products=[storey], relating_object=building)
         _floor_spaces(fac, storey, elev, i, fw, fd, grid[i], plans[i])
@@ -821,6 +913,8 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
     from . import material_layers, materials
     materials.apply_palette(model)               # real IFC materials + surface colours (M1)
     material_layers.apply_layer_sets(model)      # Revit-style layered assemblies on walls/slabs/roofs (M3)
+    if systems:                                  # after the palette: each system has a colour of its own
+        _systems(model, body, storeys, systems)
     stamp_conformance(model, name)   # units + header the implementer agreements expect
     model.write(out_path)
     return out_path
