@@ -6,7 +6,7 @@ import { HttpError } from "../api/httpCore";
 import type { NycLot } from "../api/types";
 
 vi.mock("./model3d", () => ({ mountModel: () => () => undefined }));
-import { drawFloor, drawKey, drawLot, drawSite, lyingDown, systemsKey } from "./draw";
+import { drawFloor, drawKey, drawLot, drawSite, liftWords, lyingDown, steelSlider, systemsKey } from "./draw";
 import { mountStart } from "./start";
 
 const ROOMS: Pick<StartUnit, "baths" | "rooms" | "partitions" | "fixtures"> = {
@@ -288,6 +288,26 @@ describe("start page", () => {
     press("Pipes and ducts");
     [...root.querySelectorAll<HTMLButtonElement>(".st-picks button")][1]!.click();
     expect(root.querySelector(".st-draw")!.textContent).toContain("no pipes and ducts");
+  });
+
+  it("puts the steel up one lift at a time, and only offers it for a steel building", async () => {
+    const steel: NonNullable<StartOption["steel"]> = { days: 4, notes: ["The frame: 80 tons"], needs: ["Two bolts wrench-tight"], unknown: ["Fireproofing"], marks: ["C1, W10x49", "G1, W16x31"],
+      lifts: [[0, 0, 0, 0, 0, 0, 7, 0.25, 0.25, 550, 26, 1], [1, 0, 0, 3, 6, 0, 3, 0.4, 0.14, 280, 24, 3]],
+      steps: [{ from: 0, to: 1, zone: 1, what: "floor 2", crane: [0, -18] }, { from: 1, to: 2, zone: 2, what: "the roof", crane: [5, -18] }] };
+    expect(liftWords(steel, 0)).toContain("No steel is up yet");
+    expect(liftWords(steel, 2)).toBe("Day 3, zone 2, the roof. Lift 2 of 2: girder G1, W16x31, 620 lb, 79 ft from the crane.");
+    const show = vi.fn(), { node, stop } = steelSlider(steel, show), bar = node.querySelector("input")!, play = node.querySelector("button")!;
+    expect(show).toHaveBeenLastCalledWith(2);
+    bar.value = "1"; bar.dispatchEvent(new Event("input")); expect(show).toHaveBeenLastCalledWith(1);
+    vi.useFakeTimers(); play.click(); expect(play.textContent).toBe("Pause"); vi.advanceTimersByTime(250);
+    expect(show).toHaveBeenLastCalledWith(2); expect(play.textContent).toBe("Play"); stop(); vi.useRealTimers();
+    const { root, api, send, fill } = mount({ startOptions: vi.fn().mockResolvedValue({ options: [option({ steel }), option()], reason: null }) });
+    root.querySelectorAll<HTMLInputElement>("input[name=frame]")[1]!.click(); fill(); send();
+    await vi.waitFor(() => expect(root.textContent).toContain("The frame: 80 tons"));
+    expect(vi.mocked(api.startOptions).mock.calls[0]![0].steel).toBe(true);
+    const tab = root.querySelector<HTMLButtonElement>("[data-view=steel]")!; expect(tab.hidden).toBe(false); tab.click();
+    [...root.querySelectorAll<HTMLButtonElement>(".st-picks button")][1]!.click();
+    expect(tab.hidden).toBe(true); expect(root.querySelector("[data-view=model]")!.getAttribute("aria-pressed")).toBe("true");
   });
 
   it("draws the lot and the floor from the numbers", () => {

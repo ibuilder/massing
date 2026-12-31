@@ -18,6 +18,8 @@ import zipfile
 from pathlib import Path
 from typing import Any
 
+from fastapi import HTTPException
+
 M2_TO_SF = 10.7639
 #: Net apartment sizes the page plans to, by bedroom count (m2).
 SIZE_BY_BEDS = {0: 42.0, 1: 60.0, 2: 85.0, 3: 105.0}
@@ -188,7 +190,12 @@ def _candidate(base: dict, avg_m2: float, rents: Rents) -> dict[str, Any] | None
             return None
     elif not metrics["units"]:
         return None
-    rec = _structure_and_units(metrics, body.model_copy(update={"systems": False}))      # routed once the three are picked
+    try:
+        rec = _structure_and_units(metrics, body.model_copy(update={"systems": False}))      # routed once the three are picked
+    except HTTPException:
+        if body.steel:                                     # too much for the steel sections there are
+            return None
+        raise
     if body.jurisdiction == "nyc":
         from .nyc_code_screen import most_homes
         if metrics["units"] > most_homes(metrics["lot_area_exact_m2"], metrics["far"]):
@@ -251,7 +258,7 @@ def _walkups(base: dict, want: dict, size: float, rents: Rents) -> list[dict]:
     for shape in _shapes(base, min(top, want.get("floors") or top), want.get("floors"), 0.0):
         for avg in sorted({size, 45.0, 75.0, 110.0}):
             # windows only at the two ends, so they are taller there: a room is as deep as the apartment
-            c = _candidate({**shape, "unit_layout": "walkup", "frame": False, "wwr": 0.5}, avg, rents)
+            c = _candidate({**shape, "unit_layout": "walkup", "frame": False, "steel": False, "wwr": 0.5}, avg, rents)
             if c:
                 found.setdefault(_same(c["metrics"]), c)
     return list(found.values())
@@ -269,14 +276,15 @@ def _compacts(base: dict, want: dict, size: float, rents: Rents) -> list[dict]:
     for shape in _shapes(base, min(top, want.get("floors") or top), want.get("floors"), 16.0):
         for avg in sorted({size, 38.0, 45.0, 60.0, 75.0, 90.0}):
             # all the daylight comes in at the two ends, so those walls get taller windows than usual
-            c = _candidate({**shape, "unit_layout": "compact", "frame": False, "wwr": 0.5}, avg, rents)
+            c = _candidate({**shape, "unit_layout": "compact", "frame": False, "steel": False, "wwr": 0.5}, avg, rents)
             if c:
                 found.setdefault(_same(c["metrics"]), c)
     return list(found.values())
 
 
 def options(base: dict, want: dict, rent_psf: float, rent_by_beds: dict[str, float] | None = None) -> list[dict[str, Any]]:
-    """Up to three buildings that differ in something a person can see. Fewer when the lot allows fewer."""
+    """Up to three buildings that differ in something a person can see. Fewer when the lot allows fewer. `base["steel"]`
+    makes the corridor buildings steel; the narrow kinds have no frame."""
     rents = (rent_psf, rent_by_beds or {})
     base = {**base, "use_type": "residential", "units": True, "core": True, "envelope": True, "frame": True,
             "rooms": True, "unit_layout": "corridor", "walls_inside_lot": True, "systems": True,
@@ -339,6 +347,7 @@ def options(base: dict, want: dict, rent_psf: float, rent_by_beds: dict[str, flo
     for o in out:
         c = o["_c"]
         c["body"] = c["body"].model_copy(update={"logistics": True})
+        c["metrics"]["steel_asked"] = bool(base.get("steel"))
         add_logistics(c["metrics"], c["plans"], c["rec"], c["body"])
         add_systems(c["metrics"], c["plans"], c["rec"], c["body"])
     more = base["lot_depth"] - base["front_setback"] - base["rear_setback"] > MAX_BAR_M + 0.5
@@ -369,6 +378,11 @@ def _notes(metrics: dict, kept_shallow: bool = False, layout: str = "corridor", 
         if f["at_lot_line"]:
             out.append("The foundation runs along the lot line. Survey the neighbors' foundations first: digging beside "
                        "them can mean shoring or underpinning.")
+    if s := metrics.get("steel"):
+        out.append(f"Steel frame: {s['tons']:g} tons, sized for weight alone, with the concrete core bracing it. An engineer has to design it. "
+                   "The building cost per square foot is the one you gave, whatever the frame.")
+    elif metrics.get("steel_asked"):
+        out.append("You asked for steel. This narrow layout stands on its side walls, with no frame to make of steel.")
     if layout == "compact":
         out.append("One stair and an elevator serve the building. New York allows that up to six stories and 2,000 sq ft "
                    "a floor in fire-resistant construction. The building department has to confirm it." if stairs == 1 else
@@ -415,7 +429,7 @@ def _public(key: str, title: str, c: dict, kept_shallow: bool) -> dict[str, Any]
     from aec_data import room_layout  # type: ignore
     from aec_data.floor_layout import outline  # type: ignore
 
-    from . import site_sheet, systems_sheet
+    from . import site_sheet, steel_sheet, systems_sheet
     m, body = c["metrics"], c["body"]
     walkup, compact = body.unit_layout == "walkup", body.unit_layout == "compact"
     stairs = len(c["plans"][0]["stairs"]) if compact else 1 if walkup else 2
@@ -451,6 +465,7 @@ def _public(key: str, title: str, c: dict, kept_shallow: bool) -> dict[str, Any]
         **({"ground_use": m["ground_use"], "commercial_sf": round(m["commercial_m2"] * M2_TO_SF),
             "commercial_rent_year": a["operations"]["other_income_annual"],
             "ground_floor_height_m": m.get("ground_floor_to_floor")} if m.get("ground_use") else {}),
+        "steel": steel_sheet.page(m["steel"], m["erection"]) if m.get("steel") else None,
         "cost": _plain(su.get("total_uses")), "equity": _plain(su.get("equity")), "rent_year": a["operations"]["potential_rent_annual"],
         # worth more than it costs only when the income beats the cap rate a buyer would pay
         "pencils": bool((r.get("yield_on_cost") or 0) > body.exit_cap), "exit_cap": body.exit_cap,
@@ -461,6 +476,9 @@ def _public(key: str, title: str, c: dict, kept_shallow: bool) -> dict[str, Any]
 
 
 # --- the package -------------------------------------------------------------
+STEEL_READ_ME = """  steel-erection.txt   The order the steel goes up in, step by step, and what has to be true first.
+  steel-lifts.csv      Every piece: when it is lifted, its weight and how far from the crane. Sheet S-102 shows the zones.
+"""
 READ_ME = """{name}
 
 What is in here
@@ -472,7 +490,7 @@ What is in here
   site-logistics.txt   How it goes up: fence, sidewalk shed, concrete pump, crane, and the permits to get.
   fire-and-utilities.txt  Fire truck, hydrant and roof access, and first sizes for water, sewer, stormwater and electric.
   building-systems.txt Pipes, sprinklers, ducts and feeders: what is drawn and what is not.
-  footings.csv         Size, depth and load of each footing, for soil nobody has tested yet.
+{steel}  footings.csv         Size, depth and load of each footing, for soil nobody has tested yet.
   trade-scopes/        A draft scope of work for each trade.
   decide-first.txt     What nobody has decided yet, and what the model could not know.
 
@@ -575,7 +593,7 @@ def package(body: Any, name: str) -> bytes:
     from aec_data import drawings  # type: ignore
     from aec_data.massing import compute_massing  # type: ignore
 
-    from . import scope_docx, site_sheet, systems_sheet, trade_scopes
+    from . import scope_docx, site_sheet, steel_sheet, systems_sheet, trade_scopes
     from .routers.generate import (
         _proforma_seed,
         _structure_and_units,
@@ -619,6 +637,8 @@ def package(body: Any, name: str) -> bytes:
             "date": "NOT FOR CONSTRUCTION", "drawn_by": "Massing"}, page="A3", cols=cols, fmt="pdf")))
     writer.append(io.BytesIO(site_sheet.pdf(metrics["logistics"], name)))
     writer.append(io.BytesIO(site_sheet.service_pdf(metrics["services"], name)))
+    if metrics.get("steel"):
+        writer.append(io.BytesIO(steel_sheet.pdf(metrics["steel"], metrics["erection"], metrics["logistics"]["shapes"], name)))
     for sheet in systems_sheet.pdfs(metrics["systems"], plans, metrics["plate_w"], metrics["plate_d"], name):
         writer.append(io.BytesIO(sheet))
     sheets = io.BytesIO()
@@ -627,11 +647,14 @@ def package(body: Any, name: str) -> bytes:
     decide = [*trade_scopes.decisions(facts), *_notes(metrics, layout=body.unit_layout, stairs=len(plans[0]["stairs"]) if compact else 2)]
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
-        z.writestr("README.txt", READ_ME.format(name=name))
+        z.writestr("README.txt", READ_ME.format(name=name, steel=STEEL_READ_ME if metrics.get("steel") else ""))
         z.writestr("model.ifc", ifc)
         z.writestr("drawings.pdf", sheets.getvalue())
         z.writestr("site-logistics.txt", site_sheet.text(metrics["logistics"]))
         z.writestr("fire-and-utilities.txt", site_sheet.service_text(metrics["services"]))
+        if metrics.get("steel"):
+            z.writestr("steel-erection.txt", steel_sheet.text(metrics["steel"], metrics["erection"]))
+            z.writestr("steel-lifts.csv", steel_sheet.lifts_csv(metrics["erection"]))
         z.writestr("building-systems.txt", systems_sheet.text(metrics["systems"], body.jurisdiction == "nyc"))
         z.writestr("footings.csv", _footings(metrics["foundation"]))
         if "returns" in pf:

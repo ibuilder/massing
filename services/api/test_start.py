@@ -302,6 +302,33 @@ with TestClient(app) as c:
     assert len(PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages) == 8 + len(mixed["layouts"])
     assert building_facts(ifcopenshell.file.from_string(z.read("model.ifc").decode()))["units"] == mixed["units"]
 
+    # --- the same lot in steel: the frame in the model is the one the lift list puts up, piece by piece
+    made = c.post("/start/options", json={**LOT, "units": 24, "avg_unit_m2": 85, "steel": True}).json()["options"]
+    s = next(x for x in made if x["steel"])
+    assert not any(x["steel"] for x in opts) and any(n.startswith("Steel frame:") for n in s["notes"]), s["notes"]
+    z = zipfile.ZipFile(io.BytesIO(c.post("/start/package", json={"request": s["request"]}).content))
+    assert "steel-lifts.csv" in z.read("README.txt").decode() and "S-102" in " ".join(p.extract_text() for p in PdfReader(io.BytesIO(z.read("drawings.pdf"))).pages)
+    said = z.read("steel-erection.txt").decode()
+    assert all(n in said for n in (*s["steel"]["notes"], *s["steel"]["needs"], *s["steel"]["unknown"])), said
+    rows = [ln.split(",") for ln in z.read("steel-lifts.csv").decode().splitlines()[1:]]
+    model = ifcopenshell.file.from_string(z.read("model.ifc").decode())
+    iron = {e.Tag: e for e in [*model.by_type("IfcBeam"), *model.by_type("IfcColumn")] if e.Tag}
+    assert len(rows) == len(s["steel"]["lifts"]) == len(iron) and {r[5] for r in rows} == set(iron)
+    assert [ln[11] for ln in s["steel"]["lifts"]] == [int(r[1]) for r in rows], "the page and the list give a lift different days"
+    assert [int(r[0]) for r in rows] == list(range(1, len(rows) + 1))
+    for r in rows[::9]:                                      # the right section, the right size and the right way up
+        e = iron[r[5]]
+        shape = ifcopenshell.geom.create_shape(world, e)
+        v = list(shape.geometry.verts)
+        box = sorted(max(v[k::3]) - min(v[k::3]) for k in range(3))
+        assert abs(box[2] / 0.3048 - float(r[8])) < 0.1 and e.Name.startswith(r[7]), (r, box)
+        facts = ifcopenshell.util.element.get_pset(e, "Pset_Massing_Erection")
+        assert facts["LiftNumber"] == int(r[0]) and facts["WorkingDay"] == int(r[1]) and facts["Section"] == r[7], (r, facts)
+        if e.is_a("IfcBeam"):
+            assert max(v[2::3]) - min(v[2::3]) > 0.29, (r, "a beam lying on its side")
+    assert building_facts(model)["steel_frame"] and "cross a steel beam" in z.read("building-systems.txt").decode()
+    assert c.post("/start/package", json={"request": {**walk["request"], "steel": True}}).status_code == 200, "a walk-up has no frame to make of steel"
+
     # --- only what the page can offer, so the route is not a way to order an enormous model
     for bad in ({"height_limit": None}, {"height_limit": 500}, {"lot_width": 900}, {"far": 40}, {"avg_unit_m2": 1},
                 {"bay_m": 0.5}, {"floor_to_floor": 0.5}, {"shape": "dome"},

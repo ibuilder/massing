@@ -24048,6 +24048,11 @@ export interface components {
              */
             frame: boolean;
             /**
+             * Steel
+             * @default false
+             */
+            steel: boolean;
+            /**
              * Bay M
              * @default 7.5
              */
@@ -24530,6 +24535,11 @@ export interface components {
             };
             /** Exit Cap */
             exit_cap: number;
+            /**
+             * Steel
+             * @default false
+             */
+            steel: boolean;
         };
         /**
          * StructureIn

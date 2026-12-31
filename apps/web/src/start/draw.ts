@@ -1,6 +1,6 @@
 /** Two measured drawings for the start page: the lot with its limits, and the planned floor.
  *  Everything is in feet or metres straight from the numbers, so a drawing cannot disagree with them. */
-import type { SiteShape, StartFloor, StartOption } from "../api/entitlements";
+import type { SiteShape, StartFloor, StartOption, SteelPlan } from "../api/entitlements";
 
 const NS = "http://www.w3.org/2000/svg";
 const INK = "#15303f", RED = "#a93119", TRACE = "#f6e7a6";
@@ -83,6 +83,38 @@ export function systemsKey(key: [string, string, string][], show: (kind: number,
     row.append(b); list.append(row);
   });
   return list;
+}
+
+const KIND = ["column", "girder", "beam", "filler beam"];
+
+/** What has happened after `n` lifts, in words. */
+export function liftWords(s: SteelPlan, n: number): string {
+  if (!n) return "The footings and the concrete core are ready. No steel is up yet.";
+  const i = n - 1, l = s.lifts[i]!, step = s.steps.find((t) => i >= t.from && i < t.to)!;
+  return `Day ${l[11]}, zone ${step.zone}, ${step.what}. Lift ${n} of ${s.lifts.length}: ${KIND[l[0]!]} ${s.marks[i]}, `
+    + `${(Math.round(l[9]! * 0.22046) * 10).toLocaleString()} lb, ${Math.round(l[10]! * M_TO_FT)} ft from the crane.`;
+}
+
+/** The slider that puts the steel up, one lift at a time. `stop` ends the playing. */
+export function steelSlider(s: SteelPlan, show: (n: number) => void): { node: HTMLElement; stop: () => void } {
+  const node = document.createElement("div"), said = document.createElement("p"), bar = document.createElement("input"), play = document.createElement("button"), row = document.createElement("div");
+  node.className = "st-steel"; row.className = "st-steel-row"; said.className = "st-hint"; play.type = "button";
+  bar.type = "range"; bar.min = "0"; bar.max = String(s.lifts.length); bar.setAttribute("aria-label", "Steel lifted so far");
+  let timer = 0;
+  const set = (n: number) => { bar.value = String(n); said.textContent = liftWords(s, n); bar.setAttribute("aria-valuetext", said.textContent); show(n); };
+  const stop = () => { window.clearInterval(timer); timer = 0; play.textContent = "Play"; };
+  play.onclick = () => {
+    if (timer) { stop(); return; }
+    if (Number(bar.value) >= s.lifts.length) set(0);
+    play.textContent = "Pause";
+    timer = window.setInterval(() => {                       // about fifteen seconds for the whole frame, whatever its size
+      const n = Math.min(s.lifts.length, Number(bar.value) + Math.max(1, Math.round(s.lifts.length / 150)));
+      set(n); if (n >= s.lifts.length) stop();
+    }, 100);
+  };
+  bar.oninput = () => { stop(); set(Number(bar.value)); };
+  row.append(play, bar); node.append(row, said); stop(); set(s.lifts.length);
+  return { node, stop };
 }
 
 /** The lot and the street in front, street at the bottom: how the building goes up, or, with a `key` for its lines, what reaches it. */

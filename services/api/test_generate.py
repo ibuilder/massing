@@ -63,6 +63,16 @@ with TestClient(app) as c:  # context manager triggers startup -> create tables
         r = c.post(f"/projects/{lp}/generate/massing", json={**whole, lacks: False})
         assert r.status_code == 422 and "Building systems need" in r.text, (lacks, r.status_code, r.text[:200])
 
+    # --- a steel frame: with a plan for putting it up, and refused where nothing would brace it or hold it
+    r = c.post(f"/projects/{lp}/generate/massing", json={**ask, "steel": True})
+    assert r.status_code == 200, r.text[:300]
+    got = r.json()["metrics"]
+    assert got["structure"]["system"].startswith("Steel frame") and got["steel"]["tons"] > 5 and "pieces" not in got["steel"], got["steel"]
+    assert got["erection"]["days"] >= 1 and "lifts" not in got["erection"], got["erection"]
+    for lacks in ({"core": False}, {"frame": False}, {"units": False}, {"use_type": "commercial"}, {"unit_layout": "walkup"}):
+        r = c.post("/generate/massing/preview", json={**ask, "steel": True, **lacks})
+        assert r.status_code == 422 and "steel frame" in r.text, (lacks, r.status_code, r.text[:200])
+
     from aec_api import logistics
     old = [{"id": "old", "kind": "crane", "radius": 9, "position": [3, 0, 7]}]
     assert logistics.resources_of({"resources": old})[0]["position"] == [3, 7, 0]

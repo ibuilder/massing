@@ -118,7 +118,7 @@ TESTS = ["test_provenance_report", "test_provenance_estimate_leg", "test_answers
 DATA_DIR = HERE.parent / "data"
 DATA_TESTS = ["test_analysis", "test_families", "test_floor_layout", "test_ground_layout", "test_massing",
               "test_walkup_layout", "test_compact_layout", "test_room_layout", "test_foundation_layout",
-              "test_site_logistics", "test_systems_layout", "test_site_services"]
+              "test_site_logistics", "test_systems_layout", "test_steel_erection", "test_site_services"]
 
 
 def manifest_problems(tests: list[str] | None = None,
