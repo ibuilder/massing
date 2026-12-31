@@ -65,6 +65,11 @@ than one page holds, the list says how many there are in total rather than showi
 **Changed:** the files on an issue now come back newest-first and capped, with the issue's real total beside them. They
 previously came back in no particular order and without a limit, so the same issue could list its photos differently on
 two requests.
+### LOT-STALE — a second lot no longer borrows the first one's zoning
+
+**Fixed:** in **Generate from zoning**, looking up a New York lot with no usable floor area ratio left the form's starting 3.0, or
+the last lot's figure, in the box, and the estimate used it. The box is now emptied, and the estimate asks for a ratio before it
+runs. Coverage and rear yard taken from an earlier lot go back to the form's starting values.
 
 ### NYC-ZERO — a zero the city means is no longer read as a blank
 
@@ -73,7 +78,7 @@ ratio was "recorded". It now says that district allows none. A park or a lot wit
 
 **Fixed in `packages/nyc-open-data`:** the same zero comes back as 0 instead of empty, and a building with no recorded size no
 longer shows a built ratio of 0. Searches near a point return every street and building instead of stopping at a limit. A reply
-cut off midway is retried, then reported against that one feed, instead of ending the whole `site` lookup. The command line
+cut off midway is retried. If it still fails, `site` names that section and carries on, unless it was the lot itself. The command line
 takes short lot numbers such as `2-3334-42`. A minimum sale price with cents is no longer rounded down.
 
 ### NYC-OPEN-DATA — the city data connectors are a package anyone can use

@@ -82,6 +82,7 @@ export function renderMassingTab(root: HTMLElement, ctx: MassingTabCtx): void {
   // so the recorded area is dropped rather than left contradicting what is on screen.
   let nycLotArea: number | null = null;
   let isNyc = false;
+  const fromLot = new Set<string>();     // boxes the last looked-up lot filled
   host.appendChild(nycLotControl({ api: ctx.api, useType: () => useSel.value as "residential" | "commercial" }, (l) => {
     const { lot_area, ...shown } = l.massing_inputs;
     for (const [key, v] of Object.entries(shown)) {
@@ -89,10 +90,17 @@ export function renderMassingTab(root: HTMLElement, ctx: MassingTabCtx): void {
       if (inp && !inp.disabled) inp.value = String(v);
     }
     // Blank what this lot does not supply: a previous lot's figure left behind would be sized with this one's.
-    for (const key of ["lot_width", "lot_depth", "height_limit"] as const) {
+    for (const key of ["lot_width", "lot_depth", "height_limit", "far"] as const) {
       const inp = inputs[key];
       if (shown[key] === undefined && inp && !inp.disabled) inp.value = "";
     }
+    // Coverage and yards have a usable starting value, so those go back to it instead.
+    for (const [, key, def] of fields) {
+      const inp = inputs[key];
+      if (fromLot.has(key) && inp && !inp.disabled && inp.value !== "" && !(key in shown)) inp.value = String(def);
+    }
+    fromLot.clear();
+    for (const key of Object.keys(shown)) fromLot.add(key);
     nycLotArea = lot_area ?? null;
     isNyc = true;
   }));
@@ -215,6 +223,8 @@ export function renderMassingTab(root: HTMLElement, ctx: MassingTabCtx): void {
       if (key === "height_limit") { p.height_limit = isNaN(v) || v <= 0 ? null : v; }
       else if (!isNaN(v)) (p as Record<string, unknown>)[key] = v;
     }
+    // Left out, the server would size the building on a ratio of its own that is not on screen.
+    if (!p.far || p.far <= 0) throw new Error("Enter the FAR (floor area ratio) first.");
     p.frame = frameChk.checked;
     p.units = unitChk.checked;
     p.envelope = envChk.checked;

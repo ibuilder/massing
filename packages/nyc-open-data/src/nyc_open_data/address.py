@@ -17,8 +17,8 @@ _ORDINAL = {"FIRST": "1", "SECOND": "2", "THIRD": "3", "FOURTH": "4", "FIFTH": "
 def normalize_bbl(value: str | int) -> str:
     """`2-03334-0042`, `2033340042` or `2033340042.00000000` to ten digits: borough, block, lot."""
     text = re.sub(r"\.0*$", "", str(value).strip())
-    parts = re.fullmatch(r"([1-5])[-/ ](\d{1,5})[-/ ](\d{1,4})", text)
-    digits = f"{parts[1]}{int(parts[2]):05d}{int(parts[3]):04d}" if parts else text
+    parts = re.fullmatch(r"([1-5])([-/ ])(\d{1,5})\2(\d{1,4})", text)
+    digits = f"{parts[1]}{int(parts[3]):05d}{int(parts[4]):04d}" if parts else text
     if not re.fullmatch(r"[1-5]\d{9}", digits):
         raise ValueError("a BBL is 10 digits: borough 1-5, then a 5-digit block and a 4-digit lot")
     return digits

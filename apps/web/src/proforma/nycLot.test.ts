@@ -67,6 +67,26 @@ describe("NYC lot lookup in the massing tab", () => {
     expect(p.lot_depth).toBeUndefined();
   });
 
+  it("never sizes a lot on the last one's zoning", async () => {
+    const t = tab({ lot: lot(), candidates: [] });
+    const box = (l: string) => [...t.root.querySelectorAll("label")].find((x) => x.textContent === l)!.querySelector("input")!;
+    await t.search("201 East 19th St");
+    t.nycLot.mockResolvedValue({ lot: lot({ zoning: ["M1-1"], massing_inputs: { lot_width: 30, lot_depth: 30, lot_area: 900 } }), candidates: [] });
+    await t.search("9 Factory St");
+    expect([box("FAR").value, box("Coverage max").value, box("Rear setback (m)").value]).toEqual(["", "0.6", "6"]);
+    expect(await t.sent()).toBeUndefined();
+    expect(t.root.textContent).toContain("Enter the FAR");
+    box("FAR").value = "1";
+    expect(await t.sent()).toMatchObject({ far: 1, coverage_max: 0.6, rear_setback: 6, lot_area: 900 });
+  });
+
+  it("keeps a coverage typed by hand when a lot does not supply one", async () => {
+    const t = tab({ lot: lot({ massing_inputs: { lot_width: 30, lot_depth: 30, far: 2 } }), candidates: [] });
+    [...t.root.querySelectorAll("label")].find((x) => x.textContent === "Coverage max")!.querySelector("input")!.value = "0.7";
+    await t.search("9 Other St");
+    expect(await t.sent()).toMatchObject({ far: 2, coverage_max: 0.7 });
+  });
+
   it("recognises a BBL", async () => {
     const t = tab({ lot: lot(), candidates: [] });
     await t.search("3-05150-0001");
