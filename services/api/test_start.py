@@ -38,7 +38,8 @@ cafe = read_brief("24 apartments over a café with parking")
 assert cafe["not_drawn"] == ["a ground-floor shop or cafe", "parking"], cafe      # asked for, said back, never dropped
 for text, steel in (("40 apartments in steel", True), ("a steel-framed building", True), ("Steel frame, 5 floors", True), ("20 apartments", False),
                     ("20 apartments, no steel", False), ("concrete, not steel", False), ("concrete instead of steel", False),
-                    ("20 units with steel windows", False)):
+                    ("20 units with steel windows", False), ("40 apartments without a steel frame", False), ("5 floors, not a steel frame", False),
+                    ("we don't want steel", False), ("no more than 5 floors, in steel", True), ("not wood, a steel frame", True)):
     assert read_brief(text)["steel"] is steel, text
 assert read_brief("a hotel")["other_use"] == "hotel" and read_brief("20 apartments")["other_use"] is None
 

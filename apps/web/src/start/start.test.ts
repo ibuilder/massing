@@ -258,7 +258,7 @@ describe("start page", () => {
     fill(); expect(await asked(1)).toBe(true);
     expect(steel.checked).toBe(true); expect(root.textContent).toContain("30 apartments and a steel frame");
     said.mockResolvedValue(brief); expect(await asked(2)).toBeUndefined(); expect(concrete.checked).toBe(true);
-    said.mockResolvedValue({ ...brief, steel: true }); concrete.click(); concrete.dispatchEvent(new Event("change"));
+    said.mockResolvedValue({ ...brief, steel: true }); concrete.click();      // already chosen, so no "change"
     expect(await asked(3)).toBeUndefined(); expect(root.textContent).not.toContain("and a steel frame");
   });
 

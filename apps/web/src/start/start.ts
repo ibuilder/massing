@@ -105,6 +105,7 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
   let framePicked = false;                 // once a person picks a frame here, the sentence no longer sets it
   for (const [name, on] of [["Concrete", false], ["Steel", true]] as const) {
     const label = el("label"), pick = on ? steelToo : concrete; pick.type = "radio"; pick.name = "frame"; pick.checked = !on;
+    pick.addEventListener("click", () => { framePicked = true; });          // clicking the one already chosen fires no "change"
     pick.addEventListener("change", () => { framePicked = true; changed(); }); label.append(pick, name); frames.append(label);
   }
   const submit = el("button", "st-go", "Show buildings"); submit.type = "submit";

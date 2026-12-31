@@ -22,14 +22,15 @@ numeric comparison on them. The query now converts them first.
 Choosing a frame on the form still wins over the sentence.
 
 **Fixed: the steps for running from source did not work.** The home page and the getting-started guide installed a file that
-does not exist, then started the API without the path it needs. Both are corrected, and a test now checks every setup command.
+does not exist, then started the API without the path it needs. Both are corrected, and a test now checks that the
+files, folders and API path in the published setup steps exist.
 
 **Docs:** the user guide explains each tab of the start page, and the capabilities and status pages now include it.
 
 ### VIEWER-LIBS — newer 3D viewer libraries
 
 **Changed:** `@thatopen/components` 3.4.9, `components-front` 3.4.5, `fragments` 3.4.8, `three` 0.186.1 and `web-ifc` 0.0.81 in the app.
-The two server images use the same `fragments` and `web-ifc`, and none of the others. Old and new draw the same elements, triangles and section cut for the same building.
+The two server images pin the same `fragments` and `web-ifc`. Old and new draw the same elements, triangles and section cut for the same building.
 - `web-ifc` skips 0.0.78. Its browser binary did not match its own code, so no IFC file would have opened in the browser, and
   no test would have said so. A new test opens a small IFC file with the binary the app ships.
 - The new `fragments` pulled the whole 3D engine into the first page load, 892 KB instead of 227. The build now keeps it out.
