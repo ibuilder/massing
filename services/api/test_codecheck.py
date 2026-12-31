@@ -77,6 +77,23 @@ big = codecheck.egress_analysis({"b": {"ifc_class": "IfcSpace", "name": "Big",
                                        "qtos": {"Qto_SpaceBaseQuantities": {"NetFloorArea": 10000 * M2}}}})
 assert big["spaces"][0]["load"] == math.ceil(10000 / 150) == 67 and big["spaces"][0]["needs_2_exits"] is True
 
+# a space that names no use takes the building's stated occupancy, and is assumed Business only when there is none either
+import ifcopenshell  # noqa: E402
+import ifcopenshell.api  # noqa: E402
+
+plain = ifcopenshell.file(schema="IFC4")
+bldg = plain.create_entity("IfcBuilding", GlobalId=ifcopenshell.guid.new())
+for nm in ("L1 Unit 01", "Open Office"):
+    sp = plain.create_entity("IfcSpace", GlobalId=ifcopenshell.guid.new(), Name=nm)
+    q = ifcopenshell.api.run("pset.add_qto", plain, product=sp, name="Qto_SpaceBaseQuantities")
+    ifcopenshell.api.run("pset.edit_qto", plain, qto=q, properties={"NetFloorArea": 100.0})
+def _occ():  # noqa: E302
+    return [s["occupancy"] for s in codecheck.egress_from_model(plain)["spaces"]]
+assert _occ() == ["Business (assumed)", "Business"], _occ()
+ps = ifcopenshell.api.run("pset.add_pset", plain, product=bldg, name="Pset_BuildingCommon")
+ifcopenshell.api.run("pset.edit_pset", plain, pset=ps, properties={"OccupancyType": "Residential"})
+assert _occ() == ["Residential", "Business"], _occ()
+
 print("CODECHECK OK - detects occupancy/area/stories; assembly+large+multistory -> sprinklers + assembly "
       "egress + elevator/fire-resistance; small office omits those; R triggers dwelling separation; all "
       "topics carry a real code+section; empty -> no fabrication; endpoint 200. "

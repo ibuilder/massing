@@ -57,11 +57,12 @@ def _edition_factor(label: str, factor: int, edition: int | None) -> int:
     return table.get(int(edition), factor) if table else factor
 
 
-def _occ_factor(text: str, edition: int | None = None) -> tuple[str, int, str]:
-    t = (text or "").lower()
-    for rx, label, factor, basis in _OCC_FACTORS:
-        if re.search(rx, t):
-            return label, _edition_factor(label, factor, edition), basis
+def _occ_factor(text: str, edition: int | None = None, building: str = "") -> tuple[str, int, str]:
+    """`building` is the occupancy the building states, used where the space's own text names no use."""
+    for t in ((text or "").lower(), (building or "").lower()):
+        for rx, label, factor, basis in _OCC_FACTORS:
+            if re.search(rx, t):
+                return label, _edition_factor(label, factor, edition), basis
     label, factor, basis = _DEFAULT_FACTOR
     return label, _edition_factor(label, factor, edition), basis
 
@@ -95,11 +96,11 @@ def _door_width_m(e: dict) -> float | None:
     return None
 
 
-def egress_analysis(elements: dict[str, dict], edition: int | None = None) -> dict[str, Any]:
+def egress_analysis(elements: dict[str, dict], edition: int | None = None, building: str = "") -> dict[str, Any]:
     """Occupant load (IBC 1004) per space + building total, and egress capacity (IBC 1005) vs the
     provided egress-door width. `elements` is the property index {guid: element-dict}. `edition` (an IBC
     year) selects edition-scoped load factors (CODE-2) — e.g. the Business factor is 100 gross ≤2015 vs 150
-    gross ≥2018; None keeps the current-edition default (150)."""
+    gross ≥2018; None keeps the current-edition default (150). `building` is the building's stated occupancy."""
     spaces: list[dict] = []
     by_occ: dict[str, dict] = {}
     total_load, total_area = 0, 0.0
@@ -107,7 +108,7 @@ def egress_analysis(elements: dict[str, dict], edition: int | None = None) -> di
         if e.get("ifc_class") != "IfcSpace":
             continue
         area = _space_area_ft2(e)
-        label, factor, basis = _occ_factor(_space_occupancy(e), edition)
+        label, factor, basis = _occ_factor(_space_occupancy(e), edition, building)
         if area is None:
             spaces.append({"guid": guid, "name": e.get("name"), "occupancy": label,
                            "area_ft2": None, "load": None, "note": "no floor-area quantity"})
@@ -436,4 +437,6 @@ def egress_from_model(model, edition: int | None = None) -> dict[str, Any]:
                 "psets": ue.get_psets(el, psets_only=True),
                 "qtos": ue.get_psets(el, qtos_only=True),
             }
-    return egress_analysis(idx, edition)
+    # several buildings may differ, and nothing here ties a space to its own, so they count only when they agree
+    stated = {str((ue.get_pset(b, "Pset_BuildingCommon") or {}).get("OccupancyType") or "").strip() for b in model.by_type("IfcBuilding")}
+    return egress_analysis(idx, edition, stated.pop() if len(stated) == 1 else "")

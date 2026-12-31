@@ -10,8 +10,11 @@ if os.path.exists("./test_generate_units.db"):
     os.remove("./test_generate_units.db")
 
 import ifcopenshell  # noqa: E402
+import ifcopenshell.util.element as ue  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
+from aec_api import mcp_tools  # noqa: E402
+from aec_api.db import SessionLocal  # noqa: E402
 from aec_api.main import app  # noqa: E402
 from aec_api.routers import generate  # noqa: E402
 
@@ -47,6 +50,25 @@ with TestClient(app) as c:
     # not subdividing: there is nothing drawn to agree with, so the program figure stands untouched
     plain = c.post("/generate/massing/preview", json={**BODY, "units": False}).json()["metrics"]
     assert plain["units"] == gen["metrics"]["units_program"] and "units_program" not in plain, plain
+    # the code check reads the occupancy the generator wrote; only a model that states none is assumed to be offices
+    def check(**over):
+        g = c.post(f"/projects/{pid}/generate/massing", json={**BODY, **over})
+        assert g.status_code == 200, g.text
+        with SessionLocal() as db:
+            return mcp_tools.dispatch(db, "code_violations", {"project_id": pid}), ifcopenshell.open(g.json()["source_ifc"])
+
+    narrow = {"lot_width": 7.62, "lot_depth": 30.48, "rear_setback": 9.14, "coverage_max": 0.8, "core": False}
+    mid = {**narrow, "lot_width": 15.24, "jurisdiction": "nyc"}
+    for over in ({}, {"rooms": True}, {"unit_layout": "grid", "core": False}, {**narrow, "far": 2.0, "unit_layout": "walkup"},
+                 {**mid, "unit_layout": "compact"}):
+        got, model = check(**over)
+        homes = [s for s in got["spaces"] if " Unit " in s["name"]]
+        assert homes and {(s["occupancy"], s["factor"]) for s in homes} == {("Residential", 200)}, (over, homes[:2])
+        assert not [s["name"] for s in got["spaces"] if "assumed" in s["occupancy"]], (over, got["by_occupancy"])
+        assert ue.get_pset(model.by_type("IfcBuilding")[0], "Pset_BuildingCommon")["OccupancyType"] == "Residential", over
+    got, model = check(units=False)
+    assert [o["occupancy"] for o in got["by_occupancy"]] == ["Business (assumed)"], got["by_occupancy"]
+    assert not ue.get_pset(model.by_type("IfcBuilding")[0], "Pset_BuildingCommon"), "no occupancy was given, so none is written"
     # a sliver of coverage must be refused, not planned storey by storey
     r = c.post("/generate/massing/preview", json={"lot_width": 50, "lot_depth": 40, "far": 2, "coverage_max": 1e-6})
     assert r.status_code == 422 and "storeys" in r.text, (r.status_code, r.text[:200])
