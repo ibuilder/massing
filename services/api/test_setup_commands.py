@@ -29,9 +29,10 @@ def problems(block: str) -> list[str]:
                     bad.append(f"the clone makes `massing`, not `{m[1]}`")
                 elif (ROOT / m[1]).is_dir():
                     here = ROOT / m[1]
-            elif not (here / m[2]).is_file() and not (ROOT / m[2]).is_file():
+            elif not (here / m[2]).is_file():
                 bad.append(f"no file {m[2]} in {here.relative_to(ROOT)}")
-        if "aec_api.main:app" in line and "PYTHONPATH" in line and "data/src" not in line:
+        path = re.search(r"PYTHONPATH\s*=\s*(\"[^\"]*\"|'[^']*'|\S+)", line.split(" #")[0])    # what runs, not the comment after it
+        if "aec_api.main:app" in line and path and "data/src" not in path[1]:
             bad.append("the API needs services/data/src on PYTHONPATH as well")
     return bad
 
@@ -41,6 +42,8 @@ assert len(problems("git clone https://x/massing.git && cd Massing\ncd services/
                     "PYTHONPATH=src uvicorn aec_api.main:app")) == 3
 assert not problems("cd services/api\npip install -r requirements.in -r requirements-dev.txt\n"
                     'PYTHONPATH="src:../data/src" uvicorn aec_api.main:app')
+assert len(problems("cd services/api\nPYTHONPATH=src uvicorn aec_api.main:app   # Windows: set PYTHONPATH=src;../data/src")) == 1
+assert len(problems("cd services/api\npip install -r services/api/requirements.in")) == 1
 
 seen, wrong = 0, []
 for page in PAGES:
