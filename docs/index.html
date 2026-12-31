@@ -291,7 +291,7 @@
       <li>Open <b>http://localhost:8080</b>. Optionally seed a demo project.</li>
     </ol>
 <pre><span class="c"># 1. get the code</span>
-git clone https://github.com/ibuilder/massing.git &amp;&amp; cd Massing
+git clone https://github.com/ibuilder/massing.git &amp;&amp; cd massing
 
 <span class="c"># 2. configure (set strong secrets + AEC_RBAC=1 for anything but local dev)</span>
 cp .env.example .env
@@ -324,13 +324,14 @@ docker compose --profile full --profile seed run --rm seed</pre>
 <pre><span class="c"># web viewer (offline; copies WASM automatically)</span>
 cd apps/web &amp;&amp; npm install &amp;&amp; npm run dev          <span class="c"># http://localhost:5173</span>
 
-<span class="c"># backend API (Python 3.11+ preferred)</span>
-cd services/api &amp;&amp; python -m venv .venv &amp;&amp; .venv/Scripts/activate
-pip install -r requirements.txt -r requirements-dev.txt
-PYTHONPATH=src uvicorn aec_api.main:app --reload    <span class="c"># http://localhost:8000</span>
+<span class="c"># backend API (Python 3.12 or newer)</span>
+cd services/api &amp;&amp; python -m venv .venv
+. .venv/bin/activate                                <span class="c"># Windows, in Git Bash: . .venv/Scripts/activate</span>
+pip install -r requirements.in -r requirements-dev.txt
+PYTHONPATH="src:../data/src" uvicorn aec_api.main:app --reload    <span class="c"># http://localhost:8000 (Windows: "src;../data/src")</span>
 
-<span class="c"># run the test gate</span>
-python services/api/run_tests.py</pre>
+<span class="c"># run the test gate, from services/api</span>
+python run_tests.py</pre>
     <p style="color:var(--muted);font-size:14px">Full docs in the repo: the
       <a href="https://github.com/ibuilder/massing#readme">README</a>,
       <a href="https://github.com/ibuilder/massing/blob/main/docs/gc-portal.md">GC portal</a>,
