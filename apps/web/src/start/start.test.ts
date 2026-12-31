@@ -21,6 +21,7 @@ const option = (over: Partial<StartOption> = {}): StartOption => ({
   avg_unit_sf: 823, far_used: 2.25, notes: ["<img src=x>"], plate: [28, 20], floor_height_m: 3.1,
   layouts: [floor(2), floor(1)], layout_of: [0, 0, 0, 1],
   cost: 12_774_705, equity: 5e6, rent_year: 880_000, pencils: false, exit_cap: 0.05, yield_on_cost: 0.0404, irr: 0, equity_multiple: 1,
+  rents: [{ kind: "1BR", units: 12, avg_sf: 700, rent_month: 3150, given: false }, { kind: "2BR", units: 8, avg_sf: 1000, rent_month: 5200, given: true }],
   request: { far: 2.25 }, walkup: false, ...over });
 const brief = { units: 30, floors: null, avg_unit_m2: 85, heard: ["30 apartments"], not_drawn: ["a ground-floor shop or cafe"], other_use: null };
 
@@ -72,6 +73,19 @@ describe("start page", () => {
     expect(root.querySelector(".st-check img")).toBeNull();
   });
 
+  it("sends the rents that were filled in, and stops doubting the rent once every size has one", async () => {
+    const all = option({ id: "most", rents: [{ kind: "2BR", units: 20, avg_sf: 1000, rent_month: 5200, given: true }] });
+    const { root, api, send, fill, type } = mount({ startOptions: vi.fn().mockResolvedValue({ options: [option(), all], reason: null }) });
+    fill(); type("2BR", "$5,200"); send();
+    await vi.waitFor(() => expect(root.textContent).toContain("Yield on cost"));
+    expect(api.startOptions.mock.lastCall![0].rent_by_beds).toEqual({ "2BR": 5200 });
+    expect([...root.querySelectorAll(".st-rents tr")].map((r) => [...r.children].map((c) => c.textContent))).toEqual([
+      ["Type", "Number", "Average size", "Rent a month, each"], ["One-bedroom", "12", "700 sq ft", "$3,150"], ["Two-bedroom", "8", "1,000 sq ft", "$5,200"]]);
+    expect(root.textContent).toContain("Not your numbers yet: land price, building cost, rent and cap rate.");
+    root.querySelectorAll<HTMLButtonElement>(".st-picks button")[1]!.click();
+    expect(root.textContent).toContain("Not your numbers yet: land price, building cost and cap rate.");
+  });
+
   it("packages the option on screen, not the edited form", async () => {
     URL.createObjectURL = vi.fn(() => "blob:x"); URL.revokeObjectURL = vi.fn();
     const { root, api, send, fill, type, press } = mount();
@@ -82,6 +96,30 @@ describe("start page", () => {
     press("Download the package");
     await vi.waitFor(() => expect(root.textContent).toContain("Downloaded:"));
     expect(api.startPackage.mock.lastCall![1]).toEqual({ far: 2.25 });
+  });
+
+  it("says so when something was edited while the buildings were being worked out", async () => {
+    let answer!: (r: unknown) => void;
+    const { root, api, send, fill, type } = mount({ startOptions: vi.fn().mockReturnValue(new Promise((r) => { answer = r; })) });
+    fill(); type("2BR", "5200"); send();
+    await vi.waitFor(() => expect(api.startOptions).toHaveBeenCalled());
+    type("2BR", "6000");
+    answer({ options: [option({ rents: [{ kind: "2BR", units: 20, avg_sf: 1000, rent_month: 5200.5, given: true }] })], reason: null });
+    await vi.waitFor(() => expect(root.textContent).toContain("Yield on cost"));
+    expect(root.textContent).toContain("You changed something");
+    expect(root.querySelector(".st-rents")!.textContent).toContain("$5,200.50");
+  });
+
+  it("asks about the form as it was when the button was pressed", async () => {
+    let read!: (r: unknown) => void;
+    const { root, api, send, fill, type } = mount({ startBrief: vi.fn().mockReturnValue(new Promise((r) => { read = r; })) });
+    fill(); send();
+    await vi.waitFor(() => expect(api.startBrief).toHaveBeenCalled());
+    type("width", "");
+    read(brief);
+    await vi.waitFor(() => expect(root.textContent).toContain("Yield on cost"));
+    expect(api.startOptions.mock.lastCall![0].lot_width).toBeCloseTo(30.48);
+    expect(root.textContent).toContain("You changed something");
   });
 
   it("saves a project, and removes it again when the building can't be made", async () => {

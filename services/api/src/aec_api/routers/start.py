@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import re
 import threading
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -45,6 +45,8 @@ class StartIn(BaseModel):
     land_cost: float = Field(ge=0, le=1e9)
     hard_cost_psf: float = Field(gt=0, le=5000)
     rent_psf_month: float = Field(gt=0, le=100)
+    #: monthly rent for each size somebody has a figure for; the other sizes earn `rent_psf_month` on their area
+    rent_by_beds: dict[Literal["Studio", "1BR", "2BR", "3BR"], Annotated[float, Field(gt=0, le=100_000)]] = Field(default_factory=dict)
     exit_cap: float = Field(gt=0.005, le=0.25)
 
 
@@ -70,7 +72,7 @@ def start_options(body: StartIn):
     # without a limit the floor count follows the floor-area ratio, which on a sliver lot runs away
     lot.update(floor_to_floor=3.1, height_limit=min(body.height_limit or 1e9, MAX_FLOORS * 3.1 + 0.01))
     found = quickstart.options(lot, {"units": body.units, "floors": body.floors, "avg_unit_m2": body.avg_unit_m2},
-                               body.rent_psf_month)
+                               body.rent_psf_month, body.rent_by_beds)
     return {"options": found, "reason": None if found else
             "No apartment building fits inside these limits, not even a walk-up with one stair, which needs about 18 ft "
             "of width and 40 ft of depth after setbacks. Check the lot size and setbacks. Houses are not covered yet."}

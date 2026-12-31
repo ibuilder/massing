@@ -24108,6 +24108,10 @@ export interface components {
              * @default 3000
              */
             rent_per_unit_month: number;
+            /** Rent By Beds */
+            rent_by_beds?: {
+                [key: string]: number;
+            };
             /**
              * Rent Psf Year
              * @default 38
@@ -24478,6 +24482,10 @@ export interface components {
             hard_cost_psf: number;
             /** Rent Psf Month */
             rent_psf_month: number;
+            /** Rent By Beds */
+            rent_by_beds?: {
+                [key: string]: number;
+            };
             /** Exit Cap */
             exit_cap: number;
         };
