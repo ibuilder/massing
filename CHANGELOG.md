@@ -14,6 +14,11 @@ in both server images. Old and new draw the same elements, triangles and section
   no test would have said so. A new test opens a small IFC file with the binary the app ships.
 - The new `fragments` pulled the whole 3D engine into the first page load, 892 KB instead of 227. The build now keeps it out.
 
+### GLOB-15 — a patched file-matching library
+
+**Security:** `glob` moves from 14.0.9 to 15.0.20 for two published advisories (GHSA-ph72-6qx5-m2gq, GHSA-w4g8-mp59-hhc3). It is only used while
+building the app. The built app stores the same files for offline use as before.
+
 ### COMPANION-KITS — optional kits in the README and on the home page
 
 **Added:** links to iBuilder's companion kits for Excel, Word and Claude, with the free ones first. Massing itself is unchanged.
