@@ -837,6 +837,8 @@ class StartOrder(Base):
     session_id: Mapped[str | None] = mapped_column(String, nullable=True)
     payment_id: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
     email: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
+    live: Mapped[bool] = mapped_column(Boolean, default=True)                  # false: paid with a Stripe test card
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)      # when an unpaid one was last asked about
     package_key: Mapped[str | None] = mapped_column(String, nullable=True)
     downloads: Mapped[int] = mapped_column(Integer, default=0)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_now)

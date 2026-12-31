@@ -212,7 +212,7 @@ def start_checkout(body: PackageIn, later: BackgroundTasks, db: Session = Depend
 def start_order(body: OrderIn, db: Session = Depends(get_db)):
     """What the holder of a private link bought, and whether it has been paid for."""
     order = _order(db, body.key)
-    return {"name": order.name, "status": order.status, "support": start_sales.offer()["support"]}
+    return {"name": order.name, "status": order.status, "support": start_sales.support()}
 
 
 @router.post("/start/order/package", dependencies=[Depends(rate_limited("start_package", 6))])

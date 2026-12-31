@@ -44,7 +44,7 @@ class Stripe:
         self.sessions, self.disputes, self.asked, self.down = {}, {}, [], False
 
     def __call__(self, r: httpx.Request) -> httpx.Response:
-        assert r.headers["authorization"] == "Bearer the-stripe-key" and r.url.host == "api.stripe.com" and r.url.scheme == "https"
+        assert r.headers["authorization"] == "Bearer " + os.environ["STRIPE_SECRET_KEY"] and r.url.host == "api.stripe.com" and r.url.scheme == "https"
         assert r.headers["stripe-version"], "an old account would answer in another shape"
         self.asked.append((r.method, r.url.path))
         if self.down:
@@ -56,7 +56,7 @@ class Stripe:
             assert (f["line_items[0][price_data][unit_amount]"], f["line_items[0][price_data][currency]"]) == ("19900", "usd")
             sid = f"cs_{len(self.sessions) + 1}"
             self.sessions[sid] = {"id": sid, "url": f"https://checkout.stripe.com/c/{sid}", "client_reference_id": f["client_reference_id"], "status": "open",
-                                  "payment_status": "unpaid", "payment_intent": None, "back": f["success_url"], "cancel": f["cancel_url"]}
+                                  "livemode": os.environ["STRIPE_SECRET_KEY"] == "the-stripe-key", "payment_status": "unpaid", "payment_intent": None, "back": f["success_url"], "cancel": f["cancel_url"]}
             return httpx.Response(200, json=self.sessions[sid])
         if path == "/disputes":
             return httpx.Response(200, json={"data": [{"status": self.disputes[q["payment_intent"]]}]})
@@ -250,6 +250,34 @@ with TestClient(app) as c:
     hook("checkout.session.completed", stripe.sessions["cs_3"])
     assert stands(three) == ("refunded", 402) and len(mail) == 2
 
+    # disputed before anybody here heard it was paid: the link goes out when the dispute is won, once
+    c.post("/start/checkout", json=ask)
+    four = {"key": stripe.sessions["cs_4"]["back"].split("#order=")[1]}
+    stripe.pay("cs_4", "patient@example.com")
+    stripe.charge("cs_4", "needs_response", disputed=True)
+    hook("charge.dispute.created", {"payment_intent": "pi_cs_4"})
+    assert stands(four) == ("disputed", 402) and len(mail) == 2
+    stripe.charge("cs_4", "won")
+    assert stands(four) == stands(four) == ("paid", 200) and [m[0] for m in mail[2:]] == ["patient@example.com"]
+    mail.pop()
+
+    # --- a test card buys nothing that lasts: the link works while testing and not once real money is taken
+    os.environ["STRIPE_SECRET_KEY"] = "sk_test_pretend"
+    c.post("/start/checkout", json=ask)
+    fake = {"key": stripe.sessions["cs_5"]["back"].split("#order=")[1]}
+    stripe.pay("cs_5", "tester@example.com")
+    assert stands(fake) == ("paid", 200) and mail.pop()[0] == "tester@example.com"
+    os.environ["STRIPE_SECRET_KEY"] = SET["STRIPE_SECRET_KEY"]
+    assert c.post("/start/order", json=fake).status_code == c.post("/start/order/package", json=fake).status_code == 404
+    assert stands(key) == ("paid", 200)
+
+    # --- people who bought are still helped after selling stops
+    start_sales.mailer.smtp_configured = lambda: True
+    os.environ["START_PRICE_USD"] = ""
+    assert (c.get("/start/offer").json()["open"], c.get("/start/offer").json()["mail"]) == (False, True)
+    assert c.post("/start/order", json=key).json()["support"] == "help@example.com" and stands(key) == ("paid", 200)
+    os.environ["START_PRICE_USD"] = "199"
+
     # --- a lost link: the same answer for a stranger, no more than one mail in five minutes, none for a refunded order
     for who in ("stranger@example.com", "Buyer@example.com", "other@example.com"):
         r = c.post("/start/order/mail", json={"email": who})
@@ -261,22 +289,27 @@ with TestClient(app) as c:
     for _ in range(3):
         c.post("/start/order/mail", json={"email": "buyer@example.com"})
         c.post("/start/order/mail", json={"email": "other@example.com"})
+        c.post("/start/order/mail", json={"email": "tester@example.com"})
     assert [m[0] for m in mail[2:]] == ["buyer@example.com"] and back in mail[-1][2]
     assert c.post("/start/order/mail", json={"email": "a@b\nBcc: c@d"}).status_code == 422
 
     # --- an old order is forgotten once Stripe says its checkout ran out, never because nobody here heard of the payment
-    for _ in range(3):
+    for _ in range(4):
         c.post("/start/checkout", json=ask)
-    stripe.sessions["cs_4"]["status"] = "expired"
-    stripe.pay("cs_5", "late@example.com")
+    del stripe.sessions["cs_6"]                            # one Stripe has never heard of does not stop the rest
+    stripe.sessions["cs_7"]["status"] = "expired"
+    stripe.pay("cs_8", "late@example.com")
     with SessionLocal() as db:
         db.execute(update(StartOrder).values(created_at=datetime.now(timezone.utc) - timedelta(days=40)))
         db.commit()
-    c.post("/start/checkout", json=ask)
-    with SessionLocal() as db:
+        start_sales.forget(db)
         left = {o.session_id: o.status for o in db.scalars(select(StartOrder))}
-    assert left == {"cs_1": "paid", "cs_2": "refunded", "cs_3": "refunded", "cs_5": "paid", "cs_6": "pending", "cs_7": "pending"}, left
-    assert mail[-1][0] == "late@example.com"
+        assert left == {"cs_1": "paid", "cs_2": "refunded", "cs_3": "refunded", "cs_4": "paid", "cs_5": "paid", "cs_6": "pending", "cs_8": "paid", "cs_9": "pending"}, left
+        assert mail[-1][0] == "late@example.com"
+        stripe.down, asked = True, len(stripe.asked)
+        start_sales.forget(db)
+        assert len(stripe.asked) == asked + 1, "it kept asking while Stripe was away"
+        stripe.down = False
 
     # --- the keys stay on the server
     seen = c.get("/start/offer").text + c.post("/start/order", json=key).text

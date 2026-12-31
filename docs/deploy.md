@@ -68,12 +68,14 @@ pro forma, and pay for the full package: the IFC model, the engineering and logi
 
 1. In Stripe, add a webhook to `https://$DOMAIN/api/start/stripe` for `checkout.session.completed`,
    `checkout.session.async_payment_succeeded`, `charge.refunded`, `charge.dispute.created` and `charge.dispute.closed`.
-2. Set the five values above, and email (`AEC_SMTP_HOST` and the rest) so buyers are sent their link, all in `.env`. Run
+2. Close the site to the public first (a firewall rule, or a staging host): with a test key, anybody can use a test card to get
+   the full package for nothing. Set the five values above, and email (`AEC_SMTP_HOST` and the rest) so buyers are sent their link, all in `.env`. Run
    the same `docker compose ... up -d` command as for the first start, which recreates the API with them (a plain restart keeps
-   the old ones), then the go-live check.
-3. Buy one with a [Stripe test card](https://docs.stripe.com/testing), download it, refund it in Stripe, and see the download close.
+   the old ones), then the go-live check. Email
+   values saved in the app's Settings win over `.env`, and the check cannot see them.
+3. Buy one with a [Stripe test card](https://docs.stripe.com/testing), check that the email arrives, download it, refund it in Stripe, and see the download close.
 4. Switch both Stripe values to the live ones and run `up -d` again. The go-live check warns while a test key is still in use.
-   Then buy one yourself with a real card and refund it.
+   Links from test purchases stop working then. Buy one yourself with a real card, refund it, and open the site.
 
 How it behaves:
 
@@ -84,7 +86,8 @@ How it behaves:
 - Changing `AEC_AUTH_SECRET` breaks every link already sent. Buyers can have theirs mailed again from the start page.
 - The bought package is kept in object storage under `start-orders/`, so include that in backups.
 - People who can sign in can still generate models in projects. Keep sign-up closed on a server that sells.
-- Orders hold the buyer's email address, the lot and the price. Orders that Stripe says ran out unpaid are deleted after 30 days.
+- Orders hold the buyer's email address, the lot and the price. Orders that Stripe says ran out unpaid are
+  deleted once they are 30 days old, the next time somebody starts a purchase, 20 at a time.
 - **Sales tax is not collected**, and turning on Stripe Tax in the dashboard does not change that: this checkout does not ask for
   it. Ask an accountant whether you owe it before you sell.
 

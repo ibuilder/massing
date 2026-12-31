@@ -43,6 +43,10 @@ class NotForSale(Exception):
     """Nothing is for sale here, or Stripe cannot be reached. The text is fit to show a buyer."""
 
 
+class Unknown(NotForSale):
+    """Stripe answered, and has never heard of what was asked about."""
+
+
 def price_cents() -> int:
     """The price in US cents, 0 when nothing is for sale. A price that cannot be read counts as a price: see `missing`."""
     said = _set("START_PRICE_USD").lstrip("$").replace(",", "")
@@ -71,11 +75,22 @@ def selling() -> bool:
     return price_cents() > 0 and not missing()
 
 
+def support() -> str | None:
+    return _set("START_SUPPORT_EMAIL") or None
+
+
+def live() -> bool:
+    """Whether real money is being taken, and not the pretend money of a Stripe test key."""
+    return not _set("STRIPE_SECRET_KEY").startswith(("sk_test_", "rk_test_"))
+
+
 def offer() -> dict[str, Any]:
     """What the start page needs to know. `priced` without `open` means the full model is held back and cannot be bought yet."""
     price, ready = price_cents(), selling()
     return {"priced": price != 0, "open": ready, "price_cents": price if ready else None, "currency": "usd",
-            "support": _set("START_SUPPORT_EMAIL") if ready else None, "mail": ready and mailer.smtp_configured()}
+            "support": support() if ready else None,
+            # people who already bought can still ask for their link after selling stops
+            "mail": bool(mailer.smtp_configured() and _set("STRIPE_SECRET_KEY") and _set("START_PUBLIC_URL"))}
 
 
 def _do(db: Session, change: Any) -> Any:
@@ -94,10 +109,12 @@ def link(oid: str) -> str:
 
 
 def find(db: Session, key: str) -> StartOrder | None:
+    """The order behind a link. One paid for with a test card is worth nothing once real money is taken."""
     oid, _, sig = key.partition(".")
     if not hmac.compare_digest(_sign(oid).encode(), sig.encode()):
         return None
-    return db.get(StartOrder, oid)
+    order = db.get(StartOrder, oid)
+    return order if order and (order.live or not live()) else None
 
 
 # --- Stripe ------------------------------------------------------------------------
@@ -113,6 +130,8 @@ def _stripe(method: str, path: str, **k: Any) -> dict[str, Any]:
             return r.json()
         said = (r.json().get("error") or {}).get("type") if r.headers.get("content-type", "").startswith("application/json") else ""
         _log.error("stripe refused %s: %s %r", path.split("/")[1], r.status_code, said)
+        if r.status_code == 404:
+            raise Unknown("That payment could not be found.")
     except (httpx.HTTPError, ValueError) as e:
         _log.error("stripe could not be reached: %s", type(e).__name__)
     raise NotForSale("The payment page could not be opened. You have not been charged. Try again in a minute.")
@@ -133,7 +152,7 @@ def checkout(db: Session, name: str, request: dict[str, Any]) -> str:
         "success_url": back, "cancel_url": back.partition("#")[0]})
     if not str(said.get("url") or "").startswith("https://") or not said.get("id"):
         raise NotForSale("The payment page could not be opened. You have not been charged. Try again in a minute.")
-    db.add(StartOrder(id=oid, name=name, request=request, amount_cents=price, currency="usd", status="pending", session_id=said["id"]))
+    db.add(StartOrder(id=oid, name=name, request=request, amount_cents=price, currency="usd", status="pending", session_id=said["id"], live=said.get("livemode") is True))
     db.commit()
     return said["url"]
 
@@ -167,7 +186,7 @@ def _state(session: dict[str, Any]) -> str:
 
 
 def refresh(db: Session, order: StartOrder) -> StartOrder:
-    """Ask Stripe what has become of an order and write it down. The first time it is paid, mail its link.
+    """Ask Stripe what has become of an order and write it down. The first time it can be downloaded, mail its link.
     Raises NotForSale when Stripe cannot be reached, with nothing changed."""
     session = _stripe("GET", f"/checkout/sessions/{order.session_id}", params={"expand[]": "payment_intent.latest_charge"})
     if session.get("id") != order.session_id or session.get("client_reference_id") != order.id:
@@ -176,15 +195,14 @@ def refresh(db: Session, order: StartOrder) -> StartOrder:
     if state == "pending" or state == order.status:
         return order
     email = str((session.get("customer_details") or {}).get("email") or "")[:254].lower() or None
-    # a message and the buyer's own page can both get here at once: only one of them finds it still pending
     first = _do(db, update(StartOrder).where(StartOrder.id == order.id, StartOrder.status == "pending").values(
         status=state, paid_at=datetime.now(timezone.utc), email=email, payment_id=session["payment_intent"]["id"])).rowcount
     if not first:
         _do(db, update(StartOrder).where(StartOrder.id == order.id).values(status=state))
     db.commit()
     db.refresh(order)
-    if first and state == "paid":
-        _mail(db, order)
+    if state == "paid" and _claim_mail(db, order.id, StartOrder.mailed_at.is_(None)):
+        _mail(order)
     return order
 
 
@@ -203,40 +221,46 @@ def heard(db: Session, event: dict[str, Any]) -> None:
 def forget(db: Session) -> None:
     """Delete old orders whose checkout Stripe says ran out with nobody paying. One it says anything else about stays."""
     old = select(StartOrder).where(StartOrder.status == "pending", StartOrder.created_at < datetime.now(timezone.utc) - FORGET)
-    for order in db.scalars(old.order_by(StartOrder.created_at).limit(20)).all():
+    # the ones not looked at for longest come first, so a few that never settle cannot keep the rest waiting
+    for order in db.scalars(old.order_by(StartOrder.checked_at.nulls_first(), StartOrder.created_at).limit(20)).all():
+        _do(db, update(StartOrder).where(StartOrder.id == order.id).values(checked_at=datetime.now(timezone.utc)))
+        db.commit()
         try:
             if _stripe("GET", f"/checkout/sessions/{order.session_id}").get("status") == "expired":
                 _do(db, delete(StartOrder).where(StartOrder.id == order.id, StartOrder.status == "pending"))
                 db.commit()
             else:
                 refresh(db, order)
+        except Unknown:
+            continue                                       # such as a test order, once the key is a live one
         except NotForSale:
-            return
+            return                                         # Stripe is away: try them all another day
 
 
 # --- the mail and the file ---------------------------------------------------------
-def _mail(db: Session, order: StartOrder) -> None:
+def _claim_mail(db: Session, oid: str, when: Any) -> bool:
+    """Whether this caller is the one to mail the link: a message, the buyer's page and a second request can all ask at once."""
+    won = _do(db, update(StartOrder).where(StartOrder.id == oid, when).values(mailed_at=datetime.now(timezone.utc))).rowcount
+    db.commit()
+    return bool(won)
+
+
+def _mail(order: StartOrder) -> None:
     if not order.email:
         return
-    said = mailer.send_email(order.email, f"Your building model: {order.name}", (
+    mailer.send_email(order.email, f"Your building model: {order.name}", (
         f"Thank you. This is your private link to the full package for {order.name}:\n\n{link(order.id)}\n\n"
         "Anyone with the link can download it, so share it only with people who should have it.\n\n"
         "It is a first study made by software. It is not a permit set. An architect and an engineer have to review and stamp drawings before anything is filed.\n\n"
         f"Questions, or a refund: {_set('START_SUPPORT_EMAIL')}\n"))
-    if said == "sent":
-        _do(db, update(StartOrder).where(StartOrder.id == order.id).values(mailed_at=datetime.now(timezone.utc)))
-        db.commit()
 
 
 def mail_again(db: Session, email: str) -> None:
     """Send the links bought with this address back to it. Says nothing about whether there were any."""
     since = datetime.now(timezone.utc) - MAIL_AGAIN
-    for order in db.scalars(select(StartOrder).where(StartOrder.email == email.strip().lower(), StartOrder.status == "paid").order_by(StartOrder.created_at.desc()).limit(10)):
-        # one worker takes each, so asking over and over cannot fill somebody's inbox
-        won = _do(db, update(StartOrder).where(StartOrder.id == order.id, (StartOrder.mailed_at.is_(None)) | (StartOrder.mailed_at < since)).values(mailed_at=datetime.now(timezone.utc)))
-        db.commit()
-        if won.rowcount:
-            _mail(db, order)
+    for order in db.scalars(select(StartOrder).where(StartOrder.email == email.strip().lower(), StartOrder.status == "paid", StartOrder.live.is_(live())).order_by(StartOrder.created_at.desc()).limit(10)):
+        if _claim_mail(db, order.id, (StartOrder.mailed_at.is_(None)) | (StartOrder.mailed_at < since)):      # so nobody can fill somebody's inbox
+            _mail(order)
 
 
 def package(db: Session, order: StartOrder, build: Any) -> bytes:

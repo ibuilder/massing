@@ -17,6 +17,15 @@ x-prod-datastore: &prod-datastore
   DATABASE_URL: "postgresql+psycopg://${POSTGRES_USER:-bim}:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env for production}@postgres:5432/${POSTGRES_DB:-bim}"
   S3_SECRET_KEY: "${S3_SECRET_KEY:?set S3_SECRET_KEY in .env for production}"
 
+# Email, for the API (buyers are sent their link) and the worker (scheduled deliveries). Values saved in the app's Settings win.
+x-prod-mail: &prod-mail
+  AEC_SMTP_HOST: "${AEC_SMTP_HOST:-}"
+  AEC_SMTP_PORT: "${AEC_SMTP_PORT:-587}"
+  AEC_SMTP_USER: "${AEC_SMTP_USER:-}"
+  AEC_SMTP_PASSWORD: "${AEC_SMTP_PASSWORD:-}"
+  AEC_SMTP_FROM: "${AEC_SMTP_FROM:-}"
+  AEC_SMTP_TLS: "${AEC_SMTP_TLS:-1}"
+
 services:
   caddy:
     image: caddy:2
@@ -72,19 +81,12 @@ services:
       STRIPE_WEBHOOK_SECRET: "${STRIPE_WEBHOOK_SECRET:-}"
       START_PUBLIC_URL: "${START_PUBLIC_URL:-https://${DOMAIN}}"
       START_SUPPORT_EMAIL: "${START_SUPPORT_EMAIL:-}"
-      # Email: buyers are sent their link, and digests go out. Settings in the app win over these.
-      AEC_SMTP_HOST: "${AEC_SMTP_HOST:-}"
-      AEC_SMTP_PORT: "${AEC_SMTP_PORT:-587}"
-      AEC_SMTP_USER: "${AEC_SMTP_USER:-}"
-      AEC_SMTP_PASSWORD: "${AEC_SMTP_PASSWORD:-}"
-      AEC_SMTP_FROM: "${AEC_SMTP_FROM:-}"
-      AEC_SMTP_TLS: "${AEC_SMTP_TLS:-1}"
       # Host-header pinning (opt-in): e.g. "app.example.com,localhost" — include localhost so the
       # container healthcheck and the internal nginx proxy keep working. Empty = no restriction.
       AEC_ALLOWED_HOSTS: "${AEC_ALLOWED_HOSTS:-}"
       # Fail-closed on the datastore secrets in production — refuse to start rather than silently fall
       # back to the dev defaults (the base compose uses `${…:-bim}` / `${…:-minioadmin}` for local dev).
-      <<: *prod-datastore
+      <<: [*prod-datastore, *prod-mail]
     # Resource limits (opt-in): same env vars as the base compose (see .env.example). Kept OFF by
     # default so a too-low cap can't OOM-kill a legitimate large-IFC reconvert. Uncomment + size
     # for the production host.
@@ -104,7 +106,7 @@ services:
     restart: unless-stopped
     healthcheck: { disable: true }   # inherited from the API image; this service binds no port
     environment:
-      <<: *prod-datastore
+      <<: [*prod-datastore, *prod-mail]
       AEC_JOB_WORKER: "inline"       # this process IS the worker
     # deploy:                        # opt-in cap — the heavy parses live here now, so size this one
     #   resources:                   # before the API's.

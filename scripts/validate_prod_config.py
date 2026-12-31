@@ -12,6 +12,7 @@ but are printed for review. Stdlib only."""
 from __future__ import annotations
 
 import os
+import re
 import sys
 
 FAIL: list[str] = []
@@ -79,8 +80,12 @@ if env("START_PRICE_USD") not in ("", "0"):
     if gone:
         FAIL.append(f"START_PRICE_USD is set but {', '.join(gone)} {'is' if len(gone) == 1 else 'are'} not - the full model is "
                     "held back from everybody and nobody can buy it.")
+    if not re.fullmatch(r"\$?[\d,]{1,6}(\.\d{2})?", env("START_PRICE_USD")) or float(env("START_PRICE_USD").strip("$").replace(",", "") or 0) < 0.5:
+        FAIL.append("START_PRICE_USD has to be dollars like 199 or 199.00, and at least 0.50 - nobody can buy the full model.")
+    if env("START_PUBLIC_URL") and not env("START_PUBLIC_URL").startswith("https://"):
+        FAIL.append("START_PUBLIC_URL has to start with https:// - nobody can buy the full model.")
     if env("STRIPE_SECRET_KEY").startswith(("sk_test_", "rk_test_")):
-        WARN.append("STRIPE_SECRET_KEY is a test key - orders will complete and no money will arrive.")
+        WARN.append("STRIPE_SECRET_KEY is a test key - anybody can use a test card to get the full package for nothing. Keep the site closed to the public until the live key is in.")
     if not env("AEC_SMTP_HOST"):
         WARN.append("AEC_SMTP_HOST is unset - buyers get their link on screen only, and a lost one cannot be mailed again.")
 
