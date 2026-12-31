@@ -314,6 +314,9 @@ class _ElementFactory:
                                          "NetVolume": round(area * self.f2f, 2), "Height": self.f2f})
         ps = ifcopenshell.api.run("pset.add_pset", self.model, product=sp, name="Pset_SpaceCommon")
         ifcopenshell.api.run("pset.edit_pset", self.model, pset=ps, properties={"Reference": reference})
+        if use := _OCCUPANCY.get(reference):     # a bare floor plate states none: nobody has said what goes on it
+            ps = ifcopenshell.api.run("pset.add_pset", self.model, product=sp, name="Pset_SpaceOccupancyRequirements")
+            ifcopenshell.api.run("pset.edit_pset", self.model, pset=ps, properties={"OccupancyType": use})
         return sp
 
     def add_slab(self, storey, elev, name, w, d, t, kind="FLOOR"):
@@ -400,6 +403,9 @@ def _unit_grid(n: int, w: float, d: float) -> tuple[int, int]:
     rows = max(1, math.ceil(n / cols))
     return cols, rows
 
+
+#: what a space is for, by its Reference, in the words the code check looks for
+_OCCUPANCY = {"UNIT": "Residential", "CIRCULATION": "Circulation", "SERVICE": "Utility"}
 
 #: fixture -> (IFC class, predefined type, height off the floor, own height)
 _FIXTURES = {"Tub": ("IfcSanitaryTerminal", "BATH", 0.0, 0.55), "Shower": ("IfcSanitaryTerminal", "SHOWER", 0.0, 0.1),
@@ -849,6 +855,9 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
         frame = core = False              # its walls, few columns, stairs and lift are all in the plan
 
     model, body, _, building = new_project(name)
+    if any(grid) or any(p and p["units"] for p in plans):
+        ps = ifcopenshell.api.run("pset.add_pset", model, product=building, name="Pset_BuildingCommon")
+        ifcopenshell.api.run("pset.edit_pset", model, pset=ps, properties={"OccupancyType": _OCCUPANCY["UNIT"]})
     fac = _ElementFactory(model, body, f2f, col=float(mem.get("column_m", 0.6)),
                           beam_w=float(mem.get("beam_width_m", 0.4)),
                           beam_d=float(mem.get("beam_depth_m", 0.6)))

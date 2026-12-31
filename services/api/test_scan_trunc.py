@@ -174,6 +174,7 @@ def _with_fake_geometry(chunks, per, max_points):
     fake_ifc.geom = fake_geom
     fake_geomconf = types.ModuleType("aec_data.geomconf")
     fake_geomconf.bounded_iterator = lambda *a, **k: _FakeIterator(chunks, per)
+    fake_geomconf.world_settings = lambda geom: None
     saved = {k: sys.modules.get(k) for k in
              ("ifcopenshell", "ifcopenshell.geom", "aec_data.geomconf")}
     sys.modules.update({"ifcopenshell": fake_ifc, "ifcopenshell.geom": fake_geom,

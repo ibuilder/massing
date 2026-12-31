@@ -21,7 +21,7 @@ import ifcopenshell
 import ifcopenshell.geom as geom
 import numpy as np
 
-from .geomconf import bounded_iterator
+from .geomconf import bounded_iterator, world_settings
 
 # Z-up (IFC) -> Y-up (glTF): rotate -90° about X, i.e. (x, y, z) -> (x, z, -y).
 _ZUP_TO_YUP = np.array([[1, 0, 0], [0, 0, 1], [0, -1, 0]], dtype=np.float64)
@@ -93,7 +93,7 @@ def _class_colour(cls: str) -> list[float]:
 
 def _baked_by_class(model: ifcopenshell.file) -> dict[str, tuple[np.ndarray, np.ndarray]]:
     """Triangulate every element; merge vertices+faces per IFC class into (verts Nx3, faces Mx3)."""
-    settings = geom.settings()
+    settings = world_settings(geom)
     it = bounded_iterator(geom, settings, model)
     acc: dict[str, list[tuple[np.ndarray, np.ndarray]]] = {}
     if not it.initialize():
@@ -188,10 +188,28 @@ def _decimate_merged(merged: dict, max_faces_per_class: int) -> dict:
     return out
 
 
+def _near_pieces(verts: np.ndarray, faces: np.ndarray) -> list[tuple[np.ndarray, np.ndarray]]:
+    """The mesh cut in half until no piece spans over 2 km, so single precision holds its detail. Nearly
+    every model comes back whole; one stray element far from the rest becomes a piece of its own."""
+    lo, hi = verts.min(axis=0), verts.max(axis=0)
+    axis = int(np.argmax(hi - lo))
+    if hi[axis] - lo[axis] <= 2000.0:
+        return [(verts, faces)]
+    low = verts[faces, axis].mean(axis=1) < (lo[axis] + hi[axis]) / 2
+    if low.all() or not low.any():          # one face spans it all: nothing left to cut
+        return [(verts, faces)]
+    out = []
+    for side in (faces[low], faces[~low]):
+        used, idx = np.unique(side, return_inverse=True)
+        out += _near_pieces(verts[used], idx.reshape(-1, 3))
+    return out
+
+
 def _build_gltf_doc(model: ifcopenshell.file, name: str, *, draco: bool = False,
                     quantization_bits: int = DEFAULT_QUANTIZATION_BITS,
                     max_faces_per_class: int | None = None) -> tuple[dict[str, Any], bytes]:
-    """Build the glTF 2.0 document (one node per IFC class) plus the raw binary buffer, WITHOUT a buffer
+    """Build the glTF 2.0 document (one node per IFC class, more when
+    a class spans kilometres) plus the raw binary buffer, WITHOUT a buffer
     URI. The `.gltf` path adds an embedded data URI; the `.glb` path packs the buffer as a binary chunk.
 
     ``draco=True`` compresses each mesh with KHR_draco_mesh_compression. It is OFF by default and that
@@ -219,7 +237,13 @@ def _build_gltf_doc(model: ifcopenshell.file, name: str, *, draco: bool = False,
     nodes: list[int] = []
     node_list: list[dict] = []
 
-    for cls, (verts, faces) in sorted(merged.items()):
+    for cls, (verts, faces) in ((c, piece) for c, mesh in sorted(merged.items()) for piece in _near_pieces(*mesh)):
+        # Positions are stored in single precision, which at survey coordinates is coarser than a wall is
+        # thick. Past a kilometre a mesh is stored around its own middle and its node carries it back.
+        move: dict[str, list[float]] = {}
+        if np.abs(verts).max() > 1000.0:
+            origin = np.round((verts.min(axis=0) + verts.max(axis=0)) / 2)
+            verts, move = verts - origin, {"translation": origin.tolist()}
         vflat = verts.astype(np.float32)
         if draco:
             pos_acc, idx_acc, dv, pos_id = _draco_primitive(
@@ -232,7 +256,7 @@ def _build_gltf_doc(model: ifcopenshell.file, name: str, *, draco: bool = False,
                 "material": len(materials) - 1, "mode": 4,
                 "extensions": {"KHR_draco_mesh_compression": {
                     "bufferView": dv, "attributes": {"POSITION": pos_id}}}}]})
-            node_list.append({"name": cls, "mesh": len(meshes) - 1})
+            node_list.append({"name": cls, "mesh": len(meshes) - 1, **move})
             nodes.append(len(node_list) - 1)
             continue
         # INDEX WIDTH is chosen per mesh, not fixed at uint32. Indices were 60% of the geometry in a
@@ -273,7 +297,7 @@ def _build_gltf_doc(model: ifcopenshell.file, name: str, *, draco: bool = False,
                            "roughnessFactor": 0.9}, "doubleSided": True})
         meshes.append({"name": cls, "primitives": [{"attributes": {"POSITION": pos_acc},
                        "indices": idx_acc, "material": len(materials) - 1, "mode": 4}]})
-        node_list.append({"name": cls, "mesh": len(meshes) - 1})
+        node_list.append({"name": cls, "mesh": len(meshes) - 1, **move})
         nodes.append(len(node_list) - 1)
 
     doc = {
