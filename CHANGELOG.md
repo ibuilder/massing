@@ -13,7 +13,7 @@ ratio was "recorded". It now says that district allows none. A park or a lot wit
 
 **Fixed in `packages/nyc-open-data`:** the same zero comes back as 0 instead of empty, and a building with no recorded size no
 longer shows a built ratio of 0. Searches near a point return every street and building instead of stopping at a limit. A reply
-cut off midway is retried, then reported against that one feed, instead of ending the whole `site` lookup. The command line
+cut off midway is retried. If it still fails, `site` names that section and carries on, unless it was the lot itself. The command line
 takes short lot numbers such as `2-3334-42`. A minimum sale price with cents is no longer rounded down.
 
 ### NYC-OPEN-DATA — the city data connectors are a package anyone can use
