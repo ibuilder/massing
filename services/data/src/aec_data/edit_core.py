@@ -112,28 +112,40 @@ def _wall_thickness(host, default: float = 0.2) -> float:
 
 def _fill_representation(model, body, kind: str, width: float, height: float,
                         operation: str | None, scale: float, lining_depth: float):
-    """B2 — parametric door/window geometry via IfcOpenShell's built-in generators (real lining, frame
-    and panels — a LOD 300→350 jump over the old single box proxy). Returns a shape representation, or
-    None so the caller falls back to the box proxy if the generator rejects the parameters."""
+    """B2 — parametric door/window geometry, centred on the opening, via IfcOpenShell's built-in
+    generators (real lining, frame and panels — a LOD 300→350 jump over the old single box proxy).
+    Returns a shape representation, or None so the caller falls back to the box proxy if the generator
+    rejects the parameters. Sizes arrive in metres; the generators take the file's own units."""
+    def u(metres: float) -> float:
+        return float(metres) / scale
+
     try:
         if kind == "window":
-            return ifcopenshell.api.run(
+            rep = ifcopenshell.api.run(
                 "geometry.add_window_representation", model, context=body,
-                overall_height=float(height), overall_width=float(width),
+                overall_height=u(height), overall_width=u(width),
                 partition_type=(operation or "SINGLE_PANEL"),
-                lining_properties={"LiningDepth": lining_depth, "LiningThickness": 0.05,
-                                   "MullionThickness": 0.0, "TransomThickness": 0.0},
-                panel_properties=[{"FrameDepth": 0.04, "FrameThickness": 0.05}],
+                lining_properties={"LiningDepth": u(lining_depth), "LiningThickness": u(0.05),
+                                   "LiningOffset": 0.0, "MullionThickness": 0.0, "TransomThickness": 0.0},
+                panel_properties=[{"FrameDepth": u(0.04), "FrameThickness": u(0.05)}],
                 unit_scale=scale)
-        return ifcopenshell.api.run(
-            "geometry.add_door_representation", model, context=body,
-            overall_height=float(height), overall_width=float(width),
-            operation_type=(operation or "SINGLE_SWING_LEFT"),
-            lining_properties={"LiningDepth": lining_depth, "LiningThickness": 0.05,
-                               "TransomThickness": 0.0},
-            panel_properties={"PanelDepth": 0.04, "PanelWidth": 1.0,
-                              "FrameDepth": 0.0, "FrameThickness": 0.0},
-            unit_scale=scale)
+        else:
+            rep = ifcopenshell.api.run(
+                "geometry.add_door_representation", model, context=body,
+                overall_height=u(height), overall_width=u(width),
+                operation_type=(operation or "SINGLE_SWING_LEFT"),
+                lining_properties={"LiningDepth": u(lining_depth), "LiningThickness": u(0.05),
+                                   "TransomThickness": 0.0},
+                panel_properties={"PanelDepth": u(0.04), "PanelWidth": 1.0,       # PanelWidth is a share, not a size
+                                  "FrameDepth": 0.0, "FrameThickness": 0.0},
+                unit_scale=scale)
+        # the generators draw from the corner of the lining; the opening and its placement are centred
+        if rep is not None:
+            for pos in {i.Position for i in rep.Items}:
+                x, y, z = pos.Location.Coordinates
+                pos.Location = model.create_entity("IfcCartesianPoint", Coordinates=(
+                    x - u(width) / 2, y - u(lining_depth) / 2, z))
+        return rep
     except Exception:  # noqa: BLE001 — bad enum / generator failure → caller uses the box proxy
         return None
 

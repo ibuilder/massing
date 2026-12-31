@@ -9,6 +9,10 @@ _DATA_SRC = os.path.join(os.path.dirname(__file__), "..", "data", "src")
 if _DATA_SRC not in sys.path:
     sys.path.insert(0, _DATA_SRC)
 
+import ifcopenshell.geom as geom  # noqa: E402
+import numpy as np  # noqa: E402
+from ifcopenshell.util.unit import calculate_unit_scale as unit_scale  # noqa: E402
+
 from aec_data import edit, massing  # noqa: E402
 from aec_data.ifc_loader import open_model  # noqa: E402
 
@@ -46,6 +50,31 @@ assert any(f.RelatedBuildingElement == w for f in m.by_type("IfcRelFillsElement"
 # --- fallback: parametric=False gives the simple 1-item box proxy (authoring never breaks) -----------
 door2 = edit.add_opening(m, wall, width=0.8, height=2.0, kind="door", parametric=False)
 assert _fill_items(m, door2) == 1, f"proxy should be a single item, got {_fill_items(m, door2)}"
+
+# --- the door or window stands in the hole cut for it, in the middle of the wall, however the wall turns
+_world = geom.settings()
+_world.set("use-world-coords", True)
+
+
+def _box(el):
+    shape = geom.create_shape(_world, el)
+    v = np.array(shape.geometry.verts).reshape(-1, 3)
+    return v.min(0), v.max(0)
+
+
+for span, along, unit in (([[0, 5], [6, 5]], 0, None), ([[8, 0], [8, 6]], 1, None), ([[0, 9], [6, 9]], 0, "MILLI")):
+    m = open_model(TMP)
+    next(u for u in m.by_type("IfcSIUnit") if u.UnitType == "LENGTHUNIT").Prefix = unit
+    host = edit.add_wall(m, *span, 3.0, 0.2, st)
+    across, face = 1 - along, span[0][1 - along]
+    for kind, op in (("door", None), ("door", "DOUBLE_DOOR_SINGLE_SWING"), ("door", "SLIDING_TO_LEFT"), ("window", None)):
+        fill = m.by_guid(edit.add_opening(m, host, width=1.0, height=1.2, sill=0.9, kind=kind, operation=op))
+        assert _fill_items(m, fill.GlobalId) >= 3, (kind, op)
+        assert abs(fill.OverallWidth * unit_scale(m) - 1.0) < 1e-6, fill.OverallWidth
+        (hl, hh), (fl, fh) = _box(fill.FillsVoids[0].RelatingOpeningElement), _box(fill)
+        assert abs(fl[along] + fh[along] - hl[along] - hh[along]) < 0.002, (kind, op, hl, hh, fl, fh)
+        assert abs((fl[across] + fh[across]) / 2 - face) < 0.04, (kind, op, fl, fh)      # a handle or a sliding panel stands proud
+        assert fl[2] >= hl[2] - 0.001 and fh[2] <= hh[2] + 0.03, (kind, op, hl, hh, fl, fh)
 
 # --- recipe path threads the operation type through /edit --------------------------------------------
 OUT = os.path.join(os.path.dirname(__file__), "_openings_out.ifc")
