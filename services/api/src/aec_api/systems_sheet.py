@@ -63,6 +63,9 @@ def unknowns(s: dict[str, Any]) -> list[str]:
     n = len(s["runs"])
     out = ["Fittings, valves, vents, pipe slopes, wall chases, sleeves through walls and footings, lights, outlets and wiring are not drawn.",
            "Water pressure, heat loss and clearance to beams are not checked. Engineers have to design and stamp these systems."]
+    if s["beyond"]:
+        names = {"fire": "sprinkler", "drain": "drain", "cold": "cold water"}
+        out.insert(0, f"The largest {' and '.join(names[k] for k in s['beyond'])} pipes carry more than the sizing tables cover. Their sizes are placeholders until an engineer calculates them.")
     if s["touching"]:
         out.insert(0, f"{s['touching']:,} of {n:,} pieces of pipe and duct still touch another system. Somebody has to move them apart before this is built.")
     return out
@@ -188,7 +191,7 @@ def _panel(c: Any, s: dict[str, Any], plans: list[dict], fw: float, fd: float, k
     labels: list[tuple[float, float]] = []
     for kind in kinds:
         color = HexColor(KEY[kind][1])
-        for r in (r for r in s["runs"] if floor >= 0 and r["kind"] == kind and r["floor"] == here):
+        for r in (r for r in s["runs"] if r["kind"] == kind and r["floor"] == here and (min(r["a"][2], r["b"][2]) > roof) == (floor < 0)):
             (a, b), (d, e) = at(*r["a"][:2]), at(*r["b"][:2])
             c.setStrokeColor(color)
             if abs(a - d) + abs(b - e) < 0.05:                                       # a riser, seen from above

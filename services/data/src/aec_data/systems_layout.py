@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import collections
 import functools
+import itertools
 import math
 from collections.abc import Iterable
 from typing import Any
@@ -344,9 +345,9 @@ def design(plans: list[dict[str, Any]], *, fw: float, fd: float, f2f: float, sla
         if math.dist(a, b) > 0.005:
             runs.append({"kind": kind, "a": tuple(round(v, 3) for v in a), "b": tuple(round(v, 3) for v in b), "in": size, "wide": wide, "floor": floor, "load": round(load, 1)})
 
-    def flat(kind: str, floor: int, paths: list[tuple[list[Pt], float]], size: Any, lift: float = 0.0) -> None:
-        z = (floor + 1) * f2f - KINDS[kind][1] + lift
-        for a, b, load in merge(paths):
+    def flat(kind: str, floor: int, paths: list[tuple[list[Pt], float]], size: Any, most: float = math.inf) -> None:
+        z = (floor + 1) * f2f - KINDS[kind][1]
+        for a, b, load in ((a, b, min(n, most)) for a, b, n in merge(paths)):
             got = size(load)
             run(kind, (*a, z), (*b, z), 0.0 if kind == "supply" else got, floor, load, got if kind == "supply" else 0.0)
 
@@ -393,6 +394,13 @@ def design(plans: list[dict[str, Any]], *, fw: float, fd: float, f2f: float, sla
             no_closet += not store
             if store:
                 gear.append({"kind": "hot", "cls": "IfcElectricAppliance", "name": f"{tag} water heater", "at": (*tank, i * f2f + slab_m), "size": (0.5, 0.5, 1.4), "floor": i})
+                # its cold supply, beside the lines to the taps, which already count this water; and both drop to its top
+                asks = sum(w[3] for w in home["wet"]) * 0.75
+                feed = route(way, (tank[0] - 0.15, tank[1]), blocks)
+                for a, b in itertools.pairwise(feed):
+                    run("cold", (*a, ceil - KINDS["cold"][1]), (*b, ceil - KINDS["cold"][1]), water_in(asks), i, asks)
+                for kind, at in (("cold", feed[-1]), ("hot", tank)):
+                    run(kind, (*at, i * f2f + slab_m + 1.4), (*at, ceil - KINDS[kind][1]), water_in(asks), i, asks)
             for x, y, _, wsfu, _ in home["wet"]:
                 pipes = {"cold": short(_path(wet_at, home, (x, y), plan, blocks, lane["cold"]), 0.1), "hot": short(route(tank, (x, y), blocks), 0.18)}
                 cold.append((pipes["cold"], wsfu))
@@ -444,7 +452,7 @@ def design(plans: list[dict[str, Any]], *, fw: float, fd: float, f2f: float, sla
         run(kind, (x, front - 0.1, 0.4), (x, front + 0.5, 0.4), total, 0, sum(loads))      # through the front wall, then up in the room behind it
         run(kind, (x, front + 0.5, 0.4), (x, front + 0.5, z), total, 0, sum(loads))
         # the ground floor's branches and the main to the riser are one set of pipes, and none carries more than comes in
-        flat(kind, 0, [*branches, (route((x, front + 0.5), at, blocks), every)], lambda n, most=every, size=size: size(min(n, most)))
+        flat(kind, 0, [*branches, (route((x, front + 0.5), at, blocks), every)], size, most=every)
         riser(kind, at, loads, size)
     for i in range(floors):                                # the lines collect on the way up to the outdoor units
         gathered = sum(power_loads[:i + 1])
@@ -486,8 +494,21 @@ def design(plans: list[dict[str, Any]], *, fw: float, fd: float, f2f: float, sla
              for j in range(max(0, int((fd - 3.4) / ROOF_STEP[1]) + 1)) for i in range(max(0, int((fw - 2.4) / ROOF_STEP[0]) + 1))]
     half = (ROOF_UNIT[0] / 2, ROOF_UNIT[1] / 2)
     spots = [p for p in spots if not any(_meet((p[0] - half[0], p[1] - half[1], p[0] + half[0], p[1] + half[1]), r) for r in keep)]
+    # lines along the roof from the riser to each unit, round the stairs unless the riser comes up inside them
+    up, top = (dry_at[0] + 0.2, dry_at[1]), roof + slab_m + 0.3
+    round_ = [tuple(r) for r in bulkheads or [] if not (r[0] < up[0] < r[2] and r[1] < up[1] < r[3])]
+    for a, b, n in merge([(route(up, p, round_), 1.0) for p in spots[:n_homes]]):
+        run("refrigerant", (*a, top), (*b, top), bundle(n), floors - 1, n)
     for x, y in spots[:n_homes]:
         gear.append({"kind": "refrigerant", "cls": "IfcUnitaryEquipment", "name": "Outdoor heat pump unit", "at": (x, y, roof + slab_m + 0.35), "size": (*ROOF_UNIT, 0.9), "floor": floors - 1})
+
+    # loads past the end of the tables above keep the last size, and say so
+    def past(r: dict[str, Any]) -> bool:
+        if r["kind"] == "drain":
+            level = r["a"][2] == r["b"][2]
+            return r["load"] > (4600 if level and r["a"][2] < 0 else BRANCHES[-1][0] if level else STACKS_LOW[-1][0])
+        return r["load"] > HEADS[-1][0] if r["kind"] == "fire" else r["kind"] == "cold" and GPM_PER_IN2_FPS * r["in"] ** 2 * FASTEST < _demand(r["load"])
+    beyond = sorted({r["kind"] for r in runs if past(r)})
 
     room = _gear_room(plans[0].get("service"), n_homes, amps, standpipe)
     gear += room.pop("gear")
@@ -511,6 +532,6 @@ def design(plans: list[dict[str, Any]], *, fw: float, fd: float, f2f: float, sla
     feet: dict[str, float] = collections.defaultdict(float)
     for r in runs:
         feet[r["kind"]] += math.dist(r["a"], r["b"]) / FT
-    return {"runs": runs, "gear": gear, "f2f": f2f, "roof": {"bulkheads": list(bulkheads or []), "paths": list(roof_paths or [])}, "homes": n_homes, "sprinklers": head_count, "offsets": offsets, "soffits": soffits, "touching": touching(runs), "no_closet": no_closet,
+    return {"runs": runs, "gear": gear, "f2f": f2f, "roof": {"bulkheads": list(bulkheads or []), "paths": list(roof_paths or [])}, "homes": n_homes, "sprinklers": head_count, "offsets": offsets, "beyond": beyond, "soffits": soffits, "touching": touching(runs), "no_closet": no_closet,
             "roof_units": min(len(spots), n_homes), "service_room": room, "feet": {k: round(v) for k, v in feet.items()},
             "drain_fall_m": round(longest / 96, 2), "stacks": len(falling)}

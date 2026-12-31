@@ -28,6 +28,10 @@ def touch(p, q):
     return all(a[0] < b[1] and b[0] < a[1] for a, b in zip(p, q, strict=True))
 
 
+def joined(runs, box):
+    return any(touch(box, [(min(u, v) - 0.06, max(u, v) + 0.06) for u, v in zip(r["a"], r["b"], strict=True)]) for r in runs)
+
+
 def islands(runs):
     """Connected sets of runs, joined where their centre lines meet."""
     boxes = [[(min(u, v) - 0.02, max(u, v) + 0.02) for u, v in zip(r["a"], r["b"], strict=True)] for r in runs]
@@ -66,7 +70,7 @@ for kind, w, d, floors, each in CASES:
 
     # nothing through a stair or an elevator, but the fire riser that stands in the stair
     for r in s["runs"]:
-        if r["a"][2] < 0 or r["kind"] == "fire":
+        if r["a"][2] < 0 or r["kind"] == "fire" or min(r["a"][2], r["b"][2]) > floors * F2F:
             continue
         b = sy.box(r)
         hit = [q for q in blocks if b[0] < q[2] - 1e-6 and b[3] > q[0] + 1e-6 and b[1] < q[3] - 1e-6 and b[4] > q[1] + 1e-6]
@@ -77,6 +81,18 @@ for kind, w, d, floors, each in CASES:
     for name in ("cold", "fire", "power", "drain", "refrigerant"):
         sets = islands(by[name])
         assert len(sets) == 1, (tag, name, "comes in pieces", [len(x) for x in sets])
+
+    # a water heater is joined to both waters, and each unit on the roof to the lines from below
+    for g in s["gear"]:
+        (x, y, z), (gw, gd, gh) = g["at"], g["size"]
+        solid = [(x - gw / 2, x + gw / 2), (y - gd / 2, y + gd / 2), (z, z + gh)]
+        if g["name"].endswith("water heater"):
+            seen["heater"] += 1
+            assert joined(by["cold"], solid) and joined(by["hot"], solid), (tag, "a water heater joined to nothing", g)
+        elif g["name"] == "Outdoor heat pump unit":
+            assert joined(by["refrigerant"], solid), (tag, "a roof unit joined to nothing", g)
+    assert ("fire" in s["beyond"]) == (s["sprinklers"] > 275), (tag, s["beyond"], s["sprinklers"])
+    seen["beyond"] += bool(s["beyond"])
 
     # water and drainage: what comes in is what every bath and kitchen asks for, and it all goes out
     wet = [x for _, h in homes for x in h["wet"]]
@@ -116,7 +132,7 @@ for kind, w, d, floors, each in CASES:
         assert not any(sy._meet(p, q) for p, q in itertools.combinations(flat, 2)), (tag, "gear on top of gear")
         seen["room"] += 1
     seen["buildings"] += 1
-assert min(seen[k] for k in ("walkup", "compact", "corridor", "room")) > 20, seen
+assert min(seen[k] for k in ("walkup", "compact", "corridor", "room", "heater", "beyond")) > 20, seen
 MOST_TOUCHING = 0.115        # lower this when the routing improves; never raise it to make a change pass
 assert crossed / total < MOST_TOUCHING, f"{crossed} of {total:,} runs touch another system"
 two = [{"kind": k, "a": (0, 0, z), "b": (4, 0, z), "in": 4.0, "wide": 0.0, "floor": 0} for k, z in (("cold", 1.0), ("fire", 1.05), ("cold", 1.6))]

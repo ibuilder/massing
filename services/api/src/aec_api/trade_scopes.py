@@ -92,11 +92,15 @@ def building_facts(model: Any) -> dict[str, Any]:
             return []
 
     counts = {c: len(of(c)) for cs in _EVIDENCE.values() for c in cs}
+    # every sprinkler, bath and air terminal is also a flow terminal; only a plain one is evidence for the ducts
+    counts["IfcFlowTerminal"] = sum(e.is_a() == "IfcFlowTerminal" for e in of("IfcFlowTerminal"))
+    moved: set[int] = set()                  # a pipe can be in several systems, and moves once
     for system in of("IfcDistributionSystem"):
         if trade := _NOT_PLUMBING.get(system.PredefinedType or ""):
-            pipes = sum(e.is_a("IfcPipeSegment") for rel in system.IsGroupedBy for e in rel.RelatedObjects)
-            counts["IfcPipeSegment"] -= pipes
-            counts[trade] += pipes
+            pipes = {e.id() for rel in system.IsGroupedBy for e in rel.RelatedObjects if e.is_a("IfcPipeSegment")} - moved
+            moved |= pipes
+            counts["IfcPipeSegment"] -= len(pipes)
+            counts[trade] += len(pipes)
 
     def materials(*classes: str) -> str:
         names: set[str] = set()
