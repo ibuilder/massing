@@ -18,8 +18,8 @@ does not exist, then started the API without the path it needs. Both are correct
 
 ### VIEWER-LIBS — newer 3D viewer libraries
 
-**Changed:** `@thatopen/components` 3.4.9, `components-front` 3.4.5, `fragments` 3.4.8, `three` 0.186.1 and `web-ifc` 0.0.81, in the app and
-in both server images. Old and new draw the same elements, triangles and section cut for the same building.
+**Changed:** `@thatopen/components` 3.4.9, `components-front` 3.4.5, `fragments` 3.4.8, `three` 0.186.1 and `web-ifc` 0.0.81 in the app.
+The two server images use the same `fragments` and `web-ifc`, and none of the others. Old and new draw the same elements, triangles and section cut for the same building.
 - `web-ifc` skips 0.0.78. Its browser binary did not match its own code, so no IFC file would have opened in the browser, and
   no test would have said so. A new test opens a small IFC file with the binary the app ships.
 - The new `fragments` pulled the whole 3D engine into the first page load, 892 KB instead of 227. The build now keeps it out.
