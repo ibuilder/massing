@@ -96,15 +96,16 @@ check("the shell index ceiling is what a uint16 can address", S.MAX_SHELL_POINTS
       f"{S.MAX_SHELL_POINTS} — `ShellProfile.indices` is uint16")
 
 # --- 3. RE-DERIVE from the installed package ------------------------------------------------------
-dist = REPO / "node_modules" / "@thatopen" / "fragments" / "dist" / "index.mjs"
-if not dist.exists():
+# One file per class since 3.4.8; one `index.mjs` holding every class before that.
+dist = REPO / "node_modules" / "@thatopen" / "fragments" / "dist" / "Schema"
+if not dist.parent.exists():
     print(f"SKIP  re-derivation from the installed package — {dist} is absent")
     print("      (the version check above still holds; this half needs `node_modules`)")
 else:
-    src = dist.read_text(encoding="utf8", errors="replace")
-
     def _slots(cls: str) -> dict[str, int]:
         """Read `name() { ... __offset(this.bb_pos, N) ... }` accessors out of one class body."""
+        path = dist / f"{cls.lower()}.mjs"
+        src = path.read_text(encoding="utf8", errors="replace") if path.exists() else ""
         m = re.search(rf"\nclass {cls} \{{(.*?)\n\}}", src, re.S)
         if not m:
             return {}
@@ -137,6 +138,6 @@ if FAILED:
     for f in FAILED:
         print("  -", f)
     sys.exit(1)
-_where = "re-derived against the installed package" if dist.exists() else "package absent — version check only"
+_where = "re-derived against the installed package" if dist.parent.exists() else "package absent — version check only"
 print(f"test_fragments_schema OK  (schema recovered from @thatopen/fragments "
       f"{S.FRAGMENTS_VERSION}; {_where})")

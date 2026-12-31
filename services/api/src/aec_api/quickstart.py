@@ -68,6 +68,18 @@ _OTHER_USE = re.compile(r"\b(hotels?|warehouses?|schools?|hospitals?|clinics?|ch
                         r"single[- ]family|house|townhouses?|duplex|office building|data cent(?:er|re)s?)\b", re.I)
 
 
+#: "in steel", "a steel-framed building". Not steel windows or stairs.
+_STEEL = re.compile(r"\bsteel\b(?![ -](?:windows?|doors?|stairs?|panels?|cladding|siding|balcon\w+|railings?|appliances?|kitchens?|studs?))",
+                    re.I)
+#: What makes the "steel" right after it a no: "no steel", "not a steel frame", "without any steel", "we don't want steel".
+_NO_STEEL = re.compile(r"\b(?:no|non|not|never|without|avoid|instead of|rather than|(?:don['’]?t|do not) (?:want|use|need|like))"
+                       r"(?: (?:in|a|an|any|the|of|using|to use))*[ -]$", re.I)
+
+
+def _wants_steel(text: str) -> bool:
+    return any(not _NO_STEEL.search(text[:m.start()]) for m in _STEEL.finditer(text))
+
+
 def _number(text: str) -> int:
     t = text.lower().strip()
     if t.isdigit():
@@ -83,8 +95,8 @@ def _beds(text: str) -> int:
 
 
 def read_brief(text: str) -> dict[str, Any]:
-    """What the sentence asks for: `units`, `floors`, `avg_unit_m2` (None where it does not say), plus
-    `heard` (what was used, in words) and `not_drawn` (what was asked for and will not appear)."""
+    """What the sentence asks for: `units`, `floors`, `avg_unit_m2` (None where it does not say), `steel`
+    (asked for a steel frame), plus `heard` (what was used, in words) and `not_drawn` (what was asked for and will not appear)."""
     t = " ".join((text or "").split())[:600]
     units = floors = None
     size = None
@@ -119,7 +131,8 @@ def read_brief(text: str) -> dict[str, Any]:
     ground = next((use for pat, use in _GROUND_USE if re.search(rf"\b(?:{pat})\b", t, re.I)), "")
     if ground:
         heard.append(GROUND_HEARD[ground])
-    return {"units": units or None, "floors": floors, "avg_unit_m2": round(size, 1) if size else None,
+    return {"units": units or None, "floors": floors, "steel": _wants_steel(t),
+            "avg_unit_m2": round(size, 1) if size else None,
             "heard": heard, "not_drawn": [what for pat, what in _NOT_DRAWN if re.search(rf"\b(?:{pat})\b", t, re.I)],
             "ground_use": ground,
             "other_use": other.group(1).lower() if other and not units else None}

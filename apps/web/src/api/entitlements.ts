@@ -13,7 +13,7 @@ import type {
 /** What `/start/brief` took from a sentence. `other_use` is a building type the page does not plan. */
 export interface StartBrief {
   units: number | null; floors: number | null; avg_unit_m2: number | null;
-  heard: string[]; not_drawn: string[]; other_use: string | null;
+  heard: string[]; not_drawn: string[]; other_use: string | null; steel?: boolean;
   /** A use the page now DRAWS at street level, rather than refusing. Empty when none was asked for. */
   ground_use: "" | "retail" | "cafe" | "office";
 }

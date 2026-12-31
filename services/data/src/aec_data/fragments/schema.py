@@ -2,7 +2,7 @@
 
 **A `.frag` file is `zlib(flatbuffers)`.** No `.fbs` schema ships with the package, so this layout
 was recovered from the FlatBuffers accessors generated into
-`node_modules/@thatopen/fragments/dist/index.mjs` and then VERIFIED by parsing a reference file the
+`node_modules/@thatopen/fragments/dist/Schema/` and then VERIFIED by parsing a reference file the
 Node converter produced. Both halves matter: the accessors give the vtable slots and strides, and
 the reference file proves the reading is right rather than plausible.
 
@@ -19,7 +19,7 @@ Python output with the REAL `@thatopen/fragments` library. Geometry is *expected
 triangulation, because web-ifc and IfcOpenShell tessellate independently; what must not differ is
 which elements exist, where they are, and whether the reference reader accepts the file.
 
-**Version coupling.** These offsets belong to `@thatopen/fragments` 3.4.7, pinned in
+**Version coupling.** These offsets belong to `@thatopen/fragments` 3.4.8, pinned in
 `apps/web/package.json`. A major bump can change the schema, which is exactly the coupling hazard
 CLAUDE.md names for this package pair. `services/api/test_fragments_schema.py` re-derives the slots
 from the INSTALLED package and fails when they move, so the pin and this file cannot drift apart
@@ -29,7 +29,7 @@ from __future__ import annotations
 
 #: The `@thatopen/fragments` release these offsets were read from. Asserted against the installed
 #: package by the schema gate — a bump that changes the layout must update both.
-FRAGMENTS_VERSION = "3.4.7"
+FRAGMENTS_VERSION = "3.4.8"
 
 # --- table field slots (FlatBuffers vtable offsets) ------------------------------------------------
 # A slot is `4 + 2*field_index`. Read straight off the generated `__offset(this.bb_pos, N)` calls.

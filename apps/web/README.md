@@ -21,13 +21,13 @@ reads them from, and it is the only copy that cannot disagree with what installs
 
 | Package | Version | Notes |
 |---|---|---|
-| @thatopen/components | 3.4.8 | peers: fragments ~3.4, three ≥0.182, web-ifc ≥0.0.77, camera-controls ≥3.1.2 |
-| @thatopen/fragments | 3.4.7 | |
-| @thatopen/components-front | 3.4.4 | front-end tools |
-| three | 0.185.1 | |
-| @types/three | 0.185.4 | |
+| @thatopen/components | 3.4.9 | peers: fragments ~3.4, three ≥0.182, web-ifc ≥0.0.77, camera-controls ≥3.1.2 |
+| @thatopen/fragments | 3.4.8 | |
+| @thatopen/components-front | 3.4.5 | front-end tools |
+| three | 0.186.1 | |
+| @types/three | 0.186.0 | |
 | camera-controls | 3.1.2 | declares engine node ≥22 (warning only; runs in browser) |
-| web-ifc | 0.0.77 | |
+| web-ifc | 0.0.81 | |
 | vite | 8.4.6 (dev) | v8 — Rolldown + Oxc underneath; needs node ≥22.12, and the repo requires ≥24 |
 | typescript | 5.9.3 (dev) | |
 

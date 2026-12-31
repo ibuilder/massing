@@ -38,8 +38,17 @@ cafe = read_brief("24 apartments over a café with parking")
 # GROUND-USE: the cafe is DRAWN now — its own floor, rent, cost and code checks — so it moves out of
 # the refusal list and into `heard`. Parking at street level still is not drawn, and still says so:
 # the point of that list was never that it was long.
+# NOT additive with main's line here, which asserted `not_drawn == ["a ground-floor shop or cafe",
+# "parking"]`: that is this file's PRE-GROUND-USE expectation, and `_NOT_DRAWN` no longer carries the
+# shop/cafe entry at all, so keeping both assertions would have asserted two different behaviours of
+# one call. Main's steel loop below IS additive and is kept whole.
 assert cafe["ground_use"] == "cafe" and cafe["not_drawn"] == ["parking"], cafe
 assert "a cafe at street level" in cafe["heard"], cafe["heard"]
+for text, steel in (("40 apartments in steel", True), ("a steel-framed building", True), ("Steel frame, 5 floors", True), ("20 apartments", False),
+                    ("20 apartments, no steel", False), ("concrete, not steel", False), ("concrete instead of steel", False),
+                    ("20 units with steel windows", False), ("40 apartments without a steel frame", False), ("5 floors, not a steel frame", False),
+                    ("we don't want steel", False), ("no more than 5 floors, in steel", True), ("not wood, a steel frame", True)):
+    assert read_brief(text)["steel"] is steel, text
 assert read_brief("a hotel")["other_use"] == "hotel" and read_brief("20 apartments")["other_use"] is None
 
 LOT = {"lot_width": 30.48, "lot_depth": 30.48, "far": 3.0, "coverage_max": 0.6, "front_setback": 0, "rear_setback": 9.14,

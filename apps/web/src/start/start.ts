@@ -101,10 +101,12 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
   row.append(addrLabel, findBtn); find.append(row, found);
   const frame = el("fieldset"); frame.append(el("legend", "", "The frame"), el("p", "st-hint", "Buildings with a hall down the middle can be concrete or steel. Narrow ones stand on their side walls."));
   const frames = el("div", "st-frames"); frame.append(frames);
-  const steelToo = el("input");
+  const steelToo = el("input"), concrete = el("input");
+  let framePicked = false;                 // once a person picks a frame here, the sentence no longer sets it
   for (const [name, on] of [["Concrete", false], ["Steel", true]] as const) {
-    const label = el("label"), pick = on ? steelToo : el("input"); pick.type = "radio"; pick.name = "frame"; pick.checked = !on;
-    pick.addEventListener("change", () => changed()); label.append(pick, name); frames.append(label);
+    const label = el("label"), pick = on ? steelToo : concrete; pick.type = "radio"; pick.name = "frame"; pick.checked = !on;
+    pick.addEventListener("click", () => { framePicked = true; });          // clicking the one already chosen fires no "change"
+    pick.addEventListener("change", () => { framePicked = true; changed(); }); label.append(pick, name); frames.append(label);
   }
   const submit = el("button", "st-go", "Show buildings"); submit.type = "submit";
   const say = el("div", "st-say"); say.setAttribute("role", "status");
@@ -361,12 +363,14 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
         front_setback: num("front") * FT, rear_setback: num("rear") * FT, side_setback: num("side") * FT,
         land_cost: num("land"), hard_cost_psf: num("hard"), rent_psf_month: num("rent"), exit_cap: num("cap") / 100,
         rent_by_beds: Object.fromEntries(FIELDS.rents.filter((f) => inputs[f.key].value.trim()).map((f) => [f.key, num(f.key)])),
-        ...(steelToo.checked ? { steel: true } : {}),
         ...(same && nyc.area ? { lot_area: nyc.area } : {}), ...(nyc ? { jurisdiction: "nyc" as const } : {}), ...(inputs.height.value.trim() ? { height_limit: num("height") * FT } : {}),
       };
+      const picked = framePicked ? steelToo.checked : null;
       const brief = await api.startBrief(idea.value);
+      const inSteel = picked ?? brief.steel === true;
+      if (!framePicked) { steelToo.checked = inSteel; concrete.checked = !inSteel; }
       const body: StartRequest = {
-        ...form,
+        ...form, ...(inSteel ? { steel: true } : {}),
         ...(brief.units ? { units: Math.min(1000, brief.units) } : {}), ...(brief.floors ? { floors: Math.min(25, brief.floors) } : {}),
         ...(brief.avg_unit_m2 ? { avg_unit_m2: brief.avg_unit_m2 } : {}),
         // The shop has to be carried from the sentence to the planner. Without this the server read the
@@ -375,7 +379,8 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
       };
       const r = await api.startOptions(body);
       if (run !== runs) return;
-      const heard: [string, boolean?][] = [[brief.heard.length ? `Planned from your description: ${list(brief.heard)}.`
+      const used = [...brief.heard, ...(brief.steel && inSteel ? ["a steel frame"] : [])];
+      const heard: [string, boolean?][] = [[used.length ? `Planned from your description: ${list(used)}.`
         : idea.value.trim() ? "Your description didn't give a number of apartments, floors or bedrooms, so these use the lot alone."
           : "No description, so these use the lot alone."]];
       if (brief.other_use) heard.push([`This page only plans apartment buildings, so “${brief.other_use}” was not used.`, true]);

@@ -104,7 +104,15 @@
   table.req td{padding:7px 10px;border-bottom:1px solid var(--line-soft)}
   table.req td:first-child{color:var(--muted);white-space:nowrap;width:1%}
   footer{position:relative;z-index:1;padding:36px 0 60px;color:var(--muted);font-size:13px;border-top:1px solid var(--line-soft)}
-  @media(max-width:640px){h1{font-size:30px}.tag{font-size:17px}}
+  /* companion kits — a quieter section, kept below everything about Massing itself */
+  .kits{padding:32px 0}
+  .kits h2{font-size:18px}
+  .kits p{color:var(--muted);font-size:14px;margin:0 0 10px;max-width:80ch}
+  table.req.kit-list td{color:var(--muted);vertical-align:top}
+  table.req.kit-list td:first-child{padding-left:0}
+  @media(max-width:640px){h1{font-size:30px}.tag{font-size:17px}
+    table.req.kit-list tr{display:block;padding:8px 0;border-bottom:1px solid var(--line-soft)}
+    table.req.kit-list td{display:block;width:auto;padding:0;border:0;white-space:normal}}
 </style>
 </head>
 <body>
@@ -283,7 +291,7 @@
       <li>Open <b>http://localhost:8080</b>. Optionally seed a demo project.</li>
     </ol>
 <pre><span class="c"># 1. get the code</span>
-git clone https://github.com/ibuilder/massing.git &amp;&amp; cd Massing
+git clone https://github.com/ibuilder/massing.git &amp;&amp; cd massing
 
 <span class="c"># 2. configure (set strong secrets + AEC_RBAC=1 for anything but local dev)</span>
 cp .env.example .env
@@ -316,17 +324,35 @@ docker compose --profile full --profile seed run --rm seed</pre>
 <pre><span class="c"># web viewer (offline; copies WASM automatically)</span>
 cd apps/web &amp;&amp; npm install &amp;&amp; npm run dev          <span class="c"># http://localhost:5173</span>
 
-<span class="c"># backend API (Python 3.11+ preferred)</span>
-cd services/api &amp;&amp; python -m venv .venv &amp;&amp; .venv/Scripts/activate
-pip install -r requirements.txt -r requirements-dev.txt
-PYTHONPATH=src uvicorn aec_api.main:app --reload    <span class="c"># http://localhost:8000</span>
+<span class="c"># backend API (Python 3.12 or newer)</span>
+cd services/api &amp;&amp; python -m venv .venv
+. .venv/bin/activate                                <span class="c"># Windows, in Git Bash: . .venv/Scripts/activate</span>
+pip install -r requirements.in -r requirements-dev.txt
+PYTHONPATH="src:../data/src" uvicorn aec_api.main:app --reload    <span class="c"># http://localhost:8000 (Windows: "src;../data/src")</span>
 
-<span class="c"># run the test gate</span>
-python services/api/run_tests.py</pre>
+<span class="c"># run the test gate, from services/api</span>
+python run_tests.py</pre>
     <p style="color:var(--muted);font-size:14px">Full docs in the repo: the
       <a href="https://github.com/ibuilder/massing#readme">README</a>,
       <a href="https://github.com/ibuilder/massing/blob/main/docs/gc-portal.md">GC portal</a>,
       and <a href="https://github.com/ibuilder/massing/blob/main/docs/roadmap.md">platform roadmap</a>.</p>
+  </div>
+</section>
+
+<section id="kits" class="kits">
+  <div class="wrap">
+    <h2>Companion templates and kits</h2>
+    <p>Massing is free and MIT-licensed, and it stays complete on its own. If you want similar workflows in Excel and Word, or help with paperwork in Claude, iBuilder sells optional companion kits. They are separate products with their own license terms.</p>
+    <p><b>Start free:</b> <a href="https://ibuilder.gumroad.com/l/nvxnd?utm_source=github&amp;utm_medium=site&amp;utm_campaign=massing">The Trade-Gap Matrix</a> is a three-page PDF listing 46 items that fall between subcontracts and naming the package that should own each one.
+      <a href="https://github.com/ibuilder/master-builder">Master Builder</a> is a Claude skill for reasoning through a project from raw land to design, construction, handover and operations.</p>
+    <table class="req kit-list" aria-label="Optional companion kits">
+      <tr><td><a href="https://ibuilder.gumroad.com/l/mhxbq?utm_source=github&amp;utm_medium=site&amp;utm_campaign=massing">Developer Pro Forma Workbook</a></td><td>Monthly ground-up model with loan draws, returns, sensitivities and a JV waterfall</td></tr>
+      <tr><td><a href="https://ibuilder.gumroad.com/l/wcqha?utm_source=github&amp;utm_medium=site&amp;utm_campaign=massing">Preconstruction &amp; Estimating Kit</a></td><td>Estimate by CSI division with escalation and contingency, general conditions, bid packages, VE log, GMP exhibit</td></tr>
+      <tr><td><a href="https://ibuilder.gumroad.com/l/tefpho?utm_source=github&amp;utm_medium=site&amp;utm_campaign=massing">Pay App &amp; SOV Pack</a></td><td>Schedule of values, pay applications, retainage, stored materials and lien waivers</td></tr>
+      <tr><td><a href="https://ibuilder.gumroad.com/l/mlwck?utm_source=github&amp;utm_medium=site&amp;utm_campaign=massing">Change Order Kit</a></td><td>Change events with notice deadlines, PCO pricing, T&amp;M tickets and seven letters and forms</td></tr>
+      <tr><td><a href="https://ibuilder.gumroad.com/l/axgom?utm_source=github&amp;utm_medium=site&amp;utm_campaign=massing">Closeout Manual Kit</a></td><td>Closeout tracker, warranty register, turnover manual and seven letters</td></tr>
+      <tr><td><a href="https://ibuilder.gumroad.com/l/mggrzi?utm_source=github&amp;utm_medium=site&amp;utm_campaign=massing">Claude Skills for Builders</a></td><td>Five task skills: RFIs, bid leveling, pay app review, submittal registers and change orders</td></tr>
+    </table>
   </div>
 </section>
 

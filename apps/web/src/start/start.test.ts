@@ -292,6 +292,18 @@ describe("start page", () => {
     expect(root.querySelector(".st-draw")!.textContent).toContain("no pipes and ducts");
   });
 
+  it("takes a steel frame from the sentence, until somebody picks one on the form", async () => {
+    const said = vi.fn().mockResolvedValue({ ...brief, steel: true }), { root, api, send, fill } = mount({ startBrief: said });
+    const [concrete, steel] = [...root.querySelectorAll<HTMLInputElement>("input[name=frame]")] as [HTMLInputElement, HTMLInputElement];
+    const asked = async (n: number) => { send(); await vi.waitFor(() => { expect(api.startOptions).toHaveBeenCalledTimes(n); expect(root.querySelector<HTMLButtonElement>(".st-go")!.disabled).toBe(false); });
+      return vi.mocked(api.startOptions).mock.lastCall![0].steel; };
+    fill(); expect(await asked(1)).toBe(true);
+    expect(steel.checked).toBe(true); expect(root.textContent).toContain("30 apartments and a steel frame");
+    said.mockResolvedValue(brief); expect(await asked(2)).toBeUndefined(); expect(concrete.checked).toBe(true);
+    said.mockResolvedValue({ ...brief, steel: true }); concrete.click();      // already chosen, so no "change"
+    expect(await asked(3)).toBeUndefined(); expect(root.textContent).not.toContain("and a steel frame");
+  });
+
   it("puts the steel up one lift at a time, and only offers it for a steel building", async () => {
     const steel: NonNullable<StartOption["steel"]> = { days: 4, notes: ["The frame: 80 tons"], needs: ["Two bolts wrench-tight"], unknown: ["Fireproofing"], marks: ["C1, W10x49", "G1, W16x31"],
       lifts: [[0, 0, 0, 0, 0, 0, 7, 0.25, 0.25, 550, 26, 1], [1, 0, 0, 3, 6, 0, 3, 0.4, 0.14, 280, 24, 3]],
