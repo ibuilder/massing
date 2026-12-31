@@ -16,6 +16,11 @@ and never as "nothing found", unrecorded values are empty rather than 0, and own
 **Fixed: a map search for New York permits always failed.** The city stores those coordinates as text and refuses a
 numeric comparison on them. The query now converts them first.
 
+### PY-313 — Python 3.13
+
+**Changed:** the API image, the desktop app's backend, the lock file and every CI job move from Python 3.12 to 3.13 together. Every
+package keeps the version it had, except `manifold3d`, which goes from 3.5.3 to 3.5.5. Python 3.12 still works for development.
+
 ### START-STEEL — the start page hears "in steel"
 
 **Fixed:** asking for steel in the sentence was ignored, with nothing said about it. It now picks the steel frame and says so.

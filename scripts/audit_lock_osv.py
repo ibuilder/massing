@@ -1,7 +1,7 @@
 """Audit services/api/requirements.lock against OSV, by PINNED VERSION.
 
 Why not pip-audit: it resolves and installs to learn the versions, so it needs an interpreter that
-can satisfy the lock. The lock is compiled for py3.12/Linux (networkx 3.6.1 requires >=3.11) and the
+can satisfy the lock. The lock is compiled for py3.13/Linux (networkx 3.6.1 requires >=3.11) and the
 local venv is 3.10 — pip-audit fails to install and reports nothing, which is a check that cannot
 fail. The lock already states every version exactly; asking OSV about those strings audits the
 artefact that ships, not whatever happens to be installed here.

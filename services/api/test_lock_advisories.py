@@ -2,7 +2,7 @@
 
 WHY THIS SUITE IS SEPARATE FROM THE GATE
 ----------------------------------------
-`scripts/audit_lock_gate.py` needs the network and a py3.12 interpreter that can resolve the lock, so
+`scripts/audit_lock_gate.py` needs the network and a py3.13 interpreter that can resolve the lock, so
 it runs in CI and cannot run here. What CAN run here is everything about it that is a decision rather
 than a lookup: that exemptions are dated, that an expired one blocks, and that a broken pip-audit run
 is treated as a failure rather than as a clean result.
@@ -12,7 +12,7 @@ pip-audit found it and printed it. It was that the step could not fail: `continu
 a trailing `|| true`, so `Dependency scan` reported success over a HIGH for weeks. A check with no
 failure mode is not a check, and the same trap is available to the replacement — pip-audit exits 1
 both when it finds an advisory and when it cannot resolve the file at all. Locally it does the
-latter (the lock is py3.12, this venv is 3.10) and prints nothing useful. If the gate read the exit
+latter (the lock is py3.13, this venv is 3.10) and prints nothing useful. If the gate read the exit
 code it would call that a finding; if it read only stdout it would call it clean. It parses stdout
 and refuses on unparseable output, and that refusal is asserted below.
 """

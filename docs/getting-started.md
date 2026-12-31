@@ -8,7 +8,7 @@ alternatives, not steps.
 | [Live demo](#0-live-demo-nothing-to-install) | Seeing it work | A browser |
 | [Desktop app](#1-desktop-app-one-project-at-a-time) | Using it on one project | A download |
 | [Docker](#2-docker-the-full-stack) | The real thing, self-hosted | Docker |
-| [Dev setup](#3-dev-setup-from-source) | Changing the code | Node 24, Python 3.12 |
+| [Dev setup](#3-dev-setup-from-source) | Changing the code | Node 24, Python 3.13 |
 
 ## 0. Live demo (nothing to install)
 
@@ -51,7 +51,7 @@ IFC volumes persist across restarts.
 
 ## 3. Dev setup (from source)
 
-**Node 24 and Python 3.12** are the supported baseline — both manifests declare `"engines": {"node": ">=24"}`
+**Node 24 and Python 3.13** are the supported baseline — both manifests declare `"engines": {"node": ">=24"}`
 and CI pins them. Node 18 does not build the web app.
 
 ```bash
