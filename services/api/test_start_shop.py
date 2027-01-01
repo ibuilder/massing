@@ -128,16 +128,41 @@ except Exception as e:  # noqa: BLE001
 
 
 # ------------------------------------------------------------------------------- the mutations
-def mutate(path: pathlib.Path, old: str, new: str, label: str, expect: str) -> None:
-    """Reinstate a shipped defect in real source, re-import, and require the sweep to notice."""
+def mutate(path: pathlib.Path, modname: str, old: str, new: str, label: str, expect: str) -> None:
+    """Reinstate a shipped defect IN MEMORY, re-import, and require the sweep to notice.
+
+    The first version of this wrote the patched source to `path` and restored it in a `finally`,
+    asserting afterwards that the file was byte-for-byte as it started. That assertion was sound and
+    the approach was not: `run_tests.py` line 174 requires every suite to be *"safe to run
+    concurrently -- each test's db/storage is"* its own, and runs them in a thread pool of
+    subprocesses against ONE working tree. A suite that edits shared source is safe only while it is
+    the only thing running.
+
+    It was caught the way it would bite: two invocations of this very file overlapped -- the suite
+    runner's and a standalone check -- and one read `quickstart.py` while the other held it mutated.
+    The traceback blamed `options()` for letting a refusal escape, which is the defect M1 reinstates,
+    so it read exactly like a real regression in the code under test. *A gate that mutates the tree
+    does not fail as a gate, it fails as the thing it is guarding* -- and any suite importing these
+    two modules in that window could have taken the blame instead.
+
+    So nothing is written. The patched text is compiled and exec'd into a fresh module object
+    installed under the real name, which every later import resolves to; `reload_all()` in the
+    `finally` discards it. The working tree is never touched, so there is no restore to assert and
+    no window for anybody to read -- *the repair is removing the hazard, not checking for it
+    afterwards.*
+    """
     original = path.read_text()
     if old not in original:
         check(label, False, f"mutation does not apply -- {path.name} no longer holds the fixed form; "
                             "a mutation that does not apply proves nothing")
         return
     try:
-        path.write_text(original.replace(old, new, 1))
         reload_all()
+        spec = importlib.util.spec_from_loader(modname, loader=None, origin=str(path))
+        mod = importlib.util.module_from_spec(spec)
+        mod.__file__, mod.__package__ = str(path), modname.rpartition(".")[0]
+        sys.modules[modname] = mod
+        exec(compile(original.replace(old, new, 1), str(path), "exec"), mod.__dict__)  # noqa: S102
         got, fails = sweep(shop=True)
         check(label, got < len(LOTS),
               f"the defect was reinstated and all {got}/{len(LOTS)} lots still served -- this file "
@@ -146,13 +171,14 @@ def mutate(path: pathlib.Path, old: str, new: str, label: str, expect: str) -> N
             print(f"       (reinstated: {got}/{len(LOTS)} served; expected {expect}; "
                   f"first failure: {fails[0] if fails else 'none'})")
     finally:
-        path.write_text(original)
         reload_all()
-    check(f"{label} -- source restored byte-for-byte",
-          path.read_text() == original, f"{path} was left mutated")
+    # The tree was never edited, so this asserts the absence of the hazard rather than recovery
+    # from it. It is cheap and it is the thing that regressed once.
+    check(f"{label} -- the working tree was never written to",
+          path.read_text() == original, f"{path} was modified; this gate must not touch the tree")
 
 
-mutate(QUICKSTART,
+mutate(QUICKSTART, "aec_api.quickstart",
        """            try:
                 c = _candidate(shape, avg, rents)
             except HTTPException as e:
@@ -165,7 +191,7 @@ mutate(QUICKSTART,
        "(M1) letting one refused SHAPE refuse the whole request reds the sweep",
        "a 422 about two floors")
 
-mutate(SYSTEMS,
+mutate(SYSTEMS, "aec_data.systems_layout",
        "        if not here and falling:",
        "        if False:",
        "(M2) taking the drain pass-through away reds the sweep",
