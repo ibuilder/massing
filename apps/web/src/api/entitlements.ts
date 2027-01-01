@@ -29,6 +29,8 @@ export interface StartRequest {
   units?: number; floors?: number; avg_unit_m2?: number; jurisdiction?: "" | "nyc";
   ground_use?: "" | "retail" | "cafe" | "office";
   land_cost: number; hard_cost_psf: number; rent_psf_month: number; exit_cap: number;
+  /** Rent for a shop, cafe or offices at street level, $ per sq ft a year. */
+  rent_psf_year?: number;
   /** A steel frame where the layout has a frame, instead of concrete. */
   steel?: boolean;
   /** Monthly rent for the sizes somebody has a figure for. The others earn `rent_psf_month` on their area. */
@@ -51,6 +53,8 @@ export interface StartFloor {
   corridor: number[]; core: number[]; lift: number[] | null; entry?: number[] | null; service?: number[] | null; stairs: number[][];
   columns?: Point[];
   walls: StartWall[];
+  /** Only a street level with a shop, cafe or offices: its rooms, and its front glass as a line. */
+  rooms?: { name: string; rect: number[]; area_m2: number }[]; storefront?: [Point, Point];
 }
 /** One building. Floors can hold different numbers of apartments, so `layouts` lists each different floor
  *  once and `layout_of[i]` says which one floor `i` uses. `request` regenerates exactly this building. */

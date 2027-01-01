@@ -191,13 +191,17 @@ def even_load(span: float, even: float, points: list[tuple[float, float]]) -> fl
     return max(8 * max(map(bending, peaks), default=0.0) / span ** 2, 2 * max(left, right) / span)
 
 
-def design(frame: dict[str, Any], blocks: list[Rect], *, plate: tuple[float, float], floors: int, f2f: float) -> dict[str, Any]:
+def design(frame: dict[str, Any], blocks: list[Rect], *, plate: tuple[float, float], floors: int, f2f: float,
+           ground_extra: float = 0.0) -> dict[str, Any]:
     """Every piece of the frame. `frame` has the columns and column-line beams of `frame_layout`, `blocks` are the plan
-    rectangles of the concrete core and stairs, and `plate` is how wide and deep the floor is."""
+    rectangles of the concrete core and stairs, `plate` is how wide and deep the floor is, and `ground_extra` how much taller the ground storey is than the others."""
+    def level_z(n: int) -> float:
+        return n * f2f + (ground_extra if n else 0.0)
+    first = f2f + max(0.0, ground_extra)
     posts = [tuple(c) for c in frame["columns"]]
     if not posts or not frame["beams"]:
         raise ValueError("A steel frame needs columns.")
-    if f2f > DECK_BELOW:
+    if first > DECK_BELOW:
         raise ValueError("Floors over 30 ft apart need a deck partway up while the steel goes in, which this does not plan. Bring the floors closer.")
     lines = [tuple(b) for b in frame["beams"]]
     girders = [b for b in lines if b[1] == b[3]]
@@ -262,19 +266,19 @@ def design(frame: dict[str, Any], blocks: list[Rect], *, plate: tuple[float, flo
             if what == "column":
                 per_floor[c] += p["end_kn"]
 
-    tall = 2 if 2 * f2f <= DECK_BELOW else 1                     # a decked floor within two storeys or 30 ft below the work (OSHA 1926.754(b)(3))
+    tall = 2 if first + f2f <= DECK_BELOW else 1                     # a decked floor within two storeys or 30 ft below the work (OSHA 1926.754(b)(3))
     tiers = [(k, min(floors, k + tall)) for k in range(0, floors, tall)]
     pieces: list[dict[str, Any]] = []
     for t, (low, high) in enumerate(tiers):
         for c in posts:
             load = per_floor[c] * (floors - low)
-            name = column(load, f2f)
-            z0, z1 = (low * f2f + SLAB_M + SPLICE if low else 0.0), (high * f2f + SLAB_M + SPLICE if high < floors else floors * f2f)
+            name = column(load, f2f if low else first)
+            z0, z1 = (level_z(low) + SLAB_M + SPLICE if low else 0.0), (level_z(high) + SLAB_M + SPLICE if high < floors else level_z(floors))
             pieces.append({"kind": "column", "section": name, "a": (*c, round(z0, 3)), "b": (*c, round(z1, 3)), "tier": t, "level": low, "load_kn": round(load), "bolts": 8 if low else 0,
                            "rods": 0 if low else 4, "on": []})
         for level in range(low + 1, high + 1):
             for p in parts:
-                b, z = p["line"], round(level * f2f - section(p["section"])["d"] / 2, 3)
+                b, z = p["line"], round(level_z(level) - section(p["section"])["d"] / 2, 3)
                 pieces.append({"kind": p["kind"], "section": p["section"], "a": (b[0], b[1], z), "b": (b[2], b[3], z), "tier": t, "level": level, "load_kn": round(p["end_kn"]), "bolts": p["bolts"],
                                "rods": 0, "on": p["on"]})
     letters = {"column": "C", "girder": "G", "beam": "B", "filler": "F"}
@@ -284,7 +288,7 @@ def design(frame: dict[str, Any], blocks: list[Rect], *, plate: tuple[float, flo
         q["mark"] = f"{letters[q['kind']]}{count[q['kind']]}"
         q["length_m"] = round(math.dist(q["a"], q["b"]), 3)
         q["kg"] = round(section(q["section"])["kg_m"] * q["length_m"], 1)
-    return {"pieces": pieces, "tiers": tiers, "blocks": [list(b) for b in blocks], "f2f": f2f, "floors": floors, "count": dict(count),
+    return {"pieces": pieces, "tiers": tiers, "blocks": [list(b) for b in blocks], "f2f": f2f, "ground_extra": ground_extra, "floors": floors, "count": dict(count),
             "tons": round(sum(q["kg"] for q in pieces) / 907.2, 1), "bolts": sum(q["bolts"] for q in pieces), "rods": sum(q["rods"] for q in pieces),
             "deepest_m": max(section(p["section"])["d"] for p in parts), "column_m": max(max(section(q["section"])["d"], section(q["section"])["bf"]) for q in pieces if q["kind"] == "column"),
             "longest_m": max(q["length_m"] for q in pieces)}

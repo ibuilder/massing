@@ -86,6 +86,26 @@ term, because it is the only one that does not re-decide somebody's operating ag
 
 
 ### Fixed
+- **OPTION-NEAR — asking for 60 apartments could offer a building of two.** The third option, "Larger apartments" or
+  "A smaller building", took the extreme of everything the lot allows. When a number of homes is given, it now has at
+  least half as many as the closest building, and is left out when none does. The start page also settles which figures were
+  only starting values when you press the button, so typing during the wait cannot drop one from "not your numbers yet".
+- **SHOP-RENT-BLANK — an empty street-level rent box stopped every start-page search, shop or not.** Left
+  blank it now uses the starting rate, and the page still says that rate is not yours. The rate is read with the
+  rest of the form, so editing it during the wait cannot send an unchecked number. "A retail coffee shop" is one use, not
+  a cafe and a shop. The guide now states the photo timeline's limits and how the energy panel works out floor area.
+- **SHOP-BUILDS — a building with a street-level shop could be ordered but not downloaded or seen in 3D.**
+  Its ground floor was drawn from a different set of fields than every other floor, so the package answered with
+  a 500 (`KeyError: 'stairs'`) and the start page's 3D view and floor plan failed. `ground_layout.outline` now gives the
+  same fields as `floor_layout.outline`, plus its named rooms and its shopfront, and both sides draw them.
+  The taller ground floor (4.3 m) was also known only to the storeys. The roof, pipes, ducts, steel, crane, pump and
+  ladder heights and the plan cuts all assumed equal floors, so they sat 1.2 m too low, and the roof ran through the top
+  floor. Each layout now takes `ground_extra`, worked out in one place (`ground_layout.taller`).
+  On the start page: the shop's rent can be changed (`rent_psf_year`, $38 a sq ft a year to start), a second street-level
+  use is said back instead of dropped, "home office" no longer asks for offices, the floor height is in feet, and the
+  package says the shop has no services of its own yet. Gate: `test_start_shop.py` (6) and (7), which build the package and
+  read heights back from the IFC. Guides and site pages now cover street-level shops, the photo timeline, issue files
+  and what the energy figure was measured over.
 - **GROUND-DATUM — the blank model's ground-reference plane was counted as the building's floor
   and its roof.** `generate_blank_ifc` authors one thin `IfcSlab` named "Ground reference" so the
   viewer has a ground plane to draw against. It is a drawing datum, and to every reader in the tree

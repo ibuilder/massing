@@ -47,10 +47,16 @@ _BEDS = r"(?:studios?|(?:(?:\d|one|two|three|four)[ -]?(?:bed(?:room)?s?|brs?)))
 #: cost and code checks. Matched before `_NOT_DRAWN`, longest-meaning first: a cafe is an assembly
 #: occupancy and a shop is mercantile, and the two need different numbers of doors to the street.
 _GROUND_USE = [
-    (r"caf[eé]s?|coffee shops?|restaurants?|bars?|bakery|bakeries", "cafe"),
+    (r"(?:retail[ -])?(?:caf[eé]s?|coffee shops?|restaurants?|bars?|bakery|bakeries)", "cafe"),
     (r"shops?|stores?|retail|grocery|groceries|storefronts?|bodegas?", "retail"),
-    (r"offices?|cowork\w*", "office"),
+    (r"(?<!home )(?<!home-)offices?|cowork\w*", "office"),
 ]
+#: A street level is planned for one use. These are what a second one is called when it is said back as not drawn.
+#: The first use is cut out of the sentence, with a "shop" that belongs to it: a coffee shop is not a cafe and a shop.
+_SECOND_GROUND = {"cafe": "a cafe", "retail": "a shop", "office": "offices"}
+_ITS_OWN_SHOP = r"(?:[ -](?:shops?|stores?|storefronts?|spaces?))?"
+#: "no shop", "near the shops": named, and not asked for.
+_NO_GROUND = re.compile(r"\b(?:no|not|without|near|nearby|close to|next to|across from)(?: (?:a|an|any|the|some))?\s+$", re.I)
 
 #: Asked-for things the generator does not draw. Said back to the person, never dropped quietly.
 _NOT_DRAWN = [
@@ -94,6 +100,17 @@ def _beds(text: str) -> int:
     return 0 if t.startswith("studio") else _number(re.split(r"[ -]?(?:bed|br)", t)[0])
 
 
+def _ground_uses(t: str) -> list[str]:
+    """Every street-level use the sentence asks for: the one that is drawn, then any other."""
+    found = []
+    for pat, use in _GROUND_USE:
+        cut = re.compile(rf"\b(?:{pat})\b{_ITS_OWN_SHOP}", re.I)
+        if any(not _NO_GROUND.search(t[:m.start()]) for m in cut.finditer(t)):
+            found.append(use)
+        t = cut.sub(" ", t)
+    return found
+
+
 def read_brief(text: str) -> dict[str, Any]:
     """What the sentence asks for: `units`, `floors`, `avg_unit_m2` (None where it does not say), `steel`
     (asked for a steel frame), plus `heard` (what was used, in words) and `not_drawn` (what was asked for and will not appear)."""
@@ -128,12 +145,14 @@ def read_brief(text: str) -> dict[str, Any]:
     if size:
         heard.append(f"about {round(size * M2_TO_SF / 10) * 10:,} sq ft each")
     other = _OTHER_USE.search(t)
-    ground = next((use for pat, use in _GROUND_USE if re.search(rf"\b(?:{pat})\b", t, re.I)), "")
+    uses = _ground_uses(t)
+    ground = uses[0] if uses else ""
     if ground:
         heard.append(GROUND_HEARD[ground])
     return {"units": units or None, "floors": floors, "steel": _wants_steel(t),
             "avg_unit_m2": round(size, 1) if size else None,
-            "heard": heard, "not_drawn": [what for pat, what in _NOT_DRAWN if re.search(rf"\b(?:{pat})\b", t, re.I)],
+            "heard": heard, "not_drawn": [*(f"{_SECOND_GROUND[u]} as well" for u in uses[1:]),
+                                            *(what for pat, what in _NOT_DRAWN if re.search(rf"\b(?:{pat})\b", t, re.I))],
             "ground_use": ground,
             "other_use": other.group(1).lower() if other and not units else None}
 
@@ -371,7 +390,9 @@ def options(base: dict, want: dict, rent_psf: float, rent_by_beds: dict[str, flo
             same["title"] += f", and the {title[0].lower()}{title[1:]}"
         else:
             out.append({"id": key, "title": title, "_c": c})
-    if len(out) < 3 and (rest := [c for c in pool if all(o["_c"] is not c for o in out)]):
+    # a third building is there to compare, so it still has to be near the number of homes asked for
+    enough = out[0]["_c"]["metrics"]["units"] / 2 if want.get("units") else 0
+    if len(out) < 3 and (rest := [c for c in pool if c["metrics"]["units"] >= enough and all(o["_c"] is not c for o in out)]):
         roomy = max(rest, key=lambda c: c["unit_sf"])
         small = min(rest, key=lambda c: c["metrics"]["buildable_gfa_m2"])
         if roomy["unit_sf"] > 1.05 * max(o["_c"]["unit_sf"] for o in out):
@@ -392,6 +413,16 @@ def options(base: dict, want: dict, rent_psf: float, rent_by_beds: dict[str, flo
 def _plain(v: Any) -> float | None:
     """The solver answers in numpy scalars, which are not all JSON."""
     return None if v is None else float(v)
+
+
+def _shop_note(body, metrics: dict) -> list[str]:
+    """What the street-level rent rests on, in the square feet the page uses. Empty with nothing at street level."""
+    if not (metrics.get("ground_use") and metrics.get("commercial_m2")):
+        return []
+    what = {"cafe": "Cafe", "office": "Office"}.get(metrics["ground_use"], "Shop")
+    return [f"{what} rent is ${body.rent_psf_year:,.2f}".removesuffix(".00")
+            + f" a sq ft a year on {round(metrics['commercial_m2'] * M2_TO_SF):,} sq ft, let from the day it opens. "
+              "No rent-free fit-out and no empty months are allowed for, and a real lease usually has both."]
 
 
 def _notes(metrics: dict, kept_shallow: bool = False, layout: str = "corridor", stairs: int = 2) -> list[str]:
@@ -493,11 +524,7 @@ def _public(key: str, title: str, c: dict, kept_shallow: bool) -> dict[str, Any]
         # unit the screen does not use, is a basis nobody has been told.* In sq ft, because that is
         # what the area beside it is in.
         "notes": [*_notes(m, kept_shallow, body.unit_layout, stairs),
-                  *([f"Shop rent is ${body.rent_psf_year:,.0f} a sq ft a year on "
-                     f"{round(m['commercial_m2'] * M2_TO_SF):,} sq ft, let from the day it opens. "
-                     "No rent-free fit-out and no empty months are allowed for, and a real lease "
-                     "usually has both. Change the rate or the area and this figure moves with it."]
-                    if m.get("ground_use") and m.get("commercial_m2") else [])],
+                  *_shop_note(body, m)],
         "compact": compact, "stairs": stairs,
         "plate": [m["plate_w"], m["plate_d"]], "floor_height_m": m["floor_to_floor"],
         "layouts": layouts, "layout_of": layout_of, "foundation": _below(m["foundation"]),
@@ -639,6 +666,7 @@ def _workbook(name: str, option_body: Any, metrics: dict, pf: dict, roll: list[d
                          ("Soft cost, share of hard", option_body.soft_cost_pct),
                          ("Contingency, share of hard", option_body.contingency_pct),
                          ("Average rent per apartment per month", option_body.rent_per_unit_month),
+                         *([("Street-level rent per sq ft a year", option_body.rent_psf_year)] if shop else []),
                          ("Operating costs, share of rent", option_body.opex_ratio),
                          ("Occupancy once leased", a["operations"]["stabilized_occ"]),
                          ("Exit cap rate", option_body.exit_cap), ("Loan to cost", option_body.ltc),
@@ -705,7 +733,7 @@ def package(body: Any, name: str, full: bool = True) -> bytes:
     import ifcopenshell
     from pypdf import PdfWriter
 
-    from aec_data import drawings  # type: ignore
+    from aec_data import drawings, ground_layout  # type: ignore
 
     from . import scope_docx, site_sheet, steel_sheet, systems_sheet, trade_scopes
     from .routers.generate import _proforma_seed, _write_ifc
@@ -720,8 +748,9 @@ def package(body: Any, name: str, full: bool = True) -> bytes:
         model = ifcopenshell.open(path)
     # one plan per different floor: the first level that has each number of apartments
     counts = [(len(p["units"]), bool(p.get("entry"))) for p in plans]      # a walk-up's ground floor has the way in
+    extra = ground_layout.taller(plans, metrics["floor_to_floor"])
     levels = sorted({counts.index(n) for n in counts})
-    views = [(f"A-10{k}", f"plan@{i * metrics['floor_to_floor']:g}", 1) for k, i in enumerate(levels, 1)]
+    views = [(f"A-10{k}", f"plan@{i * metrics['floor_to_floor'] + (extra if i else 0.0):g}", 1) for k, i in enumerate(levels, 1)]
     writer = PdfWriter()
     pit = plans[0]["lift"]["cx"] if compact else plans[0]["stair"]["cx"] if walkup else plans[0]["core"]["cx"]
     sheets_ = [(number, [{**v, "fixtures": True} for v in drawings.parse_views(view)], cols)
@@ -743,7 +772,8 @@ def package(body: Any, name: str, full: bool = True) -> bytes:
     sheets = io.BytesIO()
     writer.write(sheets)
     facts = trade_scopes.building_facts(model)
-    decide = [*trade_scopes.decisions(facts), *_notes(metrics, layout=body.unit_layout, stairs=len(plans[0]["stairs"]) if compact else 2)]
+    decide = [*trade_scopes.decisions(facts), *_notes(metrics, layout=body.unit_layout, stairs=len(plans[0]["stairs"]) if compact else 2),
+              *_shop_note(body, metrics)]
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("README.txt", (READ_ME if full else FREE_READ_ME).format(name=name, steel=STEEL_READ_ME if metrics.get("steel") else ""))

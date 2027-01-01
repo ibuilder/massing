@@ -77,6 +77,8 @@ def unknowns(s: dict[str, Any]) -> list[str]:
                           "An engineer has to strengthen the beam there or move the pipe.")
         if beams["clash"]:
             out.insert(0, f"{_n(beams['clash'], 'piece')} of pipe or duct still {'runs' if beams['clash'] == 1 else 'run'} into a steel beam where no hole can go.")
+    if s.get("bare"):
+        out.insert(0, f"The {s['bare'].lower()} has no pipes, ducts, sprinklers or power of its own yet. Its tenant's design adds them, and the water, sewer and electric sizes here do not count them.")
     if s["beyond"]:
         names = {"fire": "sprinkler", "drain": "drain", "cold": "cold water"}
         out.insert(0, f"The largest {' and '.join(names[k] for k in s['beyond'])} pipes carry more than the sizing tables cover. Their sizes are placeholders until an engineer calculates them.")
@@ -96,14 +98,17 @@ def page(s: dict[str, Any], floors: int, f2f: float) -> dict[str, Any]:
     """The same systems for the start page: each piece once, with the floors it repeats on. Heights are above that floor.
     A run is [kind, x, y, z, x, y, z, width or 0, thickness] and a piece of gear is [kind, x, y, z, width, depth, height]."""
     kinds = list(KEY)
+
+    def level(i: int) -> float:
+        return i * f2f + (s.get("ground_extra", 0.0) if i else 0.0)
     where: dict[tuple, list[int]] = collections.defaultdict(list)
     for r in s["runs"]:
         i = r["floor"]
-        a, b = ([round(p[0], 2), round(p[1], 2), round(p[2] - i * f2f, 2)] for p in (r["a"], r["b"]))
+        a, b = ([round(p[0], 2), round(p[1], 2), round(p[2] - level(i), 2)] for p in (r["a"], r["b"]))
         where["runs", (kinds.index(r["kind"]), *a, *b, round(r["wide"], 2), round(r["tall"], 2) if r["wide"] else round(r["in"] * 0.0254, 3))].append(i)
     for g in s["gear"]:
         i, (x, y, z) = g["floor"], g["at"]
-        where["gear", (kinds.index(g["kind"]), round(x, 2), round(y, 2), round(z - i * f2f, 2), *(round(v, 2) for v in g["size"]))].append(i)
+        where["gear", (kinds.index(g["kind"]), round(x, 2), round(y, 2), round(z - level(i), 2), *(round(v, 2) for v in g["size"]))].append(i)
     groups: dict[tuple, dict[str, Any]] = {}
     for (what, row), on in where.items():
         key = tuple(sorted(set(on)))
@@ -201,7 +206,7 @@ def _panel(c: Any, s: dict[str, Any], plans: list[dict], fw: float, fd: float, k
             along = abs(wl["b"][0] - wl["a"][0]) > abs(wl["b"][1] - wl["a"][1])
             c.setLineWidth(wl["t"] * k + 1.0)
             c.line(*(*at(x - half, y), *at(x + half, y)) if along else (*at(x, y - half), *at(x, y + half)))
-    here, roof = floor if floor >= 0 else len(plans) - 1, len(plans) * s["f2f"]
+    here, roof = floor if floor >= 0 else len(plans) - 1, len(plans) * s["f2f"] + s.get("ground_extra", 0.0)
     labels: list[tuple[float, float]] = []
     for kind in kinds:
         color = HexColor(KEY[kind][1])

@@ -255,6 +255,24 @@ def core_parts(cx: float, cy: float, w: float, d: float, stair_dx: float | None 
                        "w": STAIR_W * fit, "d": d * 0.8}}
 
 
+def wall_lines(plan: dict[str, Any]) -> list[dict[str, Any]]:
+    """The partitions of a plan as wall lines, each with its doors."""
+    return [{"a": [round(x0, 3), round(y0, 3)], "b": [round(x1, 3), round(y1, 3)], "t": PARTITION, "core": False,
+             "doors": [{"at": [round(d["x"], 3), round(d["y"], 3)], "w": DOOR_W}
+                       for d in plan["doors"] if d["wall"] == i]}
+            for i, (x0, y0, x1, y1) in enumerate(plan["walls"])]
+
+
+def core_outline(c: dict[str, Any]) -> tuple[list[float], dict[str, dict], list[dict[str, Any]]]:
+    """The core as a rectangle, the stair and lift in it, and its walls with the doors to both."""
+    parts = core_parts(c["cx"], c["cy"], c["w"], c["d"], c["stair_dx"])
+    x0, y0, x1, y1 = (round(v, 3) for v in (c["cx"] - c["w"] / 2, c["cy"] - c["d"] / 2, c["cx"] + c["w"] / 2, c["cy"] + c["d"] / 2))
+    walls = [{"a": list(a), "b": list(b), "t": c["wall"], "core": True, "doors": []}
+             for a, b in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0)))]
+    walls[0]["doors"] = [{"at": [round(parts[k]["cx"], 3), y0], "w": DOOR_W} for k in ("stair1", "lift")]
+    return [x0, y0, x1, y1], parts, walls
+
+
 def outline(fw: float, fd: float, plan: dict[str, Any]) -> dict[str, Any]:
     """A cored floor as plain rectangles and wall lines in metres: enough to draw it without an IFC."""
     if plan.get("walkup"):
@@ -269,19 +287,10 @@ def outline(fw: float, fd: float, plan: dict[str, Any]) -> dict[str, Any]:
     def rect(r: dict) -> list[float]:
         return [round(v, 3) for v in (r["cx"] - r["w"] / 2, r["cy"] - r["d"] / 2,
                                       r["cx"] + r["w"] / 2, r["cy"] + r["d"] / 2)]
-    walls = [{"a": [round(x0, 3), round(y0, 3)], "b": [round(x1, 3), round(y1, 3)], "t": PARTITION, "core": False,
-              "doors": [{"at": [round(d["x"], 3), round(d["y"], 3)], "w": DOOR_W}
-                        for d in plan["doors"] if d["wall"] == i]}
-             for i, (x0, y0, x1, y1) in enumerate(plan["walls"])]
-    c = plan["core"]
-    parts = core_parts(c["cx"], c["cy"], c["w"], c["d"], c["stair_dx"])
-    x0, y0, x1, y1 = rect(c)
-    for a, b in (((x0, y0), (x1, y0)), ((x1, y0), (x1, y1)), ((x1, y1), (x0, y1)), ((x0, y1), (x0, y0))):
-        walls.append({"a": list(a), "b": list(b), "t": c["wall"], "core": True, "doors": []})
-    walls[-4]["doors"] = [{"at": [round(parts[k]["cx"], 3), y0], "w": DOOR_W} for k in ("stair1", "lift")]
+    core, parts, walls = core_outline(plan["core"])
     half = plan["corridor_w"] / 2
     return {"units": [{"rect": rect(u), "area_m2": round(u["w"] * u["d"], 1)} for u in plan["units"]],
             "entry": rect(plan["entry"]) if plan.get("entry") else None, "service": rect(plan["service"]) if plan.get("service") else None,
             "corridor": [round(v, 3) for v in (EXT_WALL / 2 - fw / 2, -half, fw / 2 - EXT_WALL / 2, half)],
-            "core": [x0, y0, x1, y1], "lift": rect(parts["lift"]),
-            "stairs": [rect(parts["stair1"]), rect(plan["stair2"])], "walls": walls}
+            "core": core, "lift": rect(parts["lift"]),
+            "stairs": [rect(parts["stair1"]), rect(plan["stair2"])], "walls": [*wall_lines(plan), *walls]}

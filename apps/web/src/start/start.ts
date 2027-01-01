@@ -16,7 +16,7 @@ import { mountOrder, saveZip } from "./order";
 
 type Api = Pick<ApiClient, "nycLot" | "startBrief" | "startOptions" | "startPackage" | "createProject"
   | "generateMassing" | "deleteProject" | "startOffer" | "startCheckout" | "startOrder" | "startOrderPackage" | "startOrderMail">;
-type Key = "width" | "depth" | "far" | "height" | "front" | "rear" | "side" | "coverage" | "land" | "hard" | "rent" | "cap" | "Studio" | "1BR" | "2BR" | "3BR";
+type Key = "width" | "depth" | "far" | "height" | "front" | "rear" | "side" | "coverage" | "land" | "hard" | "rent" | "shop" | "cap" | "Studio" | "1BR" | "2BR" | "3BR";
 interface Field { key: Key; label: string; value: string; min: number; max: number; optional?: boolean; limit?: string; money?: string }
 
 const FT = 0.3048;
@@ -32,6 +32,7 @@ const FIELDS: Record<"lot" | "limits" | "money" | "rents", Field[]> = {
   money: [{ key: "land", label: "Land price ($)", value: "2500000", min: 0, max: 1e9, money: "land price" },
     { key: "hard", label: "Building cost ($ per sq ft)", value: "400", min: 1, max: 5000, money: "building cost" },
     { key: "rent", label: "Rent ($ per sq ft a month)", value: "4.50", min: 0.1, max: 100, money: "rent" },
+    { key: "shop", label: "Shop, cafe or office rent ($ per sq ft a year)", value: "38", min: 1, max: 2000, optional: true, money: "street-level rent" },
     { key: "cap", label: "Cap rate when sold (%)", value: "5", min: 1, max: 25, money: "cap rate" }],
   rents: ([["Studio", "Studio"], ["1BR", "One-bedroom"], ["2BR", "Two-bedroom"], ["3BR", "Three-bedroom"]] as const)
     .map(([key, name]) => ({ key, label: `${name} rent ($)`, value: "", min: 100, max: 100_000, optional: true })),
@@ -205,7 +206,7 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
     const GROUND = { retail: "Shop", cafe: "Cafe", office: "Offices" } as const;
     const ground: [string, string][] = o.ground_use
       ? [[`${GROUND[o.ground_use]} at street level`,
-          `${(o.commercial_sf ?? 0).toLocaleString()} sq ft, floor ${o.ground_floor_height_m ?? 0} m high`],
+          `${(o.commercial_sf ?? 0).toLocaleString()} sq ft, floor ${((o.ground_floor_height_m ?? 0) / FT).toFixed(1)} ft high`],
          [`Rent a year from the ${GROUND[o.ground_use].toLowerCase()}`, cash(o.commercial_rent_year ?? 0)]]
       : [];
     for (const [k, v] of [["Apartments", String(o.units)], ["Floors", `${o.floors} (${o.height_ft} ft)`],
@@ -220,7 +221,7 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
         : "At these numbers the finished building is worth less than it costs. Land price, building cost or rent would have to change.";
     const checks = el("ul", "st-check");
     // the rent per square foot matters only to the sizes nobody gave a rent for
-    const mine = guessed.filter((g) => g !== "rent" || o.rents.some((r) => !r.given));
+    const mine = guessed.filter((g) => g === "rent" ? o.rents.some((r) => !r.given) : g !== "street-level rent" || !!o.ground_use);
     for (const d of [...doubts, ...(mine.length ? [`Not your numbers yet: ${list(mine)}.`] : []), ...o.notes]) checks.append(el("li", "", d));
     const acts = el("div", "st-acts"), heard = el("div", "st-say"); heard.setAttribute("role", "status");
     const pack = el("button", "st-go", "Download the package"), save = el("button", "", "Save as a project");
@@ -365,6 +366,8 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
         rent_by_beds: Object.fromEntries(FIELDS.rents.filter((f) => inputs[f.key].value.trim()).map((f) => [f.key, num(f.key)])),
         ...(same && nyc.area ? { lot_area: nyc.area } : {}), ...(nyc ? { jurisdiction: "nyc" as const } : {}), ...(inputs.height.value.trim() ? { height_limit: num("height") * FT } : {}),
       };
+      const shopRent = inputs.shop.value.trim() ? { rent_psf_year: num("shop") } : {};      // blank: the server's starting value
+      const unsure = FIELDS.money.filter((f) => !touched.has(f.key) || !inputs[f.key].value.trim()).map((f) => f.money!);
       const picked = framePicked ? steelToo.checked : null;
       const brief = await api.startBrief(idea.value);
       const inSteel = picked ?? brief.steel === true;
@@ -375,7 +378,7 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
         ...(brief.avg_unit_m2 ? { avg_unit_m2: brief.avg_unit_m2 } : {}),
         // The shop has to be carried from the sentence to the planner. Without this the server read the
         // brief, said it had heard a shop, and then planned a building without one.
-        ...(brief.ground_use ? { ground_use: brief.ground_use } : {}),
+        ...(brief.ground_use ? { ground_use: brief.ground_use, ...shopRent } : {}),
       };
       const r = await api.startOptions(body);
       if (run !== runs) return;
@@ -393,7 +396,7 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
       tell(say, heard);
       lotShown = askedLot;
       const loose = FIELDS.limits.filter((f) => !touched.has(f.key) && !settled.has(f.key)).map((f) => f.limit!);
-      guessed = FIELDS.money.filter((f) => !touched.has(f.key)).map((f) => f.money!);
+      guessed = unsure;
       const want = brief.units, near = r.options[0]!;
       doubts = [
         ...(want && Math.abs(near.units - want) / want > 0.1 ? [`You asked for ${want} apartments. The closest that fits these limits is ${near.units}.`] : []),

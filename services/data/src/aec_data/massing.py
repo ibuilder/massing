@@ -958,6 +958,7 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
     # and the floors above take the residential one.
     ground_f2f = (plans[0]["f2f"] if plans[0] is not None and plans[0].get("ground_use") else f2f)
     elevations = [0.0 if i == 0 else ground_f2f + (i - 1) * f2f for i in range(floors)]
+    roof = floors * f2f + ground_f2f - f2f
     storeys = []
     fac.stubs = not systems
     for i in range(floors):
@@ -990,8 +991,8 @@ def generate_ifc(metrics: dict, out_path: str, name: str = "Massing Study",
             _floor_core(fac, storey, elev, i, fw, fd, bay, lat_core, core_wall, plans[i], max(col_schedule, default=fac.col))
     if foundation:
         for beam in layout["beams"] if frame and not steel else ():
-            fac.add_beam(storey, floors * f2f, *beam)
-        _roof(fac, storey, floors * f2f, fw, fd, slab_t, foundation)
+            fac.add_beam(storey, roof, *beam)
+        _roof(fac, storey, roof, fw, fd, slab_t, foundation)
     if parking:
         _parking_storey(model, fac, building, fw, fd, int(parking), parcel_polygon)
     from . import material_layers, materials

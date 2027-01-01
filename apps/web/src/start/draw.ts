@@ -200,7 +200,7 @@ export function drawFloor(o: StartOption, fl: StartFloor | undefined = o.layouts
   const [W, H] = turn ? [d, w] : [w, d];
   svg.setAttribute("viewBox", `${-W / 2 - pad} ${-H / 2 - pad} ${W + 2 * pad} ${H + 2 * pad}`);
   svg.setAttribute("role", "img");
-  svg.setAttribute("aria-label", `${floorsOf(o, o.layouts.indexOf(fl))}: ${fl.units.length} ${fl.units.length === 1 ? "apartment" : "apartments"}, ${o.walkup ? "one stair and no elevator" : fl.stairs.length > 1 ? "an elevator and two stairs" : "an elevator and one stair"}`);
+  svg.setAttribute("aria-label", `${floorsOf(o, o.layouts.indexOf(fl))}: ${fl.rooms?.length ? fl.rooms.map((m) => m.name.toLowerCase()).join(", ") : `${fl.units.length} ${fl.units.length === 1 ? "apartment" : "apartments"}`}, ${o.walkup ? "one stair and no elevator" : fl.stairs.length > 1 ? "an elevator and two stairs" : "an elevator and one stair"}`);
   const at = ([x, y]: [number, number]): [number, number] => turn ? [y, x] : [x, -y];
   const box = (r: number[], attrs: Attrs) => {
     const [a, b] = [at([r[0]!, r[1]!]), at([r[2]!, r[3]!])];
@@ -240,6 +240,7 @@ export function drawFloor(o: StartOption, fl: StartFloor | undefined = o.layouts
     for (const dr of wl.doors) line([dr.at[0] - ux * dr.w / 2, dr.at[1] - uy * dr.w / 2],
       [dr.at[0] + ux * dr.w / 2, dr.at[1] + uy * dr.w / 2], { stroke: TRACE, "stroke-width": wl.t + 0.1 });
   }
+  if (fl.storefront) line([fl.storefront[0][0], -d / 2], [fl.storefront[1][0], -d / 2], { stroke: TRACE, "stroke-width": 0.1 });      // glass in the outer wall
   for (const [x, y] of fl.columns ?? []) box([x - 0.2, y - 0.2, x + 0.2, y + 0.2], { fill: INK });
   // a phone shows the whole floor in about 270 px, so its labels are larger in metres, up to what an apartment holds
   const narrowest = Math.min(...fl.units.map(({ rect: r }) => turn ? r[3]! - r[1]! : r[2]! - r[0]!));
@@ -249,6 +250,15 @@ export function drawFloor(o: StartOption, fl: StartFloor | undefined = o.layouts
     const [p, q] = [at([r[0]!, r[1]!]), at([r[2]!, r[3]!])];
     return [Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1])];
   };
+  for (const room of fl.rooms ?? []) {                       // a street level with no apartments
+    // the lobby is a passage round the stair, so it gets its name alone and only where that fits
+    const s = screen(room.rect), name = room.name.replace("Residential lobby", "Lobby"), small = Math.min(size, (s[2] - s[0]) / (name.length * 0.62));
+    const stair = fl.stairs.map(screen).flatMap(([a, b, c, e]) => [b, (b + e) / 2, e].map((y) => ({ a: [a, y] as [number, number], b: [c, y] as [number, number] })));
+    const c = openSpot(s, [...lines, ...stair]);
+    const base = { x: c[0], "text-anchor": "middle", "font-size": small, "paint-order": "stroke", stroke: "#fffbe8", "stroke-width": small / 3 };
+    add(svg, "text", { ...base, y: c[1] }, name);
+    if (name !== "Lobby") add(svg, "text", { ...base, y: c[1] + small * 1.15 }, `${Math.round(room.area_m2 * 10.7639).toLocaleString()} sq ft`);
+  }
   for (const u of fl.units) {
     const [x0, y0, x1, y1] = u.rect as [number, number, number, number];
     // the label goes in the living room when it fits there, clear of the partitions

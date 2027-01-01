@@ -91,9 +91,9 @@ def electric(units: int, homes_m2: float, gross_m2: float, lift: bool) -> dict[s
     return {"kva": round(va / 1000), "amps": round(amps), "service_a": next((s for s in SERVICES if s >= amps), None), "share": share}
 
 
-def standpipe(floors: int, f2f: float, floor_m2: float) -> list[str]:
+def standpipe(floors: int, f2f: float, floor_m2: float, ground_extra: float = 0.0) -> list[str]:
     """Why the building needs a standpipe, or nothing."""
-    sf, top = floor_m2 / SF, (floors - 1) * f2f / FT
+    sf, top = floor_m2 / SF, ((floors - 1) * f2f + (ground_extra if floors > 1 else 0.0)) / FT
     why = []
     if floors >= 2 and sf >= 10_000:
         why.append("a floor is 10,000 sq ft or more")
@@ -136,10 +136,10 @@ def _meets(x: float, radius: float, top: float, bottom: float, front: float, foo
 
 def plan(*, lot: Rect, bldg: Rect, floors: int, f2f: float, units: int, baths: int, homes_m2: float, gross_m2: float, lift: bool,
          top_m: float, bulkheads: list[Rect] | None = None, footings: list[dict] | None = None, nyc: bool = False,
-         room: tuple[float, float] | None = None) -> dict[str, Any]:
+         room: tuple[float, float] | None = None, ground_extra: float = 0.0) -> dict[str, Any]:
     """The fire access and utility plan. `lot` and `bldg` are the lot and the building to its outer face, `top_m` the
     top of the parapet, and `footings` those of `foundation_layout.design`. The lines aim for `room`, the ends of the service
-    room along the front wall, when there is one."""
+    room along the front wall, when there is one. `ground_extra` is how much taller the ground storey is than the others."""
     if lot[2] - lot[0] > MOST_FRONT:
         raise ValueError(f"A fire access and utilities plan covers up to {MOST_FRONT:,.0f} m of street; this lot has {lot[2] - lot[0]:,.0f} m.")
     front, line = bldg[1], lot[1]
@@ -156,9 +156,11 @@ def plan(*, lot: Rect, bldg: Rect, floors: int, f2f: float, units: int, baths: i
     rect("building", bldg)
 
     # --- sizes
-    top_floor = (floors - 1) * f2f
+    def level(n: int) -> float:
+        return n * f2f + (ground_extra if n else 0.0)
+    top_floor = level(floors - 1)
     w, s, e, r = water(units, baths, top_floor), sewer(units, baths), electric(units, homes_m2, gross_m2, lift), storm(lot_m2)
-    why = standpipe(floors, f2f, floor_m2)
+    why = standpipe(floors, f2f, floor_m2, ground_extra)
     # a sprinkler main, or one that feeds hoses as well: what these buildings usually get before anybody calculates it
     fire_in = 6 if why else 4
     size = {"electric": 5.0, "data": 2.0, "water": w["size_in"] or PIPES[-1], "fire": float(fire_in), "sewer": float(s["size_in"] or DRAINS[-1][0])}
@@ -215,9 +217,9 @@ def plan(*, lot: Rect, bldg: Rect, floors: int, f2f: float, units: int, baths: i
     def ladder(z: float) -> float:
         return math.hypot(out_to, z - LADDER_BASE)
     # floors counted from 1, and 0 when even the ground floor's windows are too far
-    reach = max((n + 1 for n in range(floors) if ladder(n * f2f + 1.0) <= LADDER), default=0)
+    reach = max((n + 1 for n in range(floors) if ladder(level(n) + 1.0) <= LADDER), default=0)
     shapes.append({"kind": "siamese", "circle": [round(xs["fire"], 3), round(front, 3), 0.45], "label": ""})
-    paths = roof_paths(bldg, bulkheads or []) if floors * f2f <= ROOF_RULE else []      # to the roof: a low parapet does not count as height
+    paths = roof_paths(bldg, bulkheads or []) if level(floors) <= ROOF_RULE else []      # to the roof: a low parapet does not count as height
     for b in bulkheads or []:
         rect("bulkhead", b)
     for p in paths:
