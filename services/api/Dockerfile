@@ -10,7 +10,7 @@
 # of step with the supported web runtime (both manifests declare engines.node >= 24, CI runs 24).
 FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS converter
 WORKDIR /conv
-ARG FRAGMENTS_VERSION=3.4.8
+ARG FRAGMENTS_VERSION=3.6.2
 ARG WEBIFC_VERSION=0.0.81
 RUN npm init -y >/dev/null 2>&1 && npm install --no-audit --no-fund \
     @thatopen/fragments@${FRAGMENTS_VERSION} web-ifc@${WEBIFC_VERSION}

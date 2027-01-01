@@ -43,19 +43,19 @@ for (const df of DOCKERFILES) {
 // the same commit as the bump — a conscious act, not an accident. (The suite is intentionally at mixed
 // patch levels; equality between packages is NOT the invariant, the recorded tuple is.)
 //
-// TUPLE UPDATED 2026-12-31. Old and new were run side by side on one generated building before touching this
-// record, because the whole value of the pin is that nobody moves it without looking:
-//   * both draw the same 784 elements and 10,752 triangles in the same bounds, and the pictures match
-//   * the section box takes the renderer from 0 to 6 clipping planes and cuts the same slice
-//   * `selectByGuids` resolves, with no new console errors, and the production build opens the same file
-//   * NOT web-ifc 0.0.78, which came with this set: its browser binary does not match its own JavaScript, so no
-//     IFC opened in the browser. Fixed in 0.0.79. `src/viewer/ifcWasm.test.ts` now opens one with what we ship.
+// TUPLE UPDATED 2027-01-01. Old and new were run side by side on one generated building first:
+//   * both draw the same 2,819 elements and 59,348 triangles in the same bounds, and the pictures match
+//   * render mode and the sun study draw (they were blank before, on the old set too: RENDER-BLANK in CHANGELOG)
+//   * NOT three 0.188.0, the newest: it removes `GTAOPass` and `SSAOPass`. components-front 3.6.2 imports the first
+//     and `viewer/world.ts` the second, so the viewer does not start. Wait for a components-front without it.
+//   * NOT web-ifc 0.0.78: its browser binary does not match its own JavaScript, so no IFC opened in the browser.
+//     Fixed in 0.0.79. `src/viewer/ifcWasm.test.ts` opens one with what we ship.
 // NOT re-verified: authoring a new element end-to-end, and the desktop and mobile apps.
 const KNOWN_GOOD = {
-  "@thatopen/components": "3.4.9",
-  "@thatopen/components-front": "3.4.5",
-  "@thatopen/fragments": "3.4.8",
-  "three": "0.186.1",
+  "@thatopen/components": "3.6.1",
+  "@thatopen/components-front": "3.6.2",
+  "@thatopen/fragments": "3.6.2",
+  "three": "0.187.0",
   "web-ifc": "0.0.81",
 };
 for (const [dep, want] of Object.entries(KNOWN_GOOD)) {

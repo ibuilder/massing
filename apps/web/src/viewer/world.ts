@@ -4,6 +4,8 @@ import { cameraProfile } from "./cameraProfile";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import type { Pass } from "three/examples/jsm/postprocessing/Pass.js";
+import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { SSAOPass } from "three/examples/jsm/postprocessing/SSAOPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { attachPixelGovernor, shadowFrustum } from "./pixelGovernor";
@@ -207,6 +209,25 @@ interface Fx {
 }
 let fx: Fx | null = null;
 
+/**
+ * The render-mode effect chain, in order. The first pass must DRAW the scene: `SSAOPass` only darkens the
+ * picture already in the buffer, so without `RenderPass` ahead of it the whole view came out blank.
+ */
+export function presentationPasses(scene: THREE.Scene, camera: THREE.Camera, size: THREE.Vector2):
+  { passes: Pass[]; ssao: SSAOPass; bloom: UnrealBloomPass; setCamera: (c: THREE.Camera) => void } {
+  const base = new RenderPass(scene, camera);
+  const ssao = new SSAOPass(scene, camera, size.x, size.y);
+  ssao.kernelRadius = 0.55;                       // metres-scale scenes: tight contact shadows
+  ssao.minDistance = 0.001;
+  ssao.maxDistance = 0.15;
+  const bloom = new UnrealBloomPass(size.clone(), 0.22, 0.5, 1); // subtle — only what is brighter than a sunlit white wall
+  return {
+    passes: [base, ssao, bloom, new OutputPass()],   // OutputPass applies the renderer's ACES + sRGB at the end
+    ssao, bloom,
+    setCamera: (c) => { base.camera = c; ssao.camera = c; },
+  };
+}
+
 function setPresentationFx(world: World, on: boolean): void {
   const r = world.renderer!.three;
   if (on && !fx) {
@@ -215,14 +236,8 @@ function setPresentationFx(world: World, on: boolean): void {
     // MSAA + half-float target so the composer chain doesn't lose the canvas's antialiasing
     const target = new THREE.WebGLRenderTarget(size.x, size.y, { samples: 4, type: THREE.HalfFloatType });
     const composer = new EffectComposer(r, target);
-    const ssao = new SSAOPass(scene, world.camera.three, size.x, size.y);
-    ssao.kernelRadius = 0.55;                       // metres-scale scenes: tight contact shadows
-    ssao.minDistance = 0.001;
-    ssao.maxDistance = 0.15;
-    const bloom = new UnrealBloomPass(size.clone(), 0.22, 0.5, 0.85); // subtle — highlights only
-    composer.addPass(ssao);
-    composer.addPass(bloom);
-    composer.addPass(new OutputPass());             // applies the renderer's ACES + sRGB at the end
+    const { passes, ssao, bloom, setCamera } = presentationPasses(scene, world.camera.three, size);
+    for (const p of passes) composer.addPass(p);
     const raw = r.render.bind(r);
     let inComposer = false;
     r.render = (s: THREE.Object3D, c: THREE.Camera): void => {
@@ -232,7 +247,7 @@ function setPresentationFx(world: World, on: boolean): void {
         raw(s, c);
         return;
       }
-      ssao.camera = c;
+      setCamera(c);
       inComposer = true;
       try {
         composer.render();
@@ -258,6 +273,16 @@ function setPresentationFx(world: World, on: boolean): void {
 }
 
 /**
+ * Show or hide the lights of the ordinary view. Render mode brings its own sun, sky and fill; left on underneath,
+ * the ordinary pair lit everything twice and turned pale walls solid white.
+ */
+export function setEverydayLights(scene: THREE.Scene, visible: boolean): void {
+  scene.traverse((o) => {
+    if ((o as THREE.Light).isLight && ![SUN, HEMI, FILL].includes(o.name)) o.visible = visible;
+  });
+}
+
+/**
  * "Render mode": a presentation-grade upgrade over the flat default scene — a directional sun with
  * soft shadows, hemisphere sky/ground fill, ACES tone mapping + sRGB output, a shadow-catching
  * ground plane, **IBL environment lighting**, a **PBR material swap** (plain lit surfaces →
@@ -272,6 +297,8 @@ export function renderMode(world: World, on: boolean): void {
 
   setPresentationFx(world, on);               // VIZ-2: SSAO + bloom post chain
   s.environment = on ? studioEnv(r) : null;   // IBL ambient + reflections (PBR materials only)
+  s.environmentIntensity = on ? 0.3 : 1;      // at full strength it washes the sun and its shadows out
+  setEverydayLights(s, !on);
 
   r.shadowMap.enabled = on;
   r.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -308,7 +335,7 @@ export function renderMode(world: World, on: boolean): void {
 
     const ground = new THREE.Mesh(
       new THREE.PlaneGeometry(2000, 2000),
-      new THREE.ShadowMaterial({ opacity: 0.28 }),
+      new THREE.ShadowMaterial({ opacity: 0.28, depthWrite: false }),   // unseen, so it must not hide the grid
     );
     ground.name = GROUND;
     ground.rotation.x = -Math.PI / 2;

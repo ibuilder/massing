@@ -109,6 +109,13 @@ term, because it is the only one that does not re-decide somebody's operating ag
 
 
 ### Fixed
+- **RENDER-BLANK — render mode and the sun & shadow study showed an empty 3D view.** The effect chain began with a pass
+  that only darkens a finished picture, and nothing drew one, so both had been blank since July. The scene is drawn first
+  now. With a picture to look at, pale walls came out solid white: the everyday lights stayed on under render mode's own
+  sun, and its studio light and glow were far too strong. Those are corrected, shadows show, and the grid is no longer
+  hidden near the building.
+- **VIEWER-JAN — newer 3D viewer libraries:** components 3.6.1, components-front and fragments 3.6.2, three 0.187.0. Not
+  three 0.188, which removes a pass that components-front still imports, so the viewer does not start with it.
 - **DEPS-JAN — fourteen dependency updates brought in together.** PDF writing (reportlab 5.2.0) and PDF viewing
   (pdfjs-dist 6.5.438), mesh cutting (trimesh floor 5.2.6, already the locked version), eslint 10.17.0, ruff, pytest,
   PyYAML and DracoPy for the tests, three desktop crates, and three pinned build actions. The requirement files and the
