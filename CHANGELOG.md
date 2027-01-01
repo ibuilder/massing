@@ -6,6 +6,51 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### WF-SPLIT — the distribution split is an operating-agreement term, and a firm can now state it
+
+`distwaterfall.scenario` allocated every distribution pro-rata to COMMITMENTS while `run_waterfall`
+priced the pref and the return of capital on CONTRIBUTED capital — two readings of one cap table, so
+on a $20m exit over LP Big ($8m committed / $1m funded) and LP Small ($2m / $2m) the investor who
+funded twice as much took a quarter as much ($13,490,617 against $3,372,654). The roadmap filed it
+as **"NEEDS A DECISION, not a patch"** and named three options; this ships the third, a per-project
+term, because it is the only one that does not re-decide somebody's operating agreement.
+
+- `assumptions.waterfall.split_basis` (`commitment` | `contributed`), read by `_wf_params` with a
+  per-request override, **defaulted to `commitment` — what shipped — so no existing project's
+  figures move.** The same table under `contributed`: **$5,621,085 / $11,242,186**, total conserved
+  to the cent. The waterfall card carries a selector whose first option sends nothing.
+- **The warning's meaning changed, which is the load-bearing half.** `split_mismatch` (the shares
+  differ) is now a fact about the cap table; `basis_split` (the split basis vs. the basis the
+  waterfall ran on) is the verdict. They were one statement only while the split was always by
+  commitment; keeping the old trigger would have warned about exactly the deals somebody had just
+  configured properly.
+- `contributed` over a class that has called nothing has no denominator: the commitment share is
+  substituted and `split_basis_notes` says which class and why — named rather than silent, which is
+  the WF-BASIS `or` being avoided. `basis_split` is empty in that case, because a matching pair does
+  not imply the request was met.
+- `basis_split` is the conjunction of two facts, not the name comparison alone: on a fully funded
+  deal the split basis (`commitment`) and the waterfall basis (`contributed`) genuinely differ while
+  every share is 1.0 either way, so the dollars are identical under both — the first draft flagged
+  the commonest deal shape there is. A side is listed only when somebody on it holds differing
+  shares, so the disagreement can actually move money.
+- An empty investor class says nothing: an LP-only deal asking for `contributed` used to report
+  "GP: nothing has been called on this class" — a warning about a class the cap table does not
+  have. An absent class and an unfunded one share a zero denominator and are not the same fact.
+- An unrecognised basis is validated away on both the stored and the override path, so it reaches
+  neither `_slice` as a denominator selector nor the response as though honoured.
+- The selector is gated by something that clicks it: the neutral option must send no
+  `split_basis` at all, so the default path is byte-identical to what shipped. The engine gate and
+  the response-reading gate could neither of them see whether the control was wired.
+- Fixed in the same change: the first draft compared the two vocabularies (`committed` vs
+  `commitment`) on a 7-character prefix, and they share only six, so a correctly configured
+  committed deal reported a disagreement with itself; and it divided by the published 6-dp share
+  instead of the raw ratio, which moved $1.86 of a $1.86m LP pot — caught by this suite's existing
+  "Alpha == 2 x Beta" arm, not by any of the new ones.
+- The roadmap's WF-SPLIT cap table said $800k/$100k/$200k against dollars only the $8m table
+  produces; corrected, with the measurement recorded. A ratio is invariant to the scale error
+  underneath it, which is why the shares stayed right while the commitments drifted.
+
+
 ### Fixed
 - **GROUND-DATUM — the blank model's ground-reference plane was counted as the building's floor
   and its roof.** `generate_blank_ifc` authors one thin `IfcSlab` named "Ground reference" so the

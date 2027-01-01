@@ -139,6 +139,221 @@ with TestClient(app) as c:
     # No cap table: no basis at all, rather than a basis for a waterfall that did not run.
     assert z["lp_basis"] is None and z["gp_basis"] is None and z["split_mismatch"] == [], z
 
+    # ---------------------------------------------------------------------------------------
+    # WF-SPLIT, 2027-01-01. The roadmap filed this as "NEEDS A DECISION, not a patch": follow
+    # contributed capital when the waterfall does, follow commitments always, or make it a
+    # per-project setting. The third shipped, because it is the only one that does not re-decide
+    # somebody's operating agreement — *an arithmetic defect gets fixed; a term gets chosen by the
+    # person whose agreement it is.* Measured on the $8m/$1m + $2m/$2m table above at a $20m exit.
+    from aec_api import distwaterfall as DW  # noqa: E402  (module-level patch target)
+
+    # (a) The DEFAULT is unchanged, which is the whole safety argument: no existing project's
+    #     figures move until somebody states a term. Same dollars as the shipped engine.
+    assert u["split_basis"] == "commitment", u["split_basis"]
+    assert u["lp_split_basis"] == "commitment" and u["gp_split_basis"] == "commitment", u
+    assert u["split_basis_notes"] == [], u["split_basis_notes"]
+
+    # (b) The basis now MOVES THE MONEY. LP Big funded a third of the LP capital; under
+    #     `contributed` it takes a third, and LP Small's $200k funded takes two thirds.
+    uc = c.post(f"/projects/{uneven}/waterfall", json={
+        "exit_amount": 2_000_000, "split_basis": "contributed"}).json()
+    cbig = next(x for x in uc["per_investor"] if x["investor"] == "LP Big")
+    csmall = next(x for x in uc["per_investor"] if x["investor"] == "LP Small")
+    assert uc["split_basis"] == "contributed" and uc["lp_split_basis"] == "contributed", uc
+    assert csmall["distribution"] > cbig["distribution"], (csmall, cbig)
+    assert abs(csmall["distribution"] / cbig["distribution"] - 2.0) < 1e-3, (csmall, cbig)
+    # Every row says which of its two shares its own dollars came from, per ROW and not only per
+    # response: the two classes resolve independently.
+    assert {x["split_basis"] for x in uc["per_investor"]} == {"contributed"}, uc["per_investor"]
+    # The total is conserved whichever basis is chosen — this reallocates, it does not create.
+    assert abs(sum(x["distribution"] for x in uc["per_investor"])
+               - sum(x["distribution"] for x in u["per_investor"])) < 0.05, (uc, u)
+
+    # (c) `basis_split` is the VERDICT and `split_mismatch` is the FACT, and WF-SPLIT is what
+    #     pulled them apart. Under the default the split follows commitments while the waterfall
+    #     priced the LPs on contributed capital — two readings of one cap table, which is the
+    #     defect the item was filed about. Under `contributed` the shares STILL differ, and the
+    #     allocation is sound, so nothing is flagged. *A warning that fires on the right answer is
+    #     how a reader learns to dismiss it.*
+    #     And only the LP side: the Sponsor funded its commitment in full, so its two shares are
+    #     identical and no choice of basis can move its dollars. The first draft listed BOTH, which
+    #     is the same false positive measured one paragraph down — a side whose shares coincide
+    #     cannot be on the wrong footing, whatever the configuration says.
+    assert {b["side"] for b in u["basis_split"]} == {"LP"}, u["basis_split"]
+    assert uc["basis_split"] == [], uc["basis_split"]
+    assert len(uc["split_mismatch"]) == 2, uc["split_mismatch"]
+
+    # (c2) THE FULLY FUNDED DEAL, which is the most common shape and the one the first draft of
+    #      `basis_split` got wrong. $8m/$8m LP + $2m/$2m GP: the split basis is `commitment` and
+    #      the waterfall basis is `contributed`, so the configuration genuinely disagrees — and
+    #      every share is 1.0 either way, so the dollars are BYTE-IDENTICAL under both bases,
+    #      measured. Flagging it warned about a difference that cannot change a cent.
+    full = c.post("/projects", json={"name": "WF fully funded"}).json()["id"]
+    for name, cls, cm in (("LP One", "LP", 8_000_000), ("Sponsor", "GP", 2_000_000)):
+        assert c.post(f"/projects/{full}/modules/investor", json={"data": {
+            "investor": name, "investor_class": cls, "commitment": cm,
+            "contributed": cm}}).status_code == 201
+    fargs = {"exit_amount": 20_000_000, "contribution_date": "2021-01-15",
+             "exit_date": "2026-01-15"}
+    fc = c.post(f"/projects/{full}/waterfall", json=fargs).json()
+    fk = c.post(f"/projects/{full}/waterfall", json={**fargs, "split_basis": "contributed"}).json()
+    assert fc["split_basis"] == "commitment" and fc["lp_basis"] == "contributed", fc
+    assert {x["investor"]: x["distribution"] for x in fc["per_investor"]} == {
+        x["investor"]: x["distribution"] for x in fk["per_investor"]}, (fc, fk)
+    assert fc["split_mismatch"] == [], fc["split_mismatch"]
+    assert fc["basis_split"] == [], fc["basis_split"]
+
+    # (d) An unrecognised basis is VALIDATED, not echoed: it must not reach `_slice` as a
+    #     denominator selector and it must not be published as though it had been honoured.
+    bad = c.post(f"/projects/{uneven}/waterfall", json={
+        "exit_amount": 2_000_000, "split_basis": "by-vibes"}).json()
+    assert bad["split_basis"] == "commitment", bad["split_basis"]
+    assert {x["distribution"] for x in bad["per_investor"]} == {
+        x["distribution"] for x in u["per_investor"]}, (bad, u)
+
+    # (e) `contributed` over a class that has called NOTHING has no denominator. WF-BASIS's
+    #     silent `or` is the failure being avoided here: the substitution still happens, and it is
+    #     NAMED. `basis_split` stays empty because the commitment split and the committed waterfall
+    #     do agree — a matching pair does not imply the request was met, which is why the note is a
+    #     separate field rather than inferred from the pair.
+    unc = c.post("/projects", json={"name": "WF uncalled"}).json()["id"]
+    for name, cls, commit in (("A LP", "LP", 1_000_000), ("Sponsor", "GP", 100_000)):
+        assert c.post(f"/projects/{unc}/modules/investor", json={"data": {
+            "investor": name, "investor_class": cls, "commitment": commit}}).status_code == 201
+    un = c.post(f"/projects/{unc}/waterfall", json={
+        "exit_amount": 2_000_000, "split_basis": "contributed"}).json()
+    assert un["split_basis"] == "contributed", un["split_basis"]
+    assert un["lp_split_basis"] == "commitment" and un["gp_split_basis"] == "commitment", un
+    assert len(un["split_basis_notes"]) == 2, un["split_basis_notes"]
+    assert all("nothing has been called" in n for n in un["split_basis_notes"]), un
+    assert un["basis_split"] == [], un["basis_split"]
+    # And the money still went out — a refused basis is a substitution, never a zeroed deal.
+    assert sum(x["distribution"] for x in un["per_investor"]) > 0, un["per_investor"]
+
+    # (e2) An EMPTY class says NOTHING. Found by reading the diff adversarially rather than by any
+    #      arm above: an LP-only deal asking for `contributed` reported *"GP: nothing has been
+    #      called on this class"* — a warning about a class the cap table does not have. An empty
+    #      class and an unfunded one share a zero denominator and take the same applied basis, and
+    #      they are not the same fact. *A substitution nobody asked for needs no explanation*, and
+    #      this item's own argument is that a warning firing on a non-problem is how the warnings
+    #      that matter stop being read.
+    lponly = c.post("/projects", json={"name": "WF LP only"}).json()["id"]
+    for name, cm in (("LP A", 6_000_000), ("LP B", 4_000_000)):
+        assert c.post(f"/projects/{lponly}/modules/investor", json={"data": {
+            "investor": name, "investor_class": "LP", "commitment": cm,
+            "contributed": cm}}).status_code == 201
+    lo = c.post(f"/projects/{lponly}/waterfall", json={
+        "exit_amount": 2_000_000, "split_basis": "contributed"}).json()
+    assert [x for x in lo["per_investor"] if x["investor_class"] == "GP"] == [], lo["per_investor"]
+    assert lo["lp_split_basis"] == "contributed", lo
+    assert lo["split_basis_notes"] == [], lo["split_basis_notes"]
+    assert lo["basis_split"] == [], lo["basis_split"]
+
+    # (f) The zeroed early return carries every new key, so a consumer that reads them does not
+    #     500 on a project with no cap table. The keys were added to BOTH returns in one edit;
+    #     this is the assertion that they stay in both.
+    for _k in ("split_basis", "lp_split_basis", "gp_split_basis", "split_basis_notes",
+               "basis_split"):
+        assert _k in z, (_k, sorted(z))
+
+    # --- mutations. Each reinstates one way the change could be hollowed out, and each must red
+    #     an arm above. Patched on the module in memory so the working tree is never written —
+    #     three suites run against one checkout.
+    def _patched(name, value):
+        """Swap a module attribute, returning the original for restoration.
+
+        Every replacement below must take the CURRENT signature. Two of them were written against
+        a two-argument `_applied_split` and kept working until `present` was added, at which point
+        they raised `TypeError` inside the route and the suite reported a 500 rather than a
+        mutation. *A mutation written against an older signature does not mutate — it crashes*,
+        which is at least loud; the dangerous version of that mistake is a replacement that still
+        applies and no longer reinstates the defect it names."""
+        old = getattr(DW, name)
+        setattr(DW, name, value)
+        return old
+
+    _old = _patched("_applied_split",
+                    lambda requested, called, present=True: (DW._DEFAULT_SPLIT, None))
+    try:  # M1: the setting is read and then ignored — today's behaviour under a new name.
+        m = c.post(f"/projects/{uneven}/waterfall", json={
+            "exit_amount": 2_000_000, "split_basis": "contributed"}).json()
+        mbig = next(x for x in m["per_investor"] if x["investor"] == "LP Big")
+        assert m["lp_split_basis"] == "commitment", "M1 did not apply"
+        assert abs(mbig["distribution"] - big["distribution"]) < 0.05, "M1 did not apply"
+    finally:
+        DW._applied_split = _old
+
+    _old = _patched("_applied_split",
+                    lambda requested, called, present=True: (requested, None))
+    try:  # M2: no refusal. `contributed` over an uncalled class leaves every share `None`, so the
+        # deal pays out NOTHING and says nothing — the failure the named substitution prevents.
+        m = c.post(f"/projects/{unc}/waterfall", json={
+            "exit_amount": 2_000_000, "split_basis": "contributed"}).json()
+        assert m["split_basis_notes"] == [], "M2 did not apply"
+        assert sum(x["distribution"] for x in m["per_investor"]) == 0.0, "M2 did not apply"
+    finally:
+        DW._applied_split = _old
+
+    # M3 WAS the `[:7]` prefix comparison, reinstated in memory, and it is GONE because it stopped
+    # applying — which is a finding, not a gap. Adding the conjunction made the prefix defect
+    # unobservable: an entry in `basis_split` needs a side holding a contributed share, which needs
+    # `called > 0` on that side, which makes that side's `lp_basis`/`gp_basis` `"contributed"`. So
+    # `_WF_BASIS_AS_SPLIT`'s `committed` key — the only one the prefix bug mis-spelled — is
+    # **unreachable by construction** today, and measured at the source level the prefix version is
+    # behaviourally IDENTICAL on every reachable input (`"commitment"[:7]` and `"contributed"[:7]`
+    # differ, `"contributed"[:7]` matches itself — the same two answers the map gives).
+    #
+    # *A mutation that stops applying is telling you the shape of the code changed under it, and
+    # deleting it silently is how a suite comes to assert less than it reads as asserting.* So it
+    # is stated rather than kept as a proof it no longer is: the correct SPELLING is held by the
+    # invariant below plus M4's fail-closed check, not by a behavioural arm, because today there is
+    # no behaviour to hold. That matters the moment the conjunction is loosened, which is a product
+    # judgement somebody may revisit — at which point a correct mapping is what comes back, rather
+    # than a dormant prefix bug.
+    assert all(b["waterfall_basis"] == "contributed"
+               for b in u["basis_split"] + uc["basis_split"] + un["basis_split"]
+               + fc["basis_split"] + lo["basis_split"]), "the `committed` key became reachable"
+    assert set(DW._WF_BASIS_AS_SPLIT) == {"committed", "contributed"}, DW._WF_BASIS_AS_SPLIT
+
+    # M4: the map is consulted rather than assumed — an empty one fails CLOSED, which is the
+    # designed behaviour for an unrecognised basis and is asserted here so the `.get` default
+    # cannot be quietly changed to "agreed".
+    _old = _patched("_WF_BASIS_AS_SPLIT", {})
+    try:
+        m = c.post(f"/projects/{uneven}/waterfall", json={
+            "exit_amount": 2_000_000, "split_basis": "contributed"}).json()
+        # `{"LP"}` and not `{"LP", "GP"}`: the conjunction still holds under this mutation, and
+        # the Sponsor's two shares coincide, so its side cannot be listed whatever the map says.
+        assert {b["side"] for b in m["basis_split"]} == {"LP"}, "M4 did not apply"
+    finally:
+        DW._WF_BASIS_AS_SPLIT = _old
+
+    # M5: the empty-class distinction dropped — `present` ignored, so an absent class is treated
+    # as an unfunded one and explains a substitution nobody asked for.
+    _old = _patched("_applied_split",
+                    lambda requested, called, present=True: (
+                        (DW._DEFAULT_SPLIT, "nothing has been called on this class, so there is no "
+                         "contributed share to allocate by and the commitment share was used "
+                         "instead") if requested == "contributed" and not called
+                        else (requested, None)))
+    try:
+        m = c.post(f"/projects/{lponly}/waterfall", json={
+            "exit_amount": 2_000_000, "split_basis": "contributed"}).json()
+        assert m["split_basis_notes"] != [], "M5 did not apply"
+        assert any(n.startswith("GP:") for n in m["split_basis_notes"]), "M5 did not apply"
+    finally:
+        DW._applied_split = _old
+
+    # The conjunction behind `basis_split` is NOT mutated here, and that is deliberate rather than
+    # an omission: it is inline in `scenario`, so no module attribute reinstates it, and a static
+    # "is the line still there" check is not a mutation — it is a spelling test wearing one's
+    # clothes. It is proved by source mutation in the scratch-copy run recorded in the roadmap
+    # entry, alongside M-SLICE, M-VALIDATE, M-ROUND and M-PREFIX. *Say where a proof lives when it
+    # does not live beside the thing it proves.*
+
+    # The tree was never written to by any of the above.
+    assert DW._DEFAULT_SPLIT == "commitment" and DW._SPLIT_BASES == ("commitment", "contributed")
+
 print("DISTWATERFALL OK - empty cap table zeroes with a note; 2.0M exit over 900k LP / 100k GP "
       "conserves every dollar, LP IRR clears the 8% pref with capital fully returned, EMs are "
       "internally consistent, and allocation is pro-rata within the LP class (Alpha=2xBeta, sorted "
@@ -147,4 +362,13 @@ print("DISTWATERFALL OK - empty cap table zeroes with a note; 2.0M exit over 900
       "walking the COMMITTED fallback since it was written — funding it flips `lp_basis` with "
       "byte-identical figures, half-funding it moves the promote and the IRR, and the two sides "
       "fall back independently; the per-investor split runs on commitments and names every "
-      "investor whose funded share disagrees. (Tier math itself is pinned in test_waterfall.)")
+      "investor whose funded share disagrees. (Tier math itself is pinned in test_waterfall.) "
+      "WF-SPLIT: the split basis is a per-project TERM, default unchanged at `commitment` so no "
+      "existing figures move; `contributed` inverts the uneven table ($13,490,617/$3,372,654 -> "
+      "$5,621,085/$11,242,186, total conserved); an unrecognised value is validated away rather "
+      "than echoed; `contributed` over an uncalled class substitutes the commitment share and SAYS "
+      "so instead of paying zero; and `basis_split` (the verdict) is separated from "
+      "`split_mismatch` (the fact), so a correctly configured contributed deal is not warned "
+      "about. Four mutations: the setting ignored, the refusal removed, the `[:7]` prefix "
+      "comparison RETIRED -- post-conjunction it is behaviourally identical on every reachable input, so the `committed` key it mis-spelled is unreachable by construction and the correct spelling is held by an invariant plus the fail-closed check rather than by a behavioural arm), the conjunction removed, the basis map emptied, and the empty-class distinction "
+      "dropped (an LP-only deal explained a GP substitution nobody asked for).")

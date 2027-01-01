@@ -34,10 +34,59 @@ def _is_gp(cls: str) -> bool:
     return "GP" in (cls or "").upper()
 
 
+#: The two bases a distribution can follow. WF-SPLIT asked whether `per_investor` should follow
+#: contributed capital, follow commitments always, or become a per-project setting; this is the
+#: third, which is the only one that does not re-decide somebody's operating agreement. The default
+#: is `commitment` because that is what shipped, so no existing project's figures move.
+#:
+#: A third real structure exists and is deliberately NOT here: a separate return-of-capital tier on
+#: contributions with the promote split on commitments. That is a different WATERFALL SHAPE, not a
+#: different denominator, and offering it as a third value of this setting would be a name that does
+#: not do what it says. *An enum is a promise that the values are alternatives of the same kind.*
+_SPLIT_BASES = ("commitment", "contributed")
+_DEFAULT_SPLIT = "commitment"
+#: `lp_basis`/`gp_basis` spell the same two readings differently. One map, so the two
+#: vocabularies meet in exactly one place.
+#:
+#: **The `committed` key is unreachable by construction today, and is kept deliberately.** A side
+#: only enters `basis_split` when somebody on it holds differing shares of the two bases, which
+#: requires capital CALLED on that side, which makes that side's basis `contributed` — so only the
+#: second entry is ever looked up. It is not dead weight: `lp_basis` is a published field with two
+#: values, the conjunction below is a product judgement that could be loosened, and a map missing
+#: the other value would then silently classify it as a disagreement. Asserted as an invariant in
+#: `test_distwaterfall.py`, which is also where the reasoning for the deleted prefix mutation is.
+_WF_BASIS_AS_SPLIT = {"committed": "commitment", "contributed": "contributed"}
+
+
+def _applied_split(requested: str, called: float, present: bool = True) -> tuple[str, str | None]:
+    """The basis that can actually be applied to one class, and why it is not the one asked for.
+
+    `contributed` over a class that has called nothing has no denominator. Returning the commitment
+    share silently is precisely the defect WF-BASIS closed one level up — `lp_contrib = lp_called or
+    lp_commit`, where the `or` made an unfunded deal indistinguishable from a funded one. So the
+    substitution still happens, because there is no other number to divide by, and it is NAMED.
+
+    `present` is whether the class has any investors, and it decides whether there is anything to
+    SAY. An EMPTY class and an UNFUNDED one both have a zero denominator and take the same applied
+    basis, and they are not the same fact: measured on an LP-only deal asking for `contributed`,
+    this returned *"GP: nothing has been called on this class"* — a warning about a class the cap
+    table does not have. That is the failure this item's own entry is about, arriving from the
+    other direction: a sentence that is literally true, on a screen whose warnings have to stay
+    worth reading. *A substitution nobody asked for needs no explanation.*"""
+    if requested == "contributed" and not called:
+        if not present:
+            return _DEFAULT_SPLIT, None
+        return _DEFAULT_SPLIT, ("nothing has been called on this class, so there is no contributed "
+                                "share to allocate by and the commitment share was used instead")
+    return requested, None
+
+
 def _wf_params(db, pid: str, overrides: dict | None) -> dict:
-    """Pull pref_rate / tiers / style / clawback from the latest proforma scenario, then apply overrides."""
+    """Pull pref_rate / tiers / style / clawback / split_basis from the latest proforma scenario,
+    then apply overrides."""
     from .marketing import _latest_scenario
-    params = {"pref_rate": _DEFAULT_PREF, "tiers": _DEFAULT_TIERS, "style": "american", "clawback": False}
+    params = {"pref_rate": _DEFAULT_PREF, "tiers": _DEFAULT_TIERS, "style": "american",
+              "clawback": False, "split_basis": _DEFAULT_SPLIT}
     s = _latest_scenario(db, pid)
     wf = (s.assumptions or {}).get("waterfall") if s else None
     if isinstance(wf, dict):
@@ -48,9 +97,16 @@ def _wf_params(db, pid: str, overrides: dict | None) -> dict:
         if wf.get("style"):
             params["style"] = wf["style"]
         params["clawback"] = bool(wf.get("clawback", False))
+        if wf.get("split_basis") in _SPLIT_BASES:
+            params["split_basis"] = wf["split_basis"]
     for k in ("pref_rate", "tiers", "style", "clawback"):
         if overrides and overrides.get(k) is not None:
             params[k] = overrides[k]
+    # Validated rather than passed through, on BOTH paths: an unrecognised value must not reach
+    # `_slice` as a denominator selector, and it must not be echoed in the response either, where a
+    # reader would take it for the basis that was used. A stored typo keeps the documented default.
+    if overrides and overrides.get("split_basis") in _SPLIT_BASES:
+        params["split_basis"] = overrides["split_basis"]
     return params
 
 
@@ -85,7 +141,9 @@ def scenario(db, pid: str, body: dict | None = None) -> dict[str, Any]:
             # describe a waterfall that did not run. Same rule as the zeroed figures beside it.
             "lp_basis": None, "gp_basis": None,
             "lp_commitment": 0.0, "gp_commitment": 0.0,
-            "split_basis": "commitment", "split_mismatch": [],
+            "split_basis": _DEFAULT_SPLIT, "lp_split_basis": _DEFAULT_SPLIT,
+            "gp_split_basis": _DEFAULT_SPLIT, "split_basis_notes": [],
+            "split_mismatch": [], "basis_split": [],
             "note": "No investors with a commitment in the cap table — add investors to model distributions.",
         }
     # WHICH CAPITAL BASE THE WHOLE WATERFALL RUNS ON — and until WF-BASIS nothing said.
@@ -138,37 +196,114 @@ def scenario(db, pid: str, body: dict | None = None) -> dict[str, Any]:
     # `lp_contrib` = $3m and then allocated the result 8:2, so **the LP who funded $1m takes
     # $13,490,617 and the one who funded $2m takes $3,372,654.**
     #
-    # The allocation is NOT changed here. Which share a distribution follows is an operating-
-    # agreement term — most split pro-rata to contributed capital, some to commitments — and
-    # silently re-deciding it in a distribution calculator is not a correction, it is a different
-    # deal. So both shares are published per investor, the disagreement is flagged, and the
-    # decision is filed as WF-SPLIT for the user. *Show the working, withhold the verdict* — the
-    # rule `proforma/authorityGate.ts` states for this family of card.
-    def _slice(r: dict, total: float, commit: float, called: float) -> dict[str, Any]:
+    # WF-SPLIT, 2027-01-01: the allocation now FOLLOWS A STATED TERM instead of a hardcoded one.
+    #
+    # The entry asked for one of three things — follow contributed capital when the waterfall does,
+    # follow commitments always, or make it a per-project setting — and said the third is "the most
+    # honest and the most work". It is also the only one that does not re-decide somebody's
+    # operating agreement, which is the reason this sat open: *an arithmetic defect gets fixed; a
+    # term gets chosen by the person whose agreement it is.* So the term is now readable from the
+    # project's own waterfall assumptions, **defaulted to `commitment`, which is what shipped**, so
+    # no existing project's figures move until somebody states otherwise.
+    #
+    # What has NOT changed: both shares are still published on every row and the disagreement is
+    # still named. The warning's MEANING has, and that is the load-bearing half of this change. It
+    # used to be "the figure rests on the share the waterfall did not use", which was true because
+    # the split was always by commitment. Once the split can follow contributed capital, two shares
+    # that differ no longer imply the allocation is on the wrong footing — the footing is what
+    # `split_basis` says and whether it matches the basis the waterfall ran on. Flagging the shares
+    # alone would now warn about deals that are correctly configured, and *a warning that fires on
+    # the right answer is how a reader learns to dismiss it.*
+    lp_split, lp_split_note = _applied_split(params["split_basis"], lp_called, bool(lp))
+    gp_split, gp_split_note = _applied_split(params["split_basis"], gp_called, bool(gp))
+
+    def _slice(r: dict, total: float, commit: float, called: float, basis: str) -> dict[str, Any]:
         """One investor's row. Shared by both classes so the two cannot drift apart — which is the
         defect one level up in this same function, where the money total and the schedule total had
-        come to treat the same refusal differently."""
+        come to treat the same refusal differently.
+
+        `basis` is the class's APPLIED basis, never the requested one: `_applied_split` has already
+        resolved a `contributed` request over an uncalled class, so this function cannot be handed
+        a denominator of zero by that route."""
+        # FULL PRECISION for the arithmetic, rounded only for PUBLICATION. The first draft of
+        # this divided by the published 6-dp share and `test_distwaterfall`'s existing
+        # "Alpha == 2 x Beta" arm caught it: 600k/900k publishes as 0.666667, and over a $1.86m
+        # LP pot that rounding moved $1.86 of somebody's money. *A figure rounded for a screen is
+        # not the figure to compute with* — the shipped engine divided by the raw ratio and the
+        # rounding only ever reached the displayed share.
+        commit_raw = (r["commitment"] / commit) if commit else 0.0
+        contrib_raw = (r["contributed"] / called) if called else None
+        # `None`, not the commitment share, when nothing has been called on this side: there is
+        # no contributed share to compare against, and substituting the other one would make
+        # the two look agreed.
+        commit_share = round(commit_raw, 6)
+        contrib_share = round(contrib_raw, 6) if contrib_raw is not None else None
+        share = contrib_raw if basis == "contributed" else commit_raw
         return {
             "id": r["id"], "investor": r["investor"], "investor_class": r["investor_class"],
             "commitment": r["commitment"], "contributed": r["contributed"],
-            "distribution": round(total * (r["commitment"] / commit), 2) if commit else 0.0,
-            "commitment_share": round(r["commitment"] / commit, 6) if commit else 0.0,
-            # `None`, not the commitment share, when nothing has been called on this side: there is
-            # no contributed share to compare against, and substituting the other one would make
-            # the two look agreed.
-            "contributed_share": round(r["contributed"] / called, 6) if called else None,
+            "distribution": round(total * share, 2) if share is not None else 0.0,
+            "commitment_share": commit_share,
+            "contributed_share": contrib_share,
+            # Which of the two shares above this row's own dollars were computed from. Per ROW and
+            # not only per response, because the LP and GP classes resolve independently: a deal
+            # where the LPs have funded and the sponsor has not splits one side by contribution and
+            # the other by commitment, and a single response-level field would describe one of them.
+            "split_basis": basis,
         }
 
-    per_investor = [_slice(r, lp_total, lp_commit, lp_called) for r in lp]
-    per_investor += [_slice(r, gp_total, gp_commit, gp_called) for r in gp]
-    # Investors whose two shares differ by more than a rounding tick. Named, because the per-investor
-    # figure above rests on the one the waterfall did NOT use whenever this list is non-empty.
+    per_investor = [_slice(r, lp_total, lp_commit, lp_called, lp_split) for r in lp]
+    per_investor += [_slice(r, gp_total, gp_commit, gp_called, gp_split) for r in gp]
+    # Investors whose two shares differ by more than a rounding tick. This list is a FACT about the
+    # cap table, not a verdict about the allocation, and that distinction is new: before WF-SPLIT
+    # the split was always by commitment, so "the shares differ" and "the figure rests on the share
+    # the waterfall did not use" were the same statement and one list served both. They have come
+    # apart. A deal whose agreement says contributed, on a funded cap table, has differing shares
+    # and a perfectly sound allocation.
     split_mismatch = [
         {"investor": x["investor"], "commitment_share": x["commitment_share"],
          "contributed_share": x["contributed_share"]}
         for x in per_investor
         if x["contributed_share"] is not None
         and abs(x["contributed_share"] - x["commitment_share"]) > 1e-4
+    ]
+    # The verdict the screen actually needs: does the basis the money was SPLIT by match the basis
+    # the waterfall RAN on? `lp_basis`/`gp_basis` are what `run_waterfall` priced the pref and the
+    # return of capital against. When these disagree, the per-investor dollars and the pot they come
+    # out of rest on two different readings of the same cap table -- which is the defect WF-SPLIT was
+    # filed about, and is now a configuration a firm can correct rather than a fact of the engine.
+    # A side is only listed when the disagreement can MOVE MONEY on that side — i.e. somebody on it
+    # holds different shares of the two bases. Measured, and this is the THIRD time in this one
+    # change that the rule the item is about had to be applied to something the change itself
+    # added: on a fully funded deal ($8m/$8m LP + $2m/$2m GP) the split basis is `commitment` and
+    # the waterfall basis is `contributed`, so the configuration genuinely disagrees — and every
+    # share is 1.0 either way, so the dollars are byte-identical under both ($18,302,056.21 /
+    # $1,697,943.79, measured under each). Listing that side warned about a difference that cannot
+    # change a cent, on the ordinary fully-funded deal, which is the most common shape there is.
+    #
+    # So the verdict is the CONJUNCTION of the two facts this response publishes, and neither alone
+    # is it: `split_mismatch` alone warns on a correctly configured contributed deal, and a bare
+    # basis comparison warns on every funded deal. *Two sound facts do not make a sound verdict
+    # until somebody says which question the verdict answers*, and the question here is "could the
+    # footing this figure rests on be the wrong one", not "are the two names different".
+    _mismatched_sides = {x["investor_class"] for x in per_investor
+                         if x["contributed_share"] is not None
+                         and abs(x["contributed_share"] - x["commitment_share"]) > 1e-4}
+    basis_split = [
+        {"side": side, "split_basis": split, "waterfall_basis": ran}
+        for side, split, ran in (("LP", lp_split, lp_basis), ("GP", gp_split, gp_basis))
+        if side in _mismatched_sides
+        # Mapped, NOT compared on a prefix. `committed`/`contributed` from the waterfall and
+        # `commitment`/`contributed` from the split are two spellings of one distinction, in fields
+        # written months apart, and renaming either breaks the wire. The first draft of this line
+        # sliced `[:7]` off both — and `"commitment"[:7]` is `"commitm"` while `"committed"[:7]` is
+        # `"committ"`: they share only SIX letters, so a correctly configured committed deal was
+        # reported as a disagreement with itself. *A prefix comparison between two words nobody
+        # counted the letters of is a correctness bug wearing the costume of a convenience.*
+        # `.get` rather than `[...]`, and an unknown value counts as a DISAGREEMENT: a basis this
+        # function does not recognise is exactly when a reader should be told to look, and a
+        # `KeyError` here would be a 500 on the money screen instead.
+        if split != _WF_BASIS_AS_SPLIT.get(ran, "")
     ]
 
     return {
@@ -178,8 +313,17 @@ def scenario(db, pid: str, body: dict | None = None) -> dict[str, Any]:
         # funded from one fully funded, whose outputs are otherwise identical.
         "lp_basis": lp_basis, "gp_basis": gp_basis,
         "lp_commitment": round(lp_commit, 2), "gp_commitment": round(gp_commit, 2),
-        "split_basis": "commitment",
+        # The term as CONFIGURED, then as APPLIED per class. `lp_split_basis`/`gp_split_basis`
+        # mirror `lp_basis`/`gp_basis` deliberately: the two classes resolve independently, and a
+        # single response-level string would describe only one of them.
+        "split_basis": params["split_basis"],
+        "lp_split_basis": lp_split, "gp_split_basis": gp_split,
+        # Present only when a class could not honour the configured term. A note rather than a flag,
+        # because the reader's next question is "why", and the answer is not derivable from a bool.
+        "split_basis_notes": [f"{side}: {note}" for side, note in
+                              (("LP", lp_split_note), ("GP", gp_split_note)) if note],
         "split_mismatch": split_mismatch,
+        "basis_split": basis_split,
         "lp_distributions": lp_total, "gp_distributions": gp_total,
         "lp_irr": wf["lp_irr"], "gp_irr": wf["gp_irr"],
         "lp_equity_multiple": wf["lp_equity_multiple"], "gp_equity_multiple": wf["gp_equity_multiple"],

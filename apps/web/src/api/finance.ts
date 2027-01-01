@@ -85,6 +85,13 @@ export interface WaterfallInvestor {
   /** `null` when nothing has been called on this investor's side — there is no contributed share to
    *  compare against, and substituting the commitment share would make the two look agreed. */
   contributed_share: number | null;
+  /**
+   * WF-SPLIT — which of the two shares above THIS row's `distribution` was computed from. Per row
+   * rather than per response because the LP and GP classes resolve independently: a deal whose LPs
+   * have funded and whose sponsor has not splits one side by contribution and the other by
+   * commitment, and a single response-level field would describe only one of them.
+   */
+  split_basis?: "commitment" | "contributed" | string;
 }
 
 /** A distribution / equity-waterfall scenario over the cap table — **and the capital base it ran on.**
@@ -125,13 +132,38 @@ export interface WaterfallScenario {
   gp_contrib?: number;
   lp_commitment?: number;
   gp_commitment?: number;
-  /** How `per_investor[].distribution` was allocated — `"commitment"`. Published because it can
-   *  differ from the basis the waterfall itself ran on. */
-  split_basis?: string;
-  /** Investors whose contributed share differs from their commitment share. Non-empty means every
-   *  `distribution` above rests on the share the waterfall did not use. */
+  /**
+   * WF-SPLIT — the basis `per_investor[].distribution` follows, **as the project configures it**
+   * (`assumptions.waterfall.split_basis`, or this request's override). Which share a distribution
+   * follows is an operating-agreement term, so the engine reads it rather than deciding it; the
+   * default is `"commitment"`, which is what shipped before the setting existed.
+   */
+  split_basis?: "commitment" | "contributed" | string;
+  /**
+   * The basis each class could ACTUALLY be split by. These mirror `lp_basis`/`gp_basis` because the
+   * two classes resolve independently: `"contributed"` over a class that has called nothing has no
+   * denominator, so the commitment share is used and `split_basis_notes` says so. Read these, not
+   * `split_basis`, when reporting what a figure rests on.
+   */
+  lp_split_basis?: "commitment" | "contributed" | string;
+  gp_split_basis?: "commitment" | "contributed" | string;
+  /** Why a class could not be split by the configured basis. Empty when both honoured it. */
+  split_basis_notes?: string[];
+  /**
+   * Investors whose contributed share differs from their commitment share. **This is a fact about
+   * the cap table, not a verdict about the allocation** — before the basis was configurable the two
+   * were the same statement, and they have come apart: a deal whose agreement says contributed, on
+   * a funded cap table, has differing shares and a perfectly sound split. Use `basis_split` for the
+   * verdict.
+   */
   split_mismatch?: { investor: string; commitment_share: number;
                      contributed_share: number | null }[];
+  /**
+   * The classes whose SPLIT basis disagrees with the basis the WATERFALL ran on. Non-empty means
+   * the per-investor dollars and the pot they come out of rest on two different readings of one cap
+   * table — which is the defect WF-SPLIT was filed about, and is now a setting a firm can correct.
+   */
+  basis_split?: { side: "LP" | "GP" | string; split_basis: string; waterfall_basis: string }[];
 }
 
 export function withFinance<TBase extends Ctor<HttpCore>>(Base: TBase) {
