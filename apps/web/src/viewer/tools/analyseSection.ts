@@ -409,16 +409,29 @@ export function buildAnalyseSection(d: AnalyseDeps): void {
           try {
             e = await enqueueAndWait(api, pid, "energy_analyze") as unknown as Awaited<ReturnType<ApiClient["energy"]>>;
           } catch (err) { if (isJobStillRunning(err)) throw err; toast("Needs a source IFC", "error"); return; }
-          out.textContent = `EUI ${e.eui_kwh_m2_yr} kWh/m²·yr`;
+          // GROUND-DATUM. `eui_kwh_m2_yr` is `total_annual / conditioned_floor_area`, and when that
+          // denominator is zero the engine returns **0.0**, which this panel printed in GREEN as
+          // "EUI 0". *An EUI of zero reads as a perfect building, not as a sum nobody could do.*
+          // The engine has always known; `basis.eui_meaningful` is what says so, and until this
+          // change nothing on the page read it. Blank projects hit exactly this: the drawing datum
+          // used to supply a bogus 900 m² footprint, so the number looked plausible; now that the
+          // datum is correctly excluded, a model with walls and no slab honestly has no area.
+          const ok = e.basis?.eui_meaningful !== false;
+          out.textContent = ok ? `EUI ${e.eui_kwh_m2_yr} kWh/m²·yr` : "EUI — not computed";
           showResult("Envelope energy — UA + degree-day", (body) => {
             body.appendChild(resultNote(
-              `Annual <b>${Math.round(e!.annual_kwh.total).toLocaleString()} kWh</b> · EUI <b>${e!.eui_kwh_m2_yr}</b> kWh/m²·yr.`,
-              "ok"));
+              ok ? `Annual <b>${Math.round(e!.annual_kwh.total).toLocaleString()} kWh</b> · EUI <b>${e!.eui_kwh_m2_yr}</b> kWh/m²·yr.`
+                 : `<b>EUI could not be computed.</b> ${escapeHtml(e!.basis?.note ?? "The conditioned floor area came out as zero.")}`,
+              ok ? "ok" : "warn"));
             body.appendChild(kvTable([
               { k: "Heating load", v: `${e!.loads.design_heating_kw} kW` },
               { k: "Cooling load", v: `${e!.loads.design_cooling_kw} kW` },
               { k: "Heating (annual)", v: `${Math.round(e!.annual_kwh.heating).toLocaleString()} kWh` },
               { k: "Cooling (annual)", v: `${Math.round(e!.annual_kwh.cooling).toLocaleString()} kWh` },
+              // The basis sits in the table on EVERY path, not only the bad one: a reader who
+              // wants to know what the figure was measured over should not have to break it first.
+              { k: "Conditioned area from", v: e!.basis?.floor_area_from ?? "—" },
+              { k: "Drawing datums excluded", v: String(e!.basis?.datums_excluded ?? 0) },
             ]));
           });
         })));

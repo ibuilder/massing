@@ -6,6 +6,35 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### Fixed
+- **GROUND-DATUM — the blank model's ground-reference plane was counted as the building's floor
+  and its roof.** `generate_blank_ifc` authors one thin `IfcSlab` named "Ground reference" so the
+  viewer has a ground plane to draw against. It is a drawing datum, and to every reader in the tree
+  it was an ordinary slab: on a blank project `ifc_loader.physical_elements` yielded it as the
+  building's only element, `qto.measure` reported 45 m³ of concrete and 900 m² of slab before
+  anybody drew anything, and COBie handed the owner a Component row awaiting a serial number and a
+  warranty date. The consequential number is the quiet one — on a real 10×8 m room over two storeys
+  with walls and a drawn slab, `energy.analyze` reported **1,800 m² conditioned instead of 160**
+  (`roof = max(roof − footprint, footprint)` is 900 with a single slab, so the same plane was
+  charged as both roof and ground floor) and an **EUI of 53.1 against a true 66.4** — the datum made
+  the building look 20% better than it is.
+  The datum is now declared non-physical at creation via `ObjectType`, and excluded at **both**
+  doors: `physical_elements` (which fixes the takeoff, COBie, the schedule, LOD, classification and
+  the digest at once) and `energy.envelope_areas`, which walks the geometry iterator directly rather
+  than that list. `PredefinedType` cannot carry the marker — BASESLAB is also correct for a real
+  slab-on-grade — and models authored before the marker existed are still recognised by a three-part
+  signature. `energy.analyze` gained a `basis` block, because removing a wrong input leaves an
+  honest absence that also needed saying: with the datum gone, a model with walls and no slab has no
+  conditioned floor area and `eui` returns 0.0, which reads as a perfect building. The envelope
+  panel now reads `basis.eui_meaningful` and says what is missing instead of printing a green zero.
+  Gate: `services/data/test_ground_datum.py` (24 arms, four fixes each proved by an independent
+  mutation, applied in memory so the gate never writes the tree).
+  A seventh consumer's own test had **encoded the defect in a comment**: `test_model_digest.py`
+  asserted `unchanged == len(guids) - 1 + 1` with `# +1 ground slab` beside it — somebody had seen
+  the extra element, worked out where it came from, and adjusted the expected number rather than
+  asked what a datum was doing in the building's digest. *A comment explaining a constant you had
+  to add is the defect describing itself.* It was the only suite of 777 that the fix reds.
+
 ### START-SHOP-BASIS
 
 A scheme with a street-level shop showed the rent it would earn and never said where that number
