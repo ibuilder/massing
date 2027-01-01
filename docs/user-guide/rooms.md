@@ -55,7 +55,7 @@ Energy analysis and the issue board live here rather than under Schedule or Deal
 model is an engineering analysis run off the geometry, and an issue board records clashes and
 coordination questions raised *against* the model. Neither describes a deal or a sequence.
 
-- **Energy analysis** says what floor area its energy use figure (EUI) was measured over. With no floor or roof in the
+- **Energy analysis** says how it worked out the floor area behind its energy use figure (EUI), such as footprint times storeys. With no floor or roof in the
   model it reads "not computed" instead of showing a zero.
 - **Issue files**: click an issue's card on the board to see its photos, drawings and PDFs, open them, or attach more.
 
@@ -72,8 +72,9 @@ ledger. They are different jobs done by different people at different times.
 Time, and the field that consumes it. CPM schedule, resource loading, equipment, daily reports,
 turnover. If you are asking *when*, you are in Schedule.
 
-**Photo timeline** lists each place that was photographed on two or more dates, with its earliest and latest photo records,
-the days between them and the number of shots. It reads up to 10,000 photos and lists the records, not the pictures.
+**Photo timeline** lists places that were photographed on two or more dates, with the earliest and latest photo records,
+the days between them and the number of shots. It shows the eight places with the most photos, and lists the records, not
+the pictures. It reads up to 10,000 Photo Library records, so in a bigger library the earliest or latest photo can be missed.
 
 ### Cost
 Money against the building: budget, margin, earned value, WIP, the ledger, cost traceability, risk
