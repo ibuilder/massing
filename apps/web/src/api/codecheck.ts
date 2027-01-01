@@ -31,6 +31,59 @@ function _egressQuery(o: { elevation?: number; maxTravelM?: number; cell?: numbe
 }
 
 /**
+ * W11 D1 — the IBC code-analysis summary for the G-series code sheet.
+ *
+ * Declared as a NAMED interface rather than inline at the call site, because an inline
+ * `this.json<{…}>` shape is invisible to every audit built over declarations — dead-field,
+ * re-spelled-shape and coverage alike. EXIT-REMOTE added `exit_separation` and the sprinkler
+ * premise here, and those are exactly the fields that must not be droppable in silence, so they
+ * are declared where the audits can reach them. *Shrinking the inline blind spot is the only
+ * free direction* — `apps/web/src/api/deadFieldTyped.test.ts` asks for this by name.
+ */
+export interface CodeAnalysis { code_context: { jurisdiction: string | null; ibc_edition: number | null; resolved: boolean; as_of: number | null; verify: string };
+      occupancy: { group: string; primary: string; mix: string[] };
+      construction_type: string;
+      /**
+       * EXIT-REMOTE / SPRINKLER-UNASKED — **`null` is a real value**: the model records no
+       * fire-suppression system and nobody has stated one, so the IFC does not say. That is NOT the
+       * same as `false`, and the difference is load-bearing: it moves the IBC 1007.1.1 exit-separation
+       * threshold from ½ the plate diagonal to ⅓ and decides the §506/§504 area increase. Render the
+       * three states as three states.
+       */
+      sprinklered: boolean | null;
+      /** How `sprinklered` was decided: `stated` (caller/project), `modelled` (suppression elements
+       *  found), `not_modelled` (nothing in the IFC — unresolved, not "no"). */
+      sprinkler_basis: "stated" | "modelled" | "not_modelled" | string;
+      /** The sentence to show a reader beside the value — what it rests on and what to do about it. */
+      sprinkler_note: string;
+      /** Fire-suppression elements counted in the model; `null` when the caller stated the premise. */
+      suppression_elements: number | null;
+      /** IBC 1007.1.1, measured between modelled `IfcStair` positions per storey. `compliant` is
+       *  `null` while `depends_on_sprinklers` — the separation clears ⅓ of the diagonal and not ½,
+       *  so the verdict hangs on a premise the model does not carry. */
+      exit_separation: {
+        code: string; compliant: boolean | null; depends_on_sprinklers: boolean;
+        levels_evaluated: number; levels_unevaluated: number; flags: string[]; note: string;
+        /** The premise, repeated here so a consumer reading only this block can tell which of the
+         *  two thresholds applied without reaching back up to the response root. */
+        sprinklered: boolean | null; sprinkler_basis: string; sprinkler_note: string;
+        suppression_elements: number | null;
+        worst: { storey: string; separation_m: number; diagonal_m: number;
+                 required_half_m: number; required_third_m: number;
+                 meets_half: boolean; meets_third: boolean } | null;
+        levels: { storey: string; stairs: number; separation_m: number; diagonal_m: number;
+                  required_half_m: number; required_third_m: number;
+                  meets_half: boolean; meets_third: boolean; ok: boolean | null }[];
+        unevaluated: { storey: string; stairs: number; reason: string; detail: string }[];
+      };
+      building: { gross_area_ft2: number; stories: number; occupant_load: number };
+      occupant_load_by_occupancy: { occupancy: string; load: number; area_ft2: number }[];
+      egress: { required_width_in: number; provided_width_in: number; adequate: boolean | null };
+      doors: { checked: number; below_min_32in: number };
+      allowable: { note: string; sections: string[]; sprinkler_increase: string };
+      citations: string[]; disclaimer: string }
+
+/**
  * The routed-egress response. Declared once; `egress_route.analyze` returns it and the route strips
  * its two SVG-only keys (`path` per space, and the private `_exits_xy`).
  *
@@ -74,15 +127,19 @@ export interface EgressRoutes {
 export function withCodeCheck<TBase extends Ctor<HttpCore>>(Base: TBase) {
   return class CodeCheck extends withJurisdiction(Base) {
   // W9-2 computed occupancy load (IBC 1004) + egress capacity (IBC 1005) — pre-check assist
-  codecheckEgress(pid: string) {
+  codecheckEgress(pid: string, sprinklered?: boolean) {
+    const q = sprinklered == null ? "" : `?sprinklered=${sprinklered}`;
     return this.json<{
       building: { occupant_load: number; area_ft2: number; spaces: number; spaces_missing_area: number };
       egress: { required_width_in: number; provided_width_in: number; adequate: boolean | null; factor_in_per_occ: number; code: string };
       doors: { checked: number; below_min_32in: number; fail_guids: string[]; min_clear_m: number; code: string };
       by_occupancy: { occupancy: string; factor: number; basis: string; spaces: number; area_ft2: number; load: number }[];
       spaces: { guid: string; name: string | null; occupancy: string; area_ft2: number | null; load: number | null; needs_2_exits?: boolean; note?: string }[];
+      /** EXIT-REMOTE — IBC 1007.1.1, measured between the modelled stairs. Same tri-state as
+       *  `CodeAnalysis.exit_separation`: `compliant` is null while `depends_on_sprinklers`. */
+      exit_separation: CodeAnalysis["exit_separation"];
       citations: string[]; disclaimer: string;
-    }>(`/projects/${pid}/codecheck/egress`);
+    }>(`/projects/${pid}/codecheck/egress${q}`);
   }
 
   /** W11 D1: the IBC code-analysis summary (occupancy, construction type, area/stories, occupant load,
@@ -91,17 +148,11 @@ export function withCodeCheck<TBase extends Ctor<HttpCore>>(Base: TBase) {
     const q = new URLSearchParams();
     if (opts.occupancy_group) q.set("occupancy_group", opts.occupancy_group);
     if (opts.construction_type) q.set("construction_type", opts.construction_type);
-    if (opts.sprinklered) q.set("sprinklered", "true");
+    // `opts.sprinklered === false` must reach the server as `false`, not vanish: omitting it now means
+    // "let the model answer", so a truthiness test would make "unsprinklered, stated" unsendable.
+    if (opts.sprinklered != null) q.set("sprinklered", String(opts.sprinklered));
     if (opts.jurisdiction) q.set("jurisdiction", opts.jurisdiction);
-    return this.json<{ code_context: { jurisdiction: string | null; ibc_edition: number | null; resolved: boolean; as_of: number | null; verify: string };
-      occupancy: { group: string; primary: string; mix: string[] };
-      construction_type: string; sprinklered: boolean;
-      building: { gross_area_ft2: number; stories: number; occupant_load: number };
-      occupant_load_by_occupancy: { occupancy: string; load: number; area_ft2: number }[];
-      egress: { required_width_in: number; provided_width_in: number; adequate: boolean | null };
-      doors: { checked: number; below_min_32in: number };
-      allowable: { note: string; sections: string[]; sprinkler_increase: string };
-      citations: string[]; disclaimer: string }>(`/projects/${pid}/codecheck/analysis?${q.toString()}`);
+    return this.json<CodeAnalysis>(`/projects/${pid}/codecheck/analysis?${q.toString()}`);
   }
 
   /** CODE-1: resolve a jurisdiction (USPS state code) to its adopted code editions (baseline fallback). */

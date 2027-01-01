@@ -5838,6 +5838,11 @@ export interface paths {
          * @description W11 D1: the IBC **code-analysis summary** for the G-series code sheet — occupancy classification,
          *     construction type, gross area + stories, computed occupant load + egress, and the governing sections
          *     for allowable area/height and fire ratings. Pre-check assist; verify allowable area with the AHJ.
+         *
+         *     `sprinklered` is **tri-state**: omit it and the model answers (any fire-suppression element →
+         *     sprinklered; none → `null`, meaning the IFC does not say — NOT "no"). That premise moves the
+         *     IBC 1007.1.1 exit-separation threshold by 50% and decides the §506/§504 area increase, so the
+         *     old silent `false` default was a wrong answer on every call rather than a missing one.
          */
         get: operations["code_analysis_projects__pid__codecheck_analysis_get"];
         put?: never;
@@ -35125,7 +35130,7 @@ export interface operations {
             query?: {
                 occupancy_group?: string;
                 construction_type?: string;
-                sprinklered?: boolean;
+                sprinklered?: boolean | null;
                 jurisdiction?: string;
             };
             header?: {
@@ -35283,7 +35288,9 @@ export interface operations {
     };
     codecheck_egress_projects__pid__codecheck_egress_get: {
         parameters: {
-            query?: never;
+            query?: {
+                sprinklered?: boolean | null;
+            };
             header?: {
                 "x-user"?: string | null;
                 authorization?: string | null;
@@ -52312,7 +52319,7 @@ export interface operations {
             query?: {
                 occupancy_group?: string;
                 construction_type?: string;
-                sprinklered?: boolean;
+                sprinklered?: boolean | null;
                 jurisdiction?: string;
             };
             header?: {

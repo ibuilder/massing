@@ -95,6 +95,31 @@ _TRAVEL_LIMIT_M = {"residential": (76.0, 61.0), "office": (91.0, 61.0), "busines
                    "mercantile": (76.0, 61.0), "assembly": (76.0, 61.0)}
 
 
+def _modelled_separation(plate_w: float, plate_d: float) -> tuple[float, str]:
+    """(separation, basis) of the two egress stairs AS THIS PRODUCT WILL DRAW THEM on a bare plate.
+
+    Laid out by `floor_layout` — the one module `massing.generate_ifc` draws from — so the screen's
+    number is a prediction of the model rather than a rule of thumb about buildings in general. The
+    unit count does not move the core or the second stair (both are placed before any apartment is
+    allocated), so `n=0` is passed deliberately.
+
+    Falls back to the old `plate_w * 0.8` heuristic, **labelled as a heuristic**, only where the
+    layout module cannot be reached or declines to place a second stair on a plate this small. An
+    unlabelled fallback is how the original assumption survived unexamined, so the label is the point.
+    """
+    try:
+        from aec_data import floor_layout as fl  # type: ignore
+
+        plan = fl.plan_floor(plate_w, plate_d, 0, core=True)
+        core, stair2 = plan.get("core"), plan.get("stair2")
+        if core and stair2:
+            s1 = fl.core_parts(core["cx"], core["cy"], core["w"], core["d"], core["stair_dx"])["stair1"]
+            return math.dist((s1["cx"], s1["cy"]), (stair2["cx"], stair2["cy"])), "modelled layout"
+    except Exception:  # noqa: BLE001 — a screen must still answer when the layout module is absent
+        pass
+    return plate_w * 0.8, "heuristic (layout unavailable) — verify against the model"
+
+
 def egress(plate_w: float, plate_d: float, n_stairs: int = 2, sprinklered: bool = True,
            occupancy: str = "residential", floors: int = 1, corridor_w: float = 1.8) -> dict[str, Any]:
     """A2 — egress / life-safety screen on a rectangular plate (IBC-style, approximate). Checks the
@@ -116,11 +141,33 @@ def egress(plate_w: float, plate_d: float, n_stairs: int = 2, sprinklered: bool 
     # minimum number of exits by occupant load (1006.3.2)
     min_exits = 2 if occ_per_floor <= 500 else 3 if occ_per_floor <= 1000 else 4
 
-    # exit remoteness: exits ≥ ½ (⅓ if sprinklered) of the plate diagonal apart; assume stairs sit
-    # toward opposite corridor ends, so achieved separation ≈ the corridor (plate_w) less a margin.
+    # exit remoteness (IBC 1007.1.1): exits ≥ ½ the plate diagonal apart, ⅓ with sprinklers.
+    #
+    # EXIT-REMOTE. This read `achieved_sep = plate_w * 0.8`, on the stated assumption that "stairs sit
+    # toward opposite corridor ends" — and **this product does not place them there.**
+    # `floor_layout.plan_floor` puts stair 1 inside the core and stair 2 hard against the left end just
+    # off the corridor, so the separation is shorter, and shorter by an amount that depends on
+    # `plate_d` — which `plate_w * 0.8` cannot see at all, while the diagonal it is compared against
+    # grows with it.
+    #
+    # Measured across fourteen plates: the assumption over-states the built separation on **all
+    # fourteen**, by **1.01 m to 6.06 m**, and never under-states. On **two** — 26 x 16 and 30 x 30,
+    # both DEEP plates — it reported the base rule MET on a building whose stairs the generator draws
+    # below it (14.85 m vs 15.26 m; 17.94 m vs 21.21 m). *The error is not random: a heuristic in
+    # `plate_w` alone is wrong in one direction and worst exactly where depth matters.*
+    #
+    # (An earlier draft of this note said "1.8 m to 15.7 m, eight of eleven". Those were real numbers
+    # from `massing._open_stair2` — the placement used on a plate with NO unit plan — and the floors
+    # this screen is about are laid out by `plan_floor`. *A measurement of the wrong code path is a
+    # confident number about a building nobody builds*, which is the same mistake as the assumption
+    # it replaced, one layer in.)
+    #
+    # *A screen may approximate the world; it may not approximate the building its own product will
+    # draw, because that one it can simply ask.* It asks now, through the same function the generator
+    # lays the floor out with, so this answer and the model cannot disagree.
     diagonal = math.hypot(plate_w, plate_d)
     req_sep = diagonal * (1 / 3 if sprinklered else 1 / 2)
-    achieved_sep = plate_w * 0.8 if n_stairs >= 2 else 0.0
+    achieved_sep, sep_basis = _modelled_separation(plate_w, plate_d) if n_stairs >= 2 else (0.0, "one exit")
 
     checks = [
         {"name": "Two means of egress", "ok": n_stairs >= 2, "value": n_stairs, "limit": min_exits},
@@ -129,7 +176,7 @@ def egress(plate_w: float, plate_d: float, n_stairs: int = 2, sprinklered: bool 
         {"name": "Egress width (mm)", "ok": provided_width_mm >= req_width_mm,
          "value": provided_width_mm, "limit": round(req_width_mm)},
         {"name": "Exit separation (m)", "ok": achieved_sep >= req_sep,
-         "value": round(achieved_sep, 1), "limit": round(req_sep, 1)},
+         "value": round(achieved_sep, 2), "limit": round(req_sep, 2)},
     ]
     flags: list[str] = []
     if n_stairs < min_exits:
@@ -143,15 +190,19 @@ def egress(plate_w: float, plate_d: float, n_stairs: int = 2, sprinklered: bool 
         flags.append(f"Egress width {provided_width_mm:.0f} mm < required {req_width_mm:.0f} mm for "
                      f"{occ_per_floor} occupants — widen or add a stair.")
     if achieved_sep < req_sep:
-        flags.append(f"Exits ≈ {achieved_sep:.0f} m apart, below the {req_sep:.0f} m remoteness rule "
+        # Two decimals, not none: at 19.20 against 19.21 the old `:.0f` printed "≈ 19 m apart, below
+        # the 19 m remoteness rule", which reads as a rounding artefact rather than a finding and
+        # invites the reader to dismiss a real one. *A flag whose own numbers look equal is a flag
+        # nobody acts on.*
+        flags.append(f"Exits ≈ {achieved_sep:.2f} m apart, below the {req_sep:.2f} m remoteness rule "
                      "(½ diagonal, ⅓ if sprinklered) — separate the stairs.")
 
     return {"stairs": n_stairs, "max_travel_m": round(travel, 1), "limit_m": travel_limit,
             "sprinklered": sprinklered, "occupancy": occ,
             "occupant_load_per_floor": occ_per_floor, "occupant_load_total": occ_per_floor * max(1, floors),
             "required_egress_width_mm": round(req_width_mm), "provided_egress_width_mm": provided_width_mm,
-            "min_exits_required": min_exits, "exit_separation_m": round(achieved_sep, 1),
-            "required_separation_m": round(req_sep, 1),
+            "min_exits_required": min_exits, "exit_separation_m": round(achieved_sep, 2),
+            "required_separation_m": round(req_sep, 2), "exit_separation_basis": sep_basis,
             "checks": checks, "compliant": not flags, "flags": flags}
 
 

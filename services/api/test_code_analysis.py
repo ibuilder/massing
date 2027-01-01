@@ -27,7 +27,19 @@ assert a["building"]["stories"] == 2, a["building"]
 assert a["building"]["gross_area_ft2"] > 0 and a["building"]["occupant_load"] > 0, a["building"]
 assert a["occupancy"]["group"] == "B", a["occupancy"]      # business spaces → Group B (must resolve, not "—")
 assert a["construction_type"].startswith("II-B"), a["construction_type"]         # default
-assert a["sprinklered"] is False
+# EXIT-REMOTE / SPRINKLER-UNASKED. This line read `assert a["sprinklered"] is False` on a call that
+# STATES NOTHING — so the defect had a test pinning it, which is why nobody re-read the default.
+# *A test that asserts a default is asserting that the question was asked, and this one was not.*
+# The blank model carries no fire-suppression element and nobody has said, so the honest value is
+# None with a basis saying which of those two it is. Corrected rather than deleted: the three
+# assertions below are what the old one should have been, and they fail if the default comes back.
+assert a["sprinklered"] is None, a["sprinklered"]
+assert a["sprinkler_basis"] == "not_modelled", a["sprinkler_basis"]
+assert "unresolved" in a["allowable"]["sprinkler_increase"], a["allowable"]["sprinkler_increase"]
+assert cc.code_analysis(m, sprinklered=False)["sprinklered"] is False, "a STATED no is still False"
+assert cc.code_analysis(m, sprinklered=True)["allowable"]["sprinkler_increase"] == "eligible"
+# and the remoteness measurement travels with the summary
+assert "exit_separation" in a and "levels" in a["exit_separation"], a.get("exit_separation")
 # egress + doors carried through from the egress computation
 assert "required_width_in" in a["egress"] and a["doors"]["checked"] >= 1, a
 # governing sections cited

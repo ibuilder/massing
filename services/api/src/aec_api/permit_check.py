@@ -51,7 +51,7 @@ def _sheet_series(db: Session, pid: str) -> dict[str, int]:
 
 
 def readiness(db: Session, pid: str, model, *, occupancy_group: str = "",
-              construction_type: str = "", sprinklered: bool = False,
+              construction_type: str = "", sprinklered: bool | None = None,
               jurisdiction: str = "") -> dict[str, Any]:
     """Compose the permit-readiness report. `model` is the opened source IFC (caller 409s without one)."""
     checklist: list[dict[str, Any]] = []
@@ -66,7 +66,13 @@ def readiness(db: Session, pid: str, model, *, occupancy_group: str = "",
     # --- computed code checks (rejections, not comments) --------------------------------------------
     # egress_from_model takes an EDITION year, not a jurisdiction — code_analysis (below) resolves the
     # jurisdiction's adopted edition; the plain call uses the default factors.
-    egress = codecheck.egress_from_model(model)
+    # EXIT-REMOTE: `sprinklered` is forwarded HERE as well as to `code_analysis` below. The first
+    # draft of that change threaded the tri-state through this function's signature and then called
+    # this with no argument, so the premit report's egress half resolved the premise from the model
+    # while its code-analysis half used the caller's — two halves of one report, two answers to the
+    # same question. *A parameter a function accepts and does not pass on is worse than one it does
+    # not accept, because the caller reasonably believes it arrived.*
+    egress = codecheck.egress_from_model(model, sprinklered=sprinklered)
     violations = [f for f in (egress.get("findings") or egress.get("spaces") or [])
                   if isinstance(f, dict) and (f.get("violation") or f.get("deficient"))]
     # tolerate either shape: a findings list or per-space rows with a pass flag

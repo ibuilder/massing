@@ -6,6 +6,40 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### EXIT-REMOTE / SPRINKLER-UNASKED — the exits are measured against IBC 1007.1.1, and the premise that decides it is asked
+
+The code-analysis route took `sprinklered: bool = False`, so "the caller said no" and "the caller
+said nothing" were the same value — and the one screen that renders it, the viewer's section/code
+panel, has never passed it. Every call this route has ever served reported **"Sprinklered
+(NFPA-13): no"** and an area increase of **"not applied"**, forgoing the §506/§504 increase on every
+project, while the model could have answered. It is tri-state now at both doors
+(`/codecheck/analysis`, `/permit/readiness`): omit it and the model answers, and `null` means the IFC
+does not say — which is not `false`.
+
+That premise decides a rule nothing was measuring. **IBC 1007.1.1** wants exits at least half the
+served area's diagonal apart, a third with an approved automatic sprinkler system. On the default
+5-storey residential model — 24 × 30 m plate, 38.42 m diagonal, 10 stairs, **no fire-suppression
+elements** — the stairs are **13.97 m** apart against **19.21 m** (½) and **12.81 m** (⅓): it clears
+the exception and misses the base rule, so the verdict *is* the sprinkler question. `exit_remoteness`
+returns per-storey separations, a worst storey, and `compliant: null` with
+`depends_on_sprinklers: true` when the two thresholds disagree. A storey it could not measure is
+`unevaluated` with a reason, never a pass.
+
+The test-fit egress screen was also over-stating the separation it checked: `plate_w * 0.8`, on the
+assumption that stairs sit at opposite corridor ends, which this product's own floor layout does not
+do. Across fourteen plates it over-states the built separation on **all fourteen** (1.01–6.06 m) and
+on two deep plates — 26 × 16 and 30 × 30 — reported the base rule met on a building the generator
+draws below it. It now derives the placement from the same layout function the IFC generator uses, so
+the screen and the model cannot disagree, and prints both sides to two decimals (at 19.20 vs 19.21 the
+old rounding read "≈ 19 m apart, below the 19 m rule").
+
+The old default had a test asserting it — `sprinklered is False` on a call that states nothing — so
+the suite was green because the question went unasked. That assertion is corrected rather than
+deleted, since it is the only record that the wrong answer was once the expected one.
+
+Also: the approvability pre-flight no longer claims "exit count isn't modeled" — it reports the stairs
+it found, and fails a storey that models only one. Gated by `services/api/test_exit_remote.py` and `apps/web/src/viewer/tools/codeAnalysisRead.test.ts`.
+
 ### WF-SPLIT — the distribution split is an operating-agreement term, and a firm can now state it
 
 `distwaterfall.scenario` allocated every distribution pro-rata to COMMITMENTS while `run_waterfall`

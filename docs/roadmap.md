@@ -3233,6 +3233,115 @@ concurrency record names the specific thing to watch, a fourth sign-in path.
   invisible on a bar chart."* On the backend fixture's own three-trade project, the Drywall → Paint
   handover is converging.
 
+- ✅ ⭐ **EXIT-REMOTE / SPRINKLER-UNASKED — every code screen asks the caller whether the building is
+  sprinklered and the caller has never answered; the remoteness of the exits was measured against the
+  model by nothing at all** *(M — Lane C — `services/api/src/aec_api/codecheck_egress.py`,
+  `services/api/src/aec_api/test_fit.py`; **CLOSED 2027-01-01**; gated by
+  `services/api/test_exit_remote.py` and
+  `apps/web/src/viewer/tools/codeAnalysisRead.test.ts`)*
+
+  Two defects sharing one premise, each internally consistent, which is why neither looked wrong.
+
+  *(Lane C by the load-bearing file, and the work genuinely spans three: the engine here, the two
+  route signatures in Lane G's `services/api/src/aec_api/routers/codecheck.py`, and the panel in
+  Lane B. Filed on the engine because the tri-state and the measurement are what had to land first —
+  the routes only carry a parameter and the panel only renders a sentence. The same call VG-DARK's
+  cell makes, in the other direction.)*
+
+  **The premise was never asked.** `code_analysis(..., sprinklered: bool = False)` made "the caller
+  said no" and "the caller said nothing" the same value, and `analyseSection.ts` — the one screen that
+  renders it — has never passed it. So every call this route has ever served printed **"Sprinklered
+  (NFPA-13): no"** and `allowable.sprinkler_increase: "not applied"`, foregoing the §506/§504 area
+  increase on every project, while the model sitting right there could have answered. *A default is an
+  answer, and a silent default is a wrong answer wearing the costume of a missing feature.*
+
+  **And the rule that premise decides was unmeasured.** IBC 1007.1.1 wants exits at least half the
+  served area's diagonal apart, or a third with an approved automatic sprinkler system (Exception 2).
+  Measured on the default 5-storey residential model — 24 × 30 m plate, 38.42 m diagonal, 10
+  `IfcStair`, **0 fire-suppression elements** — the stairs are **13.97 m** apart, against **19.21 m**
+  (½) and **12.81 m** (⅓). It clears the exception and misses the base rule, so the verdict *is* the
+  sprinkler question. `exit_remoteness` is tri-state for exactly that reason: `compliant: null` with
+  `depends_on_sprinklers: true` when the two thresholds disagree, because a pre-flight that scores an
+  unresolved life-safety rule as passing is the one failure mode a plan reviewer cannot recover from.
+
+  **Three places took the sprinklered exception without recording that they took it** —
+  `massing._floor_core`'s comment ("≥⅓-diagonal separation, IBC 1007.1.1"),
+  `floor_layout.MAX_DEAD_END = 12.0` (annotated as under the *sprinklered* 50 ft, where the base is
+  20 ft), and `test_fit.egress(sprinklered=True)` — while `code_analysis` defaulted the other way.
+  **The generator and the code screen disagreed about the same building and each was self-consistent.**
+
+  **The screen also over-stated the separation it was checking**, and this is the half no assertion
+  about the screen alone could have caught. `egress` computed `plate_w * 0.8` on the stated
+  assumption that "stairs sit toward opposite corridor ends"; `plan_floor` does not put them there.
+  Across fourteen plates the assumption over-states the built separation on **all fourteen**, by
+  **1.01 m to 6.06 m**, never under-stating — and on **two**, 26 × 16 and 30 × 30, both DEEP plates,
+  it reported the base rule MET on a building whose stairs the generator draws below it (14.85 m vs
+  15.26 m; 17.94 m vs 21.21 m). *The error is not random: a heuristic in `plate_w` alone is wrong in
+  one direction and worst exactly where depth matters, because the diagonal it is compared against
+  grows with the depth it cannot see.* It derives the placement from `floor_layout.plan_floor` now —
+  the same function `generate_ifc` lays floors out with — so the screen and the model cannot disagree.
+  Its flag also prints two decimals: at 19.20 against 19.21 the old `:.0f` read *"≈ 19 m apart, below
+  the 19 m remoteness rule"*, which invites the reader to dismiss a real finding as a rounding
+  artefact. **A flag whose own numbers look equal is a flag nobody acts on.**
+
+  **An earlier draft of this entry carried different numbers — "1.8 m to 15.7 m, eight of eleven" —
+  and they were real measurements of the wrong code path**, `massing._open_stair2`, which places the
+  stairs on a plate with NO unit plan. The floors this screen is about are laid out by `plan_floor`.
+  *A measurement of the wrong code path is a confident number about a building nobody builds*, which
+  is the same mistake as the assumption it replaced, one layer in. Corrected here rather than
+  softened, because the gate beside it has to reproduce every figure in this paragraph.
+
+  **The engine's fail-closed design caught a bug in its own author before any reviewer did.**
+  `_storey_extent` first took the min/max of slab PLACEMENT ORIGINS — and a floor is one slab, so the
+  bounding box was over a single point and all five storeys came back `no_extent`. Safe, and
+  completely useless. *A refusal you cannot distinguish from a measurement is only half a design*, so
+  the footprint now comes from the slab's swept `IfcRectangleProfileDef`, transformed by the placement
+  rather than assumed axis-aligned. The gate reinstates the origins-only body (M3) and requires the
+  five refusals back.
+
+  **The default had a TEST pinning it, which is why nobody re-read it.**
+  `services/api/test_code_analysis.py` asserted `a["sprinklered"] is False` on a call that states
+  nothing — so the suite was green *because* the premise went unasked, and a reader checking whether
+  the behaviour was intended found an assertion saying yes. *A test that asserts a default is
+  asserting that the question was asked, and this one was not.* Corrected in place to the three
+  assertions it should have carried (null + a basis + an unresolved increase, plus a stated `false`
+  still reading `false`), because deleting it would have removed the only record that the wrong
+  answer had once been the expected one.
+
+  **And wiring the signatures introduced a fresh instance of the same class, caught by reading the
+  call sites rather than by any arm of the new gate.** `permit_check.readiness` was given
+  `sprinklered` and still called `egress_from_model(model)` with no argument, so one report's egress
+  half resolved the premise from the model while its code-analysis half used the caller's — two
+  halves of one document, two answers to one question. *A parameter a function accepts and does not
+  pass on is worse than one it does not accept, because the caller reasonably believes it arrived.*
+  Asserted now both behaviourally (the engine's answer differs under all three states) and
+  statically, since a dropped argument is invisible to any probe that calls the engine directly.
+
+  Two smaller things fell out. `approvability()` check 3 said *"(exit count isn't modeled)"* — **false
+  since the core shipped**, because the generator writes two `IfcStair` per storey; *a sentence saying
+  the fact is absent is what stops the next reader looking for it*, which is how 1007.1.1 went
+  unmeasured here for as long as it did. And the client's code-analysis response was an inline
+  `this.json<{…}>` shape, invisible to every audit built over declarations — it is
+  `export interface CodeAnalysis` now, which is what `apps/web/src/api/deadFieldTyped.test.ts` asks
+  for by name and what makes `exit_separation` undroppable in silence.
+
+  **Re-reading the diff found one more, and it needed a plate pair to see.** `worst` measured each
+  storey's slack against the ⅓ exception whichever rule governed — and the two orderings genuinely
+  invert: across fourteen plates, **9 pairs** disagree about which storey is worse depending on the
+  threshold. The sharpest is 14 × 14 (half +0.00, third +3.30) against 26 × 16 (half −0.42, third
+  +4.67): an unsprinklered building with one of each is `compliant: false` because 26 × 16 fails,
+  while `worst` named 14 × 14, **which passes**. *A verdict and the evidence named beside it must be
+  about the same storey, or the reader fixes the wrong floor.* The slack basis now follows the
+  governing threshold, and an unresolved premise resolves to the base rule — the one a reviewer must
+  satisfy if the question settles badly, so it is the honest thing to point at while it is open.
+
+  **The panel's two sentences were extracted to `apps/web/src/viewer/tools/codeAnalysisRead.ts` for
+  one reason: nothing could assert them inline.** The Python gate is source-level about the client —
+  it can see that a coverage field is named in a file, never that a reader would see it, and *the
+  complement to a source-level check is the consumer's own test*. Seven arms there, each pinning a
+  distinction a boolean would lose; mutation-proved by collapsing the third sprinkler state to "no"
+  and by letting the withheld verdict take the sprinklered answer, each of which reds exactly one arm.
+
 - ✅ ⭐ **WF-SPLIT — the distribution split follows COMMITMENTS while the waterfall runs on
   CONTRIBUTED capital; which one is right is an operating-agreement term** *(S — Lane C —
   `services/api/src/aec_api/distwaterfall.py`; **CLOSED 2027-01-01** as a per-project TERM, the
