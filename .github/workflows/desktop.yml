@@ -106,7 +106,7 @@ jobs:
         with:
           targets: ${{ matrix.rust-targets }}
 
-      - uses: swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6  # v2
+      - uses: swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0  # v2
         with:
           workspaces: apps/web/src-tauri -> target
 
@@ -231,7 +231,7 @@ jobs:
           echo "updater artifacts enabled"
 
       - id: tauri
-        uses: tauri-apps/tauri-action@1deb371b0cd8bd54025b384f1cd735e725c4060f  # v1
+        uses: tauri-apps/tauri-action@2bdb93444bec41549fade7826d20ae1631b599eb  # v1
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # signed self-update bundles (no-op when the secret is unset → createUpdaterArtifacts stays off)

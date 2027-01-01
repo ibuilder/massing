@@ -47,7 +47,7 @@ openpyxl>=3.1.5
 numpy>=2.5.3              # floor raised WITH services/data/requirements.txt: pip-compile reads
                           # only this file, so a floor raised only there cannot move the lock
 ifctester>=0.9
-trimesh>=5.1.1
+trimesh>=5.2.6
 manifold3d>=3.5.4,<4
 scipy>=1.18.1
 # DO NOT REMOVE — it looks unused and is not. Nothing under `services/` writes `import networkx`,
@@ -67,7 +67,7 @@ scipy>=1.18.1
 # geometry, so it goes red instead of the drawings going empty.
 networkx>=3.7
 shapely>=2.1.2
-reportlab>=5.0.1
+reportlab>=5.2.0
 pyhanko>=0.37.0            # PAdES certificate-based PDF digital signatures (esign.py)
 pypdf>=7.1.1            # 7.x floor: clears the eight 2026 crafted-PDF advisories open against 6.16.2 (first fixed in 6.19.0); overlays must merge into a WRITER-owned page (stamps._composite). Earlier floors: CVE-2026-84310/-84311 floor (-84309 fixed in 6.16.0, so 6.16.1 clears all three; was 6.15.0 for -71852/-71870, 6.14.2 for -59935/-59936); contract/spec text extraction for the review engine (review.py)
 defusedxml>=0.7.1        # XXE / billion-laughs hardening for untrusted CityGML parsing (citygml.py)

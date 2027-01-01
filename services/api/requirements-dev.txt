@@ -4,11 +4,11 @@
 #   (bare `python` picks up whatever is first on PATH, NOT this venv; see run_tests.py's
 #    docstring for why that fails in a way that can still report a pass)
 httpx>=0.28.1          # required by starlette.testclient
-pytest>=9.1.1          # optional: collects the run_tests gate
+pytest>=9.2.0          # optional: collects the run_tests gate
 pypdf>=4.0           # NOT test-only: 7 shipped modules import it (doc_text, drawingset, pdfops,
                      # review, sheet_extract, sheet_recover, stamps). Production installs it from
                      # requirements.lock; this line only makes it available to the dev venv.
-ruff>=0.16.3         # static-analysis gate (config in ruff.toml): dead code + real defects
+ruff>=0.17.8         # static-analysis gate (config in ruff.toml): dead code + real defects
                      # Raised from >=0.6 at v0.3.1054. A linter floor is not a normal bump:
                      # a new major flags code that has been fine for a year, and this file
                      # is covered by NO lock, so nothing would have caught it. Validated by
@@ -30,7 +30,7 @@ lxml>=6.1.3          # `test_saml.py` builds signed SAML assertions with `from l
                      # a package this suite imports directly, and nothing would go red until the SAML
                      # tests ImportError. Found on 2026-09-03 by widening this gate to the gate files;
                      # it had been undeclared for as long as test_saml.py has existed.
-pyyaml>=6.0.3        # `test_ruff_scope.py` parses .github/workflows/*.yml to find the ONE enforcing
+pyyaml>=6.0.5        # `test_ruff_scope.py` parses .github/workflows/*.yml to find the ONE enforcing
                      # `ruff check` step and read its `continue-on-error` — structure a regex cannot
                      # see. It arrives in requirements.lock anyway (`# via` fastapi, uvicorn, pyHanko,
                      # bandit, starlette, markdown-it-py), and that is exactly why it is declared HERE:
@@ -57,7 +57,7 @@ pyyaml>=6.0.3        # `test_ruff_scope.py` parses .github/workflows/*.yml to fi
 # the three sources cannot drift apart silently again.
 # To ship it in the API image: add to requirements.in and re-run the Lockfile workflow (it must be
 # compiled in the py3.13 Linux container, and the gate fails on any drift between the two).
-DracoPy==2.0.0       # Apache-2.0
+DracoPy==2.2.0       # Apache-2.0
 
 # coverage: the test gate's opt-in COVERAGE=1 mode (run_tests.py) — shards + combined + xml
 coverage>=7.16.0

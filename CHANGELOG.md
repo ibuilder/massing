@@ -109,10 +109,14 @@ term, because it is the only one that does not re-decide somebody's operating ag
 
 
 ### Fixed
+- **DEPS-JAN — fourteen dependency updates brought in together.** PDF writing (reportlab 5.2.0) and PDF viewing
+  (pdfjs-dist 6.5.438), mesh cutting (trimesh floor 5.2.6, already the locked version), eslint 10.17.0, ruff, pytest,
+  PyYAML and DracoPy for the tests, three desktop crates, and three pinned build actions. The requirement files and the
+  lock move in the same change, because the gate that compares them rejects either alone.
 - **OPTION-NEAR — asking for 60 apartments could offer a building of two.** The third option, "Larger apartments" or
   "A smaller building", took the extreme of everything the lot allows. When a number of homes is given, it now has at
   least half as many as the closest building, and is left out when none does. The start page also settles which figures were
-  only starting values when you press the button, so typing during the wait cannot drop one from "not your numbers yet".
+  only starting values when it reads the form, so typing while the answer is worked out cannot drop one from "not your numbers yet".
 - **SHOP-RENT-BLANK — an empty street-level rent box stopped every start-page search, shop or not.** Left
   blank it now uses the starting rate, and the page still says that rate is not yours. The rate is read with the
   rest of the form, so editing it during the wait cannot send an unchecked number. "A retail coffee shop" is one use, not
