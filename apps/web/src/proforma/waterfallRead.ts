@@ -149,7 +149,10 @@ export function investorRows(w: WaterfallScenario): {
     // answerable. `·` and not a second sentence, because this sits inside a one-line row.
     shares: `${pct(p.commitment_share)} committed / ${pct(p.contributed_share)} funded`
       + (p.split_basis ? ` · split by ${p.split_basis === "contributed" ? "capital funded" : "commitments"}` : ""),
-    tone: (sides ? sides.has(p.investor_class) : mismatched.has(p.investor)) ? "warn" : "",
+    // `p.side`, the side the SERVER derived, not the raw class. `investor_class` is LP, GP or
+    // Co-GP, and `sides` holds only "LP"/"GP", so a Co-GP row silently lost its warning tone.
+    // Falls back to the class for a response published before the field existed.
+    tone: (sides ? sides.has(p.side ?? p.investor_class) : mismatched.has(p.investor)) ? "warn" : "",
   }));
 }
 

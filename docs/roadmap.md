@@ -3325,6 +3325,68 @@ concurrency record names the specific thing to watch, a fourth sign-in path.
   `export interface CodeAnalysis` now, which is what `apps/web/src/api/deadFieldTyped.test.ts` asks
   for by name and what makes `exit_separation` undroppable in silence.
 
+  **A reviewing session then found SIX more across this branch, and four were in the code above.**
+  Every one is the same family — *a test broader, narrower or blinder than the question it stood in
+  for* — and they are recorded here rather than folded in silently, because the pattern is the
+  finding.
+
+  - **The sprinkler CLASS answered a question only the TYPE can.**
+    `IfcFireSuppressionTerminalTypeEnum` is BREECHINGINLET, FIREHYDRANT, HOSEREEL, SPRINKLER,
+    SPRINKLERDEFLECTOR, and `edit_mep._FIRE_EQUIPMENT` authors four of those five with that class.
+    So a yard hydrant returned `sprinklered: true`, basis "modelled", and earned the storey the
+    one-third exception. **Wrong in the UNSAFE direction**: *a class broader than the question is
+    not a conservative approximation of it.* It reads `PredefinedType` through
+    `get_predefined_type` now, so a head typed on the type object counts too. The same tuple also
+    listed `IfcSprinkler`, **which is not an entity in any IFC schema**, so half of it matched
+    nothing, ever — *a name that resolves to nothing fails silently, and beside one that
+    over-matches it looks like breadth.* And the note no longer says N heads "substantiate" an
+    NFPA-13 system: they prove one is drawn, and coverage density is a separate check.
+  - **The 30 × 30 m datum was measured as the floor plate.** GROUND-DATUM marked it
+    `ObjectType = "DATUM"` for exactly this reason, one merge earlier, and `_storey_extent` did not
+    ask: on a real 16 × 12 m plate (diagonal 20.00 m, half 10.00 m) it reported 30 × 30 (42.43 m,
+    half 21.21 m) and two stairs 14.21 m apart went from compliant to a **failure on a building that
+    passes**. *A false failure on a correct building is how a reviewer learns to stop reading the
+    check.*
+  - **A single exit was treated as a violation per se**, so the product's own walk-up generator
+    failed its own code check — IBC 1006.3.3 and Table 1006.3.4(1) allow one exit from a small Group
+    R-2 storey, which is exactly the 3-storey, 2-units-per-floor building the start page draws. The
+    row is `info` now, and keeps `fail` for what the model can demonstrate: a one-stair storey that
+    also holds a space over 49 occupants. **The first draft of that fix was inert** — it intersected
+    one-stair storeys with over-49 spaces, and space rows carried no storey at all, so the `fail`
+    branch could never fire. *A guard whose precondition is absent is not conservative, it is
+    inert.* The containing storey is published per row now, **by GlobalId**, which is the identity
+    `_storey_stairs` already refuses to merge on.
+  - **The verdict was computed over the storeys that could be measured.** This function refuses to
+    score an unmeasurable storey — it puts it in `unevaluated` with a reason — and then `compliant`
+    was `all()` over `levels` alone, so a building with four compliant storeys and one `one_exit`
+    storey returned `true` and rendered green. *Keeping the coverage and then not consulting it is
+    the same defect as never measuring it.* A measured failure still survives as `false`; a measured
+    pass over a subset degrades to `null`, and `covers_all_storeys` is published beside it.
+    **`services/api/test_verdict_coverage.py` exists to catch precisely this and could not see it**,
+    because it matches a dict key whose value has the shape `bool(A) and (all(…) | not B)` and this
+    verdict is built in an `if`/`elif` chain — *the eighteenth gate's population is a syntactic
+    shape, and a verdict spelled another way is outside it.*
+
+  Two more were in WF-SPLIT, one merge earlier, and they are one mistake in two registers.
+  **The project setting could not be stored at all**: `Waterfall` is a `_StrictModel`
+  (`extra=forbid`) and carried no `split_basis`, so a save raised *"Extra inputs are not
+  permitted"* while the card told the reader "this project sets it with `waterfall.split_basis`".
+  Only the per-request override worked, and **the tests exercised only the override, so nothing went
+  red** — *a setting the UI names and the schema forbids is worse than an absent one, because the
+  reader believes it took.* And **Co-GP investors lost the basis warning**, a regression against
+  main: `investor_class` has three values and both the server's `basis_split` and the screen's
+  `investorRows` compared the raw class against "LP"/"GP", so no Co-GP row matched either arm. The
+  side is derived once with `_is_gp` and published per row now. *A third option added to an enum is
+  not covered by a test of the first two.*
+
+  **And the arm written to prove the Co-GP fix accused it.** `basis_split` reports only a split that
+  DISAGREES with the basis the waterfall ran on; the fixture asked for `contributed`, which agrees,
+  so the list is correctly empty — and the arm read that as the fix having failed. *A regression arm
+  pointed at the agreeing case tests nothing and blames the code.* Both cases are pinned now.
+  **The R2 arm also wrote the working tree**: `generate_blank_ifc`'s first argument is `out_path`,
+  not a name, so it left a file called "EXIT-REMOTE datum probe" in `services/api/`. *A gate must
+  never write the working tree* — the lesson PHOTO-WINDOW paid for, relearned within the hour.
+
   **Re-reading the diff found one more, and it needed a plate pair to see.** `worst` measured each
   storey's slack against the ⅓ exception whichever rule governed — and the two orderings genuinely
   invert: across fourteen plates, **9 pairs** disagree about which storey is worse depending on the

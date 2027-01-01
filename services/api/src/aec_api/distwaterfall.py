@@ -241,6 +241,11 @@ def scenario(db, pid: str, body: dict | None = None) -> dict[str, Any]:
         share = contrib_raw if basis == "contributed" else commit_raw
         return {
             "id": r["id"], "investor": r["investor"], "investor_class": r["investor_class"],
+            # The DERIVED side, published so no consumer has to re-derive it from the class string.
+            # `waterfallRead.ts` did exactly that -- `sides.has(p.investor_class)` -- so a Co-GP row
+            # lost its warning tone on the screen for the same reason the server lost it in
+            # `basis_split`. *One defect in two places because one derivation lived in neither.*
+            "side": "GP" if _is_gp(r["investor_class"]) else "LP",
             "commitment": r["commitment"], "contributed": r["contributed"],
             "distribution": round(total * share, 2) if share is not None else 0.0,
             "commitment_share": commit_share,
@@ -286,7 +291,14 @@ def scenario(db, pid: str, body: dict | None = None) -> dict[str, Any]:
     # basis comparison warns on every funded deal. *Two sound facts do not make a sound verdict
     # until somebody says which question the verdict answers*, and the question here is "could the
     # footing this figure rests on be the wrong one", not "are the two names different".
-    _mismatched_sides = {x["investor_class"] for x in per_investor
+    # Through `_is_gp`, not the raw class. `investor_class` options are LP, GP and **Co-GP**, and
+    # this set was compared against the literals "LP"/"GP" below, so every Co-GP investor fell
+    # through both arms and lost the warning — a regression against main, which classified the same
+    # investor correctly. Measured: LP 8m/8m with two Co-GPs (1.5m committed/0.5m funded and
+    # 0.5m/0.5m) on a $20m exit listed both in `split_mismatch` and returned `basis_split: []`;
+    # re-spelling one as "GP" brought the GP side back. *A third option added to an enum is not
+    # covered by a test of the first two, and the side is a derived fact, not a spelling.*
+    _mismatched_sides = {"GP" if _is_gp(x["investor_class"]) else "LP" for x in per_investor
                          if x["contributed_share"] is not None
                          and abs(x["contributed_share"] - x["commitment_share"]) > 1e-4}
     basis_split = [

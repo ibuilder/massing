@@ -354,6 +354,82 @@ with TestClient(app) as c:
     # The tree was never written to by any of the above.
     assert DW._DEFAULT_SPLIT == "commitment" and DW._SPLIT_BASES == ("commitment", "contributed")
 
+    # ---------------------------------------------------------------------------------------
+    # WF-SPLIT review findings (2027-01-01), both found by a session re-reading the shipped change.
+    # The same mistake in two registers: a fact with THREE values tested against TWO literals, and
+    # a setting the card names that the schema forbade.
+    # ---------------------------------------------------------------------------------------
+    # A. The project setting could not be STORED. `Waterfall` is `extra=forbid` and carried no
+    # `split_basis`, so a save raised "Extra inputs are not permitted" while `splitNote` told the
+    # reader "this project sets it with waterfall.split_basis". The shipped tests exercised only the
+    # per-request override, so nothing went red. *A setting the UI names and the schema forbids is
+    # worse than an absent one: the reader believes it took.*
+    import pydantic as _pyd
+
+    from aec_api.routers.proforma_schemas import Waterfall as _WF
+
+    _tiers = [{"hurdle": 0.08, "lp": 0.8, "gp": 0.2}, {"lp": 0.5, "gp": 0.5}]
+    for _b in ("commitment", "contributed"):
+        assert _WF(tiers=_tiers, split_basis=_b).split_basis == _b, f"{_b} must round-trip"
+    assert _WF(tiers=_tiers).split_basis == "commitment", "default unchanged -- no figure moves"
+    try:
+        _WF(tiers=_tiers, split_basis="contributions")
+        raise AssertionError("a misspelled basis must be refused, not stored")
+    except _pyd.ValidationError:
+        pass
+    print("  ok   A: the split basis stores on the project, and only as one of the two values")
+
+    # B. Co-GP investors lost the basis warning -- a regression against main. `investor_class` has
+    # THREE values (LP, GP, Co-GP) and the side was the RAW class, tested against "LP"/"GP", so no
+    # Co-GP row matched either arm. Driven through the real route, not asserted on the helper.
+    cg = c.post("/projects", json={"name": "WF-SPLIT Co-GP"}).json()["id"]
+    for _n, _cls, _commit, _contrib in (("Fund I", "LP", 8_000_000, 8_000_000),
+                                        ("Sponsor co-invest", "Co-GP", 1_500_000, 500_000),
+                                        ("Principal", "Co-GP", 500_000, 500_000)):
+        _r = c.post(f"/projects/{cg}/modules/investor",
+                    json={"data": {"investor": _n, "investor_class": _cls,
+                                   "commitment": _commit, "contributed": _contrib}})
+        assert _r.status_code == 201, _r.text[:160]
+    # `commitment` is the DISAGREEING basis here: both Co-GPs have funded unevenly so the waterfall
+    # itself ran on `contributed`, and `basis_split` reports only a split that differs from what ran.
+    # The first draft of this arm asked for `contributed` -- which agrees, so the list is correctly
+    # empty -- and would have reported the fix as broken. *A regression arm pointed at the agreeing
+    # case tests nothing and accuses the fix.*
+    cgw = c.post(f"/projects/{cg}/waterfall",
+                 json={"exit_amount": 20_000_000, "split_basis": "commitment"}).json()
+    _agree = c.post(f"/projects/{cg}/waterfall",
+                    json={"exit_amount": 20_000_000, "split_basis": "contributed"}).json()
+    assert (_agree.get("basis_split") or []) == [], \
+        f"a split that AGREES with what ran must not be reported: {_agree.get('basis_split')}"
+    _mm = {x["investor"] for x in (cgw.get("split_mismatch") or [])}
+    _sides = {b["side"] for b in (cgw.get("basis_split") or [])}
+    assert "Sponsor co-invest" in _mm, f"the underfunded Co-GP is the FACT: {_mm}"
+    assert "GP" in _sides, f"and a Co-GP mismatch must reach the GP side, got {_sides}"
+    _by = {x["investor"]: x for x in cgw["per_investor"]}
+    for _who, _want in (("Sponsor co-invest", "GP"), ("Principal", "GP"), ("Fund I", "LP")):
+        assert _by[_who]["side"] == _want, f"{_who}: {_by[_who].get('side')} != {_want}"
+    print(f"  ok   B: Co-GP keeps the warning (sides {sorted(_sides)}); each row carries its side")
+
+    # MUTATION for B: put the pre-fix exact-match classification back and the GP arm must vanish.
+    _orig_is_gp = DW._is_gp
+    try:
+        DW._is_gp = lambda cls: (cls or "").upper() == "GP"
+        _bad = c.post(f"/projects/{cg}/waterfall",
+                      json={"exit_amount": 20_000_000, "split_basis": "commitment"}).json()
+        _bs = {b["side"] for b in (_bad.get("basis_split") or [])}
+        assert "GP" not in _bs, ("MUTATION DID NOT APPLY -- an exact-match _is_gp still produced a "
+                                 f"GP arm ({_bs}), so this arm proves nothing")
+        assert {x["investor"] for x in (_bad.get("split_mismatch") or [])}, \
+            "the underfunded Co-GP must still be reported as a FACT even while mis-classified"
+    finally:
+        DW._is_gp = _orig_is_gp
+    assert "GP" in {b["side"] for b in
+                    (c.post(f"/projects/{cg}/waterfall",
+                            json={"exit_amount": 20_000_000,
+                                  "split_basis": "commitment"}).json().get("basis_split") or [])}, \
+        "restore failed"
+    print("  ok   B-mutation: an exact-match class test drops the GP arm; the fix restores it")
+
 print("DISTWATERFALL OK - empty cap table zeroes with a note; 2.0M exit over 900k LP / 100k GP "
       "conserves every dollar, LP IRR clears the 8% pref with capital fully returned, EMs are "
       "internally consistent, and allocation is pro-rata within the LP class (Alpha=2xBeta, sorted "

@@ -303,3 +303,41 @@ describe("the tone tokens are literal", () => {
     expect(TONE_CSS[""]).toBe("");
   });
 });
+
+describe("WF-SPLIT review finding B — a Co-GP row keeps its warning", () => {
+  // `investor_class` has THREE values (LP, GP, Co-GP) and this reader tested the raw class against
+  // a set holding only "LP"/"GP", so every Co-GP row silently lost its warning tone — the same
+  // defect the server had in `basis_split`, in two places because the derivation lived in neither.
+  // The server now publishes the side it derived; this reads that.
+  const coGp = wf({
+    lp_contrib: 8_000_000, lp_commitment: 8_000_000,
+    gp_contrib: 1_000_000, gp_commitment: 2_000_000,
+    basis_split: [{ side: "GP", split_basis: "commitment", waterfall_basis: "contributed" }],
+    per_investor: [
+      { id: "a", investor: "Fund I", investor_class: "LP", side: "LP", commitment: 8_000_000,
+        contributed: 8_000_000, distribution: 14_000_000,
+        commitment_share: 1, contributed_share: 1, split_basis: "commitment" },
+      { id: "b", investor: "Sponsor co-invest", investor_class: "Co-GP", side: "GP",
+        commitment: 1_500_000, contributed: 500_000, distribution: 4_500_000,
+        commitment_share: 0.75, contributed_share: 0.5, split_basis: "commitment" },
+    ],
+  });
+
+  it("tones the Co-GP row from the side the server derived, not its class string", () => {
+    const rows = investorRows(coGp);
+    const row = rows.find((r) => r.investor === "Sponsor co-invest")!;
+    expect(row.tone).toBe("warn");
+  });
+
+  it("falls back to the class when a response predates the `side` field", () => {
+    // An older response has no `side`; a plain "GP" must still tone, so the fallback is live.
+    const legacy = wf({
+      ...coGp,
+      per_investor: coGp.per_investor.map(({ side: _side, ...rest }) => rest),
+    });
+    const rows = investorRows(legacy);
+    expect(rows.find((r) => r.investor === "Sponsor co-invest")!.tone).toBe("");
+    // ...and that is exactly the pre-fix behaviour, which is why the server publishes the side:
+    // the fallback cannot classify "Co-GP" and does not pretend to.
+  });
+});

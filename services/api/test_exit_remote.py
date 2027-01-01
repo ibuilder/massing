@@ -61,12 +61,14 @@ Run: PYTHONPATH="src:../data/src" ./.venv/bin/python test_exit_remote.py
 import math
 import pathlib
 import re
+import tempfile
 
 import ifcopenshell
 import ifcopenshell.guid
 
 from aec_api import codecheck_egress as ce
 from aec_api import test_fit as TF
+from aec_data import ifc_loader, massing
 
 FAILED: list[str] = []
 
@@ -139,8 +141,14 @@ def build(plate_w: float = 24.0, plate_d: float = 30.0, stairs: int = 2,
                                         Name=f"Stair {s + 1}",
                                         ObjectPlacement=placement(sx, sy, i * 3.2)))
         for n in range(sprinklers):
+            # PredefinedType="SPRINKLER" explicitly. The first draft left it unset, and that is
+            # exactly the hole R1 is about: an untyped IfcFireSuppressionTerminal satisfied the old
+            # class test, so the fixture proved the engine counted *terminals* while the arms were
+            # named for *sprinklers*. A fixture that cannot tell a hydrant from a head cannot test a
+            # rule about heads.
             kids.append(f.create_entity("IfcFireSuppressionTerminal",
                                         GlobalId=ifcopenshell.guid.new(), Name=f"Spr {n}",
+                                        PredefinedType="SPRINKLER",
                                         ObjectPlacement=placement(n, n, i * 3.2)))
         f.create_entity("IfcRelContainedInSpatialStructure", GlobalId=ifcopenshell.guid.new(),
                         RelatingStructure=st, RelatedElements=kids)
@@ -277,6 +285,87 @@ def m5_probe():
     return bad["compliant"] is False and bad["worst"]["meets_half"] is True
 
 
+print("\n[2c] REVIEW FINDINGS — four defects a reviewing session found in the shipped change")
+# Every one of these was in code written hours earlier, and every one is the same family: a test
+# broader, narrower or blinder than the question it was standing in for.
+
+# R1. The CLASS cannot answer "is this sprinklered". `IfcFireSuppressionTerminalTypeEnum` is
+# BREECHINGINLET, FIREHYDRANT, HOSEREEL, SPRINKLER, SPRINKLERDEFLECTOR, and `edit_mep._FIRE_EQUIPMENT`
+# authors four of those five with that class. So a yard hydrant returned `sprinklered: True`, basis
+# "modelled", and handed the storey the one-third exception. *Wrong in the UNSAFE direction: a class
+# broader than the question is not a conservative approximation of it.*
+_hyd = ifcopenshell.file(schema="IFC4")
+_hyd.create_entity("IfcFireSuppressionTerminal", GlobalId=ifcopenshell.guid.new(),
+                   Name="Yard hydrant", PredefinedType="FIREHYDRANT")
+_hb = ce.sprinkler_basis(_hyd)
+check(_hb["sprinklered"] is None and _hb["basis"] == "not_modelled",
+      f"a hydrant alone is NOT a sprinkler system ({_hb['sprinklered']}, {_hb['basis']})")
+check("not sprinklers" in _hb["note"], "and the note names what was found instead")
+_spk = ifcopenshell.file(schema="IFC4")
+_spk.create_entity("IfcFireSuppressionTerminal", GlobalId=ifcopenshell.guid.new(),
+                   Name="Head 1", PredefinedType="SPRINKLER")
+_sb = ce.sprinkler_basis(_spk)
+check(_sb["sprinklered"] is True and _sb["suppression_elements"] == 1,
+      "a SPRINKLER head still counts")
+check("substantiate" not in _sb["note"] and "Coverage" in _sb["note"],
+      "and the note no longer claims N heads substantiate NFPA-13 coverage")
+# the type object, not only the occurrence -- a library-driven model carries the type there
+_ty = ifcopenshell.file(schema="IFC4")
+_t = _ty.create_entity("IfcFireSuppressionTerminalType", GlobalId=ifcopenshell.guid.new(),
+                       Name="Pendent", PredefinedType="SPRINKLER")
+_o = _ty.create_entity("IfcFireSuppressionTerminal", GlobalId=ifcopenshell.guid.new(), Name="H")
+_ty.create_entity("IfcRelDefinesByType", GlobalId=ifcopenshell.guid.new(),
+                  RelatingType=_t, RelatedObjects=[_o])
+check(ce.sprinkler_basis(_ty)["sprinklered"] is True,
+      "a head typed through IfcRelDefinesByType counts too (get_predefined_type, not .PredefinedType)")
+
+# R2. The 30x30 m "Ground reference" datum was measured as the served plate. GROUND-DATUM marked it
+# `ObjectType = "DATUM"` for exactly this reason and this function did not ask.
+# Into a TEMP directory, never the working tree. `generate_blank_ifc`'s first argument is
+# `out_path`, not a name, so the first draft of this arm wrote a file called
+# "EXIT-REMOTE datum probe" into services/api/ and left it there -- *a gate must never write the
+# working tree*, which is the lesson PHOTO-WINDOW paid for, relearned here within the hour.
+with tempfile.TemporaryDirectory() as _td:
+    _blank = ifcopenshell.open(massing.generate_blank_ifc(str(pathlib.Path(_td) / "blank.ifc")))
+    _bst = _blank.by_type("IfcBuildingStorey")[0]
+    check(ce._storey_extent(_blank, _bst.GlobalId, 1.0) is None,
+          "the datum alone gives NO extent -- unmeasured, not a 30 x 30 m plate")
+    check(any(ifc_loader.is_datum(x) for x in _blank.by_type("IfcSlab")),
+          "and the datum is genuinely present, so the arm above is not vacuous")
+
+# R3. A single exit is not per se a violation. IBC 1006.3.3 / Table 1006.3.4(1) allow one exit from a
+# small Group R-2 storey, which is what the product's own walk-up generator draws -- so the check
+# failed a building this product tells people to build.
+_one = build(24.0, 30.0, stairs=1, levels=3)
+_ap = ce.approvability(_one)
+_row = next(r for r in _ap["checks"] if r["check"].startswith("Two exits"))
+check(_row["status"] == "info",
+      f"one stair per storey, no space over 49: info, not fail (got {_row['status']})")
+check("1006.3.3" in _row["detail"] or "single-exit" in _row["detail"],
+      "and the detail names the allowance the reviewer must confirm")
+
+# R4. The verdict was computed over the MEASURED levels only, so a building with an unmeasured or
+# single-exit storey read `compliant: True` and rendered green. This is the subset-verdict shape
+# `test_verdict_coverage.py` exists to catch -- and could not see, because it matches a dict value of
+# the form `bool(A) and (all(...) | not B)` and this verdict is built in an if/elif chain.
+_mixed = build(24.0, 30.0, stairs=2, levels=2, sprinklers=4)   # measured + compliant
+_extra = _mixed.create_entity("IfcBuildingStorey", GlobalId=ifcopenshell.guid.new(), Name="Level 9")
+_stair9 = _mixed.create_entity("IfcStair", GlobalId=ifcopenshell.guid.new(), Name="Lone stair")
+_mixed.create_entity("IfcRelContainedInSpatialStructure", GlobalId=ifcopenshell.guid.new(),
+                     RelatingStructure=_extra, RelatedElements=[_stair9])
+_mx = ce.exit_remoteness(_mixed, sprinklered=True)
+check(_mx["levels_evaluated"] >= 1 and _mx["levels_unevaluated"] >= 1,
+      f"the fixture has both ({_mx['levels_evaluated']} measured, {_mx['levels_unevaluated']} not)")
+check(all(lv["meets_third"] for lv in _mx["levels"]),
+      "and every MEASURED storey passes, so the old code returned True")
+check(_mx["compliant"] is None,
+      f"yet the building verdict is withheld, not True (got {_mx['compliant']})")
+check(_mx["covers_all_storeys"] is False, "and the coverage claim is published beside it")
+# a MEASURED failure still survives as False -- the degrade is to None, never away from a finding
+_fail = ce.exit_remoteness(build(24.0, 30.0, stairs=2, levels=1), sprinklered=False)
+check(_fail["compliant"] is False and _fail["covers_all_storeys"] is True,
+      "a fully measured failure is still False")
+
 print("\n[3] refusals are refusals")
 one = ce.exit_remoteness(build(stairs=1))
 check(one["levels_evaluated"] == 0 and one["levels_unevaluated"] == 2, "one stair -> nothing to measure")
@@ -360,7 +449,12 @@ check("isn't modeled" not in two["detail"] and "not modeled" not in two["detail"
 check("stair" in two["detail"], "it reports the stairs it found")   # see the approvability fix below
 ap1 = ce.approvability(build(stairs=1))
 two1 = [c for c in ap1["checks"] if "Two exits" in c["check"]][0]
-check(two1["status"] == "fail", "a one-stair storey fails that check outright")
+# CHANGED BY R3 below, deliberately, and left here pointing at the new behaviour rather than
+# deleted: this arm asserted `fail`, which made the product's own walk-up generator fail its own
+# code check. IBC 1006.3.3 allows a single exit from a small Group R-2 storey. The row is `info`
+# and keeps `fail` for the case the model can demonstrate (one stair AND a space over 49).
+check(two1["status"] == "info", "a one-stair storey asks for the single-exit allowance to be "
+                                "confirmed, rather than failing outright")
 
 print("\n[7] MUTATIONS — each must red an arm above, or the arm is decoration")
 

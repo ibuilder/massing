@@ -113,6 +113,7 @@ def egress_analysis(elements: dict[str, dict], edition: int | None = None, build
         label, factor, basis = _occ_factor(_space_occupancy(e), edition, "" if stated else building)
         if area is None:
             spaces.append({"guid": guid, "name": e.get("name"), "occupancy": label,
+                           "storey_guid": e.get("storey_guid"),
                            "area_ft2": None, "load": None, "note": "no floor-area quantity"})
             continue
         load = math.ceil(area / factor - 1e-6)   # round up genuine fractions, not float-dust
@@ -125,6 +126,7 @@ def egress_analysis(elements: dict[str, dict], edition: int | None = None, build
         agg["load"] += load
         spaces.append({"guid": guid, "name": e.get("name"), "occupancy": label, "factor": factor,
                        "basis": basis, "area_ft2": round(area, 1), "load": load,
+                       "storey_guid": e.get("storey_guid"),
                        "needs_2_exits": load > 49})
     # egress capacity: required egress width = occupant load × 0.15 in/occ (IBC 1005.3.2, doors/level)
     req_in = round(total_load * 0.15, 1)
@@ -201,7 +203,18 @@ _OCC_GROUP_MATCH: list[tuple[str, str]] = [
 # verdict of `None` with both thresholds reported — never a confident pass under the more generous
 # one. An absent sprinkler system is not the same fact as a building with no sprinklers: the model may
 # simply not draw them, which is why `sprinkler_basis` returns `None` rather than `False`.
-_SUPPRESSION_CLASSES = ("IfcFireSuppressionTerminal", "IfcSprinkler")
+#: MEP-FP authors hydrants, hose reels and the fire-department connection as
+#: `IfcFireSuppressionTerminal` too (`edit_mep._FIRE_EQUIPMENT`), because that is what the schema
+#: says they are: `IfcFireSuppressionTerminalTypeEnum` is BREECHINGINLET, FIREHYDRANT, HOSEREEL,
+#: SPRINKLER, SPRINKLERDEFLECTOR. So the CLASS cannot answer "is this building sprinklered" — only
+#: the PredefinedType can, and the first draft of this file asked the class. That was wrong in the
+#: UNSAFE direction: one hydrant in the yard returned `sprinklered: True`, basis "modelled", and
+#: handed the storey the IBC 1007.1.1 one-third exception it had not earned. *A broader class than
+#: the question is not a conservative approximation of it — here it is the permissive one.*
+#: (The same draft also listed "IfcSprinkler", which is not an entity in any IFC schema, so that
+#: half of the tuple matched nothing ever. A name that resolves to nothing fails silently, and
+#: beside a name that over-matches it looks like breadth.)
+_SPRINKLER_TYPES = ("SPRINKLER", "SPRINKLERDEFLECTOR")
 
 
 def sprinkler_basis(model, stated: bool | None = None) -> dict[str, Any]:
@@ -220,18 +233,41 @@ def sprinkler_basis(model, stated: bool | None = None) -> dict[str, Any]:
                          if stated else
                          "Unsprinklered per the caller/project — the base IBC 1007.1.1 one-half exit "
                          "separation applies and no sprinkler area/height increase is available.")}
-    n = 0
-    for cls in _SUPPRESSION_CLASSES:
-        try:
-            n += len(model.by_type(cls))
-        except Exception:  # noqa: BLE001 — an IFC2x3 file has no IfcSprinkler; absence is not an error
-            continue
+    import ifcopenshell.util.element as ue
+
+    n = other = 0
+    try:
+        terminals = model.by_type("IfcFireSuppressionTerminal")
+    except Exception:  # noqa: BLE001 — a schema without the class is an absence, not an error
+        terminals = []
+    for t in terminals:
+        # Through `get_predefined_type`, so a head whose type sits on the IfcFireSuppressionTerminalType
+        # rather than the occurrence is still counted. Reading `t.PredefinedType` alone misses every
+        # model authored type-first, which is how a library-driven MEP model is normally built.
+        pt = str(ue.get_predefined_type(t) or "").upper()
+        if pt in _SPRINKLER_TYPES:
+            n += 1
+        else:
+            other += 1
     if n:
         return {"sprinklered": True, "basis": "modelled", "suppression_elements": n,
-                "note": f"{n} fire-suppression element(s) in the model substantiate an NFPA-13 system."}
+                # Not "substantiate". N heads prove a system is DRAWN, not that it covers the building
+                # to NFPA-13 density — `mep.sprinkler_coverage` is the check that answers that, and a
+                # verdict that overstates its own evidence is the defect this whole item is about.
+                "note": f"{n} sprinkler head(s) modelled — a suppression system is drawn. Coverage "
+                        f"density is a separate check (sprinkler coverage, NFPA-13)."
+                        + (f" {other} other fire-protection element(s) (hydrant/hose reel/FDC) are "
+                           "present and are not sprinklers." if other else "")}
     return {"sprinklered": None, "basis": "not_modelled", "suppression_elements": 0,
-            "note": "No fire-suppression elements in the model. This does not mean the building is "
-                    "unsprinklered — it means the IFC does not say. Resolve it (most Group R and "
+            # Naming the non-sprinkler kit matters: a model holding a hydrant and an FDC is NOT a
+            # model with no fire protection drawn, and a reader told only "no sprinkler heads" would
+            # reasonably think nobody had started. *Saying what was found instead is the difference
+            # between "unanswered" and "answered no".*
+            "note": (f"{other} fire-protection element(s) are modelled (hydrant/hose reel/FDC) but "
+                     "none is a sprinkler head, so they are not sprinklers for IBC 1007.1.1. "
+                     if other else "No sprinkler heads in the model. ")
+                    + "This does not mean the building is "
+                      "unsprinklered — it means the IFC does not say. Resolve it (most Group R and "
                     "high-rise work requires suppression throughout, IBC 903.2.8 / 903.2.11) before "
                     "relying on any threshold that depends on it."}
 
@@ -304,13 +340,24 @@ def _storey_extent(model, storey_guid: str, scale: float) -> tuple[float, float]
     `no_extent`, which fails closed and is therefore safe, and is also useless. *A bounding box over
     one point is a point.* Rotation is handled by transforming the corners rather than assuming the
     slab is axis-aligned.
+
+    **The datum plane is not a floor plate.** `generate_blank_ifc` authors a 30 x 30 m slab named
+    "Ground reference" so there is something to draw on, and GROUND-DATUM marked it `ObjectType =
+    "DATUM"` precisely so readers could tell. This function did not ask, so on a real 16 x 12 m plate
+    (diagonal 20.00 m, half 10.00 m) the datum took the extent to 30 x 30 (diagonal 42.43 m, half
+    21.21 m) and two stairs 14.21 m apart went from compliant to a FAILURE on a building that passes.
+    *A false failure on a correct building is how a reviewer learns to stop reading the check.*
     """
     import ifcopenshell.util.element as ue
     import ifcopenshell.util.placement as up
 
+    from aec_data import ifc_loader
+
     xs: list[float] = []
     ys: list[float] = []
     for el in model.by_type("IfcSlab"):
+        if ifc_loader.is_datum(el):
+            continue
         st = ue.get_container(el)
         if st is None or getattr(st, "GlobalId", None) != storey_guid:
             continue
@@ -364,18 +411,21 @@ def exit_remoteness(model, sprinklered: bool | None = None) -> dict[str, Any]:
         placed = [s for s in stairs if s["x"] is not None]
         if len(stairs) < 2:
             if stairs:
-                unevaluated.append({"storey": label, "stairs": len(stairs), "reason": "one_exit",
+                unevaluated.append({"storey": label, "storey_guid": guid,
+                                    "stairs": len(stairs), "reason": "one_exit",
                                     "detail": "one modelled stair — a second means of egress is "
                                               "required for most occupancies (IBC 1006.3.2)"})
             continue
         if len(placed) < 2:
-            unevaluated.append({"storey": label, "stairs": len(stairs), "reason": "no_placement",
+            unevaluated.append({"storey": label, "storey_guid": guid,
+                                "stairs": len(stairs), "reason": "no_placement",
                                 "detail": "fewer than two stairs carry a world placement, so no "
                                           "separation can be measured"})
             continue
         extent = _storey_extent(model, guid, scale)
         if not extent or min(extent) <= 0:
-            unevaluated.append({"storey": label, "stairs": len(stairs), "reason": "no_extent",
+            unevaluated.append({"storey": label, "storey_guid": guid,
+                                "stairs": len(stairs), "reason": "no_extent",
                                 "detail": "no placed IfcSlab on this storey, so the served area's "
                                           "diagonal is unknown"})
             continue
@@ -385,7 +435,8 @@ def exit_remoteness(model, sprinklered: bool | None = None) -> dict[str, Any]:
         half, third = diag / 2, diag / 3
         meets_half, meets_third = sep + 1e-9 >= half, sep + 1e-9 >= third
         levels.append({
-            "storey": label, "stairs": len(stairs), "separation_m": round(sep, 2),
+            "storey": label, "storey_guid": guid,
+            "stairs": len(stairs), "separation_m": round(sep, 2),
             "diagonal_m": round(diag, 2), "required_half_m": round(half, 2),
             "required_third_m": round(third, 2),
             "meets_half": meets_half, "meets_third": meets_third,
@@ -415,6 +466,18 @@ def exit_remoteness(model, sprinklered: bool | None = None) -> dict[str, Any]:
     else:
         compliant = True if all_half else (None if all_third else False)
 
+    # A PASS over the storeys that could be measured is not a pass for the building. This function
+    # already refuses to score an unmeasurable storey — it puts it in `unevaluated` with a reason —
+    # and then the verdict was computed over `levels` alone, so a five-storey building with one
+    # single-exit storey and four compliant ones returned `compliant: True` and rendered green.
+    # *Keeping the coverage and then not consulting it is the same defect as never measuring it*,
+    # which is precisely the shape `test_verdict_coverage.py` exists to catch — and it did not,
+    # because that gate reads a dict key whose value is `bool(A) and (all(...) | not B)` and this
+    # verdict is built in an if/elif chain instead. A MEASURED failure is still a failure, so `False`
+    # survives; a measured pass over a subset degrades to `None`, never to `True`.
+    if unevaluated and compliant is not False:
+        compliant = None
+
     flags: list[str] = []
     for lv in levels:
         if not lv["meets_third"]:
@@ -435,6 +498,7 @@ def exit_remoteness(model, sprinklered: bool | None = None) -> dict[str, Any]:
         "code": "IBC 1007.1.1", "levels": levels, "unevaluated": unevaluated,
         "levels_evaluated": len(levels), "levels_unevaluated": len(unevaluated),
         "worst": worst, "compliant": compliant,
+        "covers_all_storeys": not unevaluated,
         "sprinklered": spr["sprinklered"], "sprinkler_basis": spr["basis"],
         "suppression_elements": spr["suppression_elements"], "sprinkler_note": spr["note"],
         "depends_on_sprinklers": depends, "flags": flags,
@@ -661,9 +725,26 @@ def approvability(model) -> dict[str, Any]:
     one_exit = [u for u in (rem.get("unevaluated") or []) if u.get("reason") == "one_exit"]
     stairs_seen = sum(lv["stairs"] for lv in (rem.get("levels") or [])) + sum(
         u.get("stairs", 0) for u in (rem.get("unevaluated") or []))
+    # A single exit is NOT per se a violation, and calling it one made the product's own walk-up
+    # generator fail its own code check: IBC 1006.3.3 and Table 1006.3.4(1) allow ONE exit from a
+    # Group R-2 storey within limits on storey count, dwelling units per floor and travel distance,
+    # which is exactly the small 3-storey / 2-units-per-floor building the start page produces. So
+    # this row reports `info` — "confirm the single-exit allowance applies" — and keeps `fail` for
+    # the case the model can actually demonstrate: a storey with one stair that also holds a space
+    # over 49 occupants, where no single-exit exception reaches.
+    # *A check that fails a correct building teaches the reviewer to ignore it, which costs more
+    # than the check was worth.*
+    over49_storeys = {s.get("storey_guid") for s in needs2 if s.get("storey_guid")}
+    one_exit_over49 = [u for u in one_exit if u.get("storey_guid") in over49_storeys]
     checks.append({"check": "Two exits where occupant load > 49", "citation": "IBC 1006.2 / 1006.3.2",
-                   "status": "fail" if one_exit else ("info" if needs2 else "pass"),
-                   "detail": (f"{len(one_exit)} storey(s) model only ONE egress stair"
+                   "status": ("fail" if one_exit_over49 else
+                              "info" if (one_exit or needs2) else "pass"),
+                   "detail": (f"{len(one_exit_over49)} storey(s) model ONE egress stair AND hold a "
+                              "space over 49 occupants — no single-exit allowance reaches that"
+                              if one_exit_over49 else
+                              f"{len(one_exit)} storey(s) model only ONE egress stair; confirm the "
+                              "single-exit allowance applies (IBC 1006.3.3 / Table 1006.3.4(1): "
+                              "storey count, units per floor and travel distance)"
                               if one_exit else
                               f"{len(needs2)} space(s) exceed 49 occupants; {stairs_seen} egress stair(s) "
                               f"modelled across {rem.get('levels_evaluated', 0) + rem.get('levels_unevaluated', 0)} "
@@ -750,9 +831,19 @@ def egress_from_model(model, edition: int | None = None,
     for cls in ("IfcSpace", "IfcDoor"):
         for el in model.by_type(cls):
             ow = getattr(el, "OverallWidth", None) if cls == "IfcDoor" else None
+            # The containing storey, by GlobalId. Needed so a per-space finding can be tied to the
+            # storey whose stairs were counted -- `approvability` has to ask whether a ONE-STAIR
+            # storey is the same storey that holds an over-49 space, and without this key that
+            # question has no answer, so the guard that asks it could never fire. *A guard whose
+            # precondition is absent is not conservative, it is inert.* GUID, never Name: two
+            # storeys may share a name, which `_storey_stairs` already refuses to merge on.
+            sc = ue.get_container(el)
+            while sc is not None and not sc.is_a("IfcBuildingStorey"):
+                sc = ue.get_container(sc) if hasattr(sc, "GlobalId") else None
             idx[el.GlobalId] = {
                 "ifc_class": cls,
                 "name": getattr(el, "Name", None),
+                "storey_guid": sc.GlobalId if sc is not None else None,
                 "long_name": getattr(el, "LongName", None),
                 "overall_width": float(ow) * scale if isinstance(ow, (int, float)) else None,
                 "psets": ue.get_psets(el, psets_only=True),

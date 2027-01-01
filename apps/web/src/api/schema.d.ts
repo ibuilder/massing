@@ -25060,6 +25060,12 @@ export interface components {
              * @enum {string}
              */
             pref_accrual: "compounding" | "simple";
+            /**
+             * Split Basis
+             * @default commitment
+             * @enum {string}
+             */
+            split_basis: "commitment" | "contributed";
             /** Tiers */
             tiers: components["schemas"]["Tier"][];
         };

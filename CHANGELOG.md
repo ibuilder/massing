@@ -4,6 +4,29 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 (Windows / macOS / Linux); the updater always serves the latest. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/).
 
+
+## EXIT-REVIEW — six review findings on the egress and waterfall work
+
+- **Sprinklers are read from `PredefinedType`, not the IFC class.** `IfcFireSuppressionTerminal`
+  also covers hydrants, hose reels and the fire-department connection, and this product's own MEP
+  tool authors all three with it — so a yard hydrant was reported as a sprinkler system and earned
+  the building the IBC 1007.1.1 one-third exit-separation exception. Heads typed on the type object
+  are counted too, and the note no longer claims a few heads substantiate NFPA-13 coverage.
+- **The blank project's "Ground reference" datum is no longer measured as a floor plate.** It
+  inflated a 16 × 12 m plate's diagonal from 20.00 m to 42.43 m and failed buildings that comply.
+- **A single exit is no longer a failure by itself.** IBC 1006.3.3 allows one exit from a small
+  Group R-2 storey — the shape this product's own walk-up generator draws. The row asks for that
+  allowance to be confirmed, and fails only where a one-stair storey also holds a space over 49
+  occupants. Each space now carries its containing storey, by GlobalId, so that question can be
+  asked at all.
+- **An exit-remoteness verdict no longer reads "compliant" over the storeys it could measure.** A
+  storey it refused to score now withholds the building verdict instead of being left out of it, and
+  the coverage is published beside the answer.
+- **A project can actually store its distribution split basis.** The stored waterfall rejected the
+  field the screen told users to set it with, so only the per-request override ever worked.
+- **Co-GP investors keep the split-basis warning.** The side is derived from the class once, on the
+  server, and published per row; both the server and the screen had dropped the third option.
+
 ## Unreleased
 
 ### EXIT-REMOTE / SPRINKLER-UNASKED — the exits are measured against IBC 1007.1.1, and the premise that decides it is asked

@@ -78,6 +78,11 @@ export interface WaterfallInvestor {
   id: string;
   investor: string;
   investor_class: string;
+  /** The side the SERVER derived from `investor_class` — "LP" or "GP". Published because the class
+   *  has three values (LP, GP, **Co-GP**) and every consumer that compared the raw class against
+   *  "LP"/"GP" dropped the Co-GP rows. Optional so a response published before this field still
+   *  parses; readers fall back to the class. */
+  side?: "LP" | "GP";
   commitment: number;
   contributed: number;
   distribution: number;
