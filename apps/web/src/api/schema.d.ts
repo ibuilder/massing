@@ -24681,6 +24681,11 @@ export interface components {
             rent_by_beds?: {
                 [key: string]: number;
             };
+            /**
+             * Rent Psf Year
+             * @default 38
+             */
+            rent_psf_year: number;
             /** Exit Cap */
             exit_cap: number;
             /**

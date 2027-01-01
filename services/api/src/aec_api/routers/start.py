@@ -62,6 +62,7 @@ class StartIn(BaseModel):
     rent_psf_month: float = Field(gt=0, le=100)
     #: monthly rent for each size somebody has a figure for; the other sizes earn `rent_psf_month` on their area
     rent_by_beds: dict[Literal["Studio", "1BR", "2BR", "3BR"], Annotated[float, Field(gt=0, le=100_000)]] = Field(default_factory=dict)
+    rent_psf_year: float = Field(default=38.0, gt=0, le=2000)     # the shop, cafe or offices at street level
     exit_cap: float = Field(gt=0.005, le=0.25)
     steel: bool = False                        # a steel frame where the layout has one, instead of concrete
 
@@ -96,7 +97,7 @@ def _worked_out(body: StartIn) -> list:
             _ANSWERS.move_to_end(key)
             return json.loads(_ANSWERS[key])
     lot = body.model_dump(include={"lot_width", "lot_depth", "lot_area", "far", "coverage_max", "front_setback",
-                                   "rear_setback", "side_setback", "jurisdiction", "land_cost", "hard_cost_psf", "exit_cap", "steel"},
+                                   "rear_setback", "side_setback", "jurisdiction", "land_cost", "hard_cost_psf", "rent_psf_year", "exit_cap", "steel"},
                           exclude_none=True)
     # without a limit the floor count follows the floor-area ratio, which on a sliver lot runs away
     lot.update(floor_to_floor=3.1, height_limit=min(body.height_limit or 1e9, MAX_FLOORS * 3.1 + 0.01))

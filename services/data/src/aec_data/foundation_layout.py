@@ -274,11 +274,12 @@ def bulkheads(plan: dict | None, core: Rect | None, stair2: Rect | None = None) 
 def design(*, fw: float, fd: float, floors: int, f2f: float, slab_m: float, plan: dict | None = None,
            columns: list[tuple[float, float]] | None = None, column_m: float = 0.6, core: Rect | None = None, core_wall: float = 0.2,
            stair2: Rect | None = None,
-           room: dict[str, float] | None = None, soil_tsf: float = SOIL_TSF) -> dict[str, Any] | None:
+           room: dict[str, float] | None = None, soil_tsf: float = SOIL_TSF, ground_extra: float = 0.0) -> dict[str, Any] | None:
     """The foundation of a building, or None when nothing in it carries weight (a massing with no frame or walls).
 
     `plan` is the ground floor's, `columns` the frame's, and `core` the centre lines of the service core's walls.
     `room` is the open ground beyond the plate at the "side", "front" and "rear"; footings stay inside it.
+    `ground_extra` is how much taller the ground storey is than the others.
     """
     posts = list(columns or [])
     sups, party = supports(fw, fd, plan, posts or (plan or {}).get("columns") or [], core, core_wall)
@@ -291,7 +292,7 @@ def design(*, fw: float, fd: float, floors: int, f2f: float, slab_m: float, plan
     posts = [s["a"] for s in sups if s["kind"] == "column"]
     room = {k: max(0.0, float((room or {}).get(k) or 0.0)) for k in ("side", "front", "rear")}
     lot: Rect = (-fw / 2 - room["side"], -fd / 2 - room["front"], fw / 2 + room["side"], fd / 2 + room["rear"])
-    height, soil = floors * f2f, soil_tsf * TSF
+    height, soil = floors * f2f + ground_extra, soil_tsf * TSF
     # the ground floor rests on the soil; the floors above it and the roof come down through the walls and columns
     floor = slab_m * CONCRETE + FINISHES + (BEAMS if has_frame else 0.0)
     area_load = (floors - 1) * (floor + LIVE) + floor + ROOF

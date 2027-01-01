@@ -153,6 +153,107 @@ check("(5) ...and the rent figure itself tracks the rate the note quotes",
       at55[0]["commercial_rent_year"] > shop_opts[0]["commercial_rent_year"],
       f"$55/sf gave {at55[0]['commercial_rent_year']} vs $38/sf {shop_opts[0]['commercial_rent_year']}")
 
+# ------------------------------------------------- (6) the sentence, the rate box and the package
+def said(t):
+    b = Q.read_brief(t)
+    return b["ground_use"], b["not_drawn"]
+
+
+for text, want in {
+    "30 apartments over a shop": ("retail", []),
+    "20 apartments over a coffee shop": ("cafe", []),
+    "20 apartments over a cafe space": ("cafe", []),
+    "20 apartments over a grocery store": ("retail", []),
+    # one street level is planned for one use, so the other is said back instead of vanishing
+    "a shop and a cafe under 20 apartments": ("cafe", ["a shop as well"]),
+    "20 apartments over shops and offices, with parking": ("retail", ["offices as well", "parking"]),
+    # named, and not asked for
+    "20 apartments with a home office in each": ("", []),
+    "20 apartments, no shop": ("", []),
+    "20 apartments without any retail": ("", []),
+    "20 apartments near the shops": ("", []),
+    "20 apartments near the shops, over a shop": ("retail", []),
+}.items():
+    check(f"(6) {text!r}", said(text) == want, f"got {said(text)}, want {want}")
+
+from aec_api.routers.generate import MassingIn  # noqa: E402
+from aec_api.routers.start import StartIn, _worked_out  # noqa: E402
+
+ask = {"lot_width": 30, "lot_depth": 30, "far": 3.0, "coverage_max": 0.6, "front_setback": 0, "rear_setback": 9,
+       "side_setback": 0, "land_cost": 2_000_000, "hard_cost_psf": 300, "rent_psf_month": 3.5, "exit_cap": 0.055,
+       "ground_use": "cafe"}
+page38, page60 = _worked_out(StartIn(**ask))[0], _worked_out(StartIn(**ask, rent_psf_year=60))[0]
+check("(6) the rate typed on the page reaches the rent through the route",
+      abs(page60["commercial_rent_year"] / page38["commercial_rent_year"] - 60 / 38) < 0.001,
+      f"{page38['commercial_rent_year']} -> {page60['commercial_rent_year']}")
+check("(6) the note names the use that was asked for", any(n.startswith("Cafe rent is $60 a sq ft") for n in page60["notes"]),
+      f"{page60['notes']}")
+
+import io  # noqa: E402
+import zipfile  # noqa: E402
+
+from openpyxl import load_workbook  # noqa: E402
+
+with zipfile.ZipFile(io.BytesIO(Q.package(MassingIn(**page60["request"]), "Corner", True))) as z:
+    book = load_workbook(io.BytesIO(z.read(next(n for n in z.namelist() if n.endswith(".xlsx")))))
+    words = " ".join(z.read(n).decode("utf-8", "ignore") for n in z.namelist() if n.endswith((".txt", ".md", ".csv")))
+    names = z.namelist()
+    import tempfile
+
+    import ifcopenshell
+    with tempfile.TemporaryDirectory() as tmp:
+        z.extract("model.ifc", tmp)
+        model = ifcopenshell.open(os.path.join(tmp, "model.ifc"))
+    sheets = z.read("drawings.pdf")
+rates = {r[0].value: r[1].value for r in book["Assumptions"].iter_rows(max_col=2)}
+check("(6) the workbook lists the street-level rate among its assumptions",
+      rates.get("Street-level rent per sq ft a year") == 60, f"{rates}")
+check("(6) the package carries the note the page showed", "Cafe rent is $60 a sq ft" in words, f"not in any text file of {names}")
+
+check("(6) the package says the shop has no services of its own yet", "The cafe has no pipes" in words, "not said")
+check("(6) the package has drawings in it", sheets[:4] == b"%PDF", str(sheets[:8]))
+
+# ------------------------------------------------- (7) everything over the shop sits on the shop's height
+# The ground storey is 4.3 m and the rest 3.1 m. The storeys knew, and the roof, the pipes, the steel, the crane
+# and the ladder did not: each was laid out at floors * 3.1, 1.2 m into the floor below.
+import ifcopenshell.util.placement as place  # noqa: E402
+
+floors, f2f, low = page60["floors"], 3.1, 4.3
+top = low + (floors - 1) * f2f
+levels = sorted(s.Elevation for s in model.by_type("IfcBuildingStorey"))
+check("(7) the storeys stand on the taller ground floor", all(abs(z - (low + i * f2f)) < 1e-6 for i, z in enumerate(levels[1:])), str(levels))
+
+
+def heights(name):
+    return [place.get_local_placement(e.ObjectPlacement)[2][3] for e in model.by_type(name)]
+
+
+check("(7) the roof is over the top floor, not through it", min(heights("IfcRoof")) >= top - 0.01, f"{min(heights('IfcRoof'))} under {top}")
+beds = [h - max(z for z in levels if z <= h + 1e-6) for h in heights("IfcFireSuppressionTerminal")]
+check("(7) every sprinkler hangs near the ceiling of the floor it is on",
+      all(d > 2.5 for d in beds), f"lowest is {min(beds):.2f} m over its floor")
+
+for steel in (False, True):
+    b = MassingIn(**_worked_out(StartIn(**ask, steel=steel))[0]["request"])
+    m, plans, _ = Q.designed(b)
+    n, high = m["floors"], low + (m["floors"] - 1) * f2f
+    runs = m["systems"]["runs"]
+    stray = [r for r in runs if r["kind"] != "drain" and r["a"][2] == r["b"][2] > 0.5
+             and not 0 < (low + r["floor"] * f2f) - r["a"][2] < 1 and r["a"][2] < high]
+    check(f"(7) steel={steel}: every level pipe and duct hangs under the floor above it", not stray, f"{len(stray)} of {len(runs)}: {stray[:2]}")
+    if steel:
+        cols = [p for p in m["steel"]["pieces"] if p["kind"] == "column"]
+        beams = [p for p in m["steel"]["pieces"] if p["kind"] != "column"]
+        off = [p for p in beams if not 0 < low + (p["level"] - 1) * f2f - p["a"][2] < 0.5]
+        check("(7) every steel beam is just under its floor", not off, f"{len(off)} of {len(beams)}")
+        check("(7) the steel columns reach the roof", abs(max(p["b"][2] for p in cols) - high) < 0.01, str(max(p["b"][2] for p in cols)))
+
+# The ground floor is drawn by the same code as the floors over it, on the page and on the sheets.
+ground, upper = page60["layouts"][page60["layout_of"][0]], page60["layouts"][page60["layout_of"][1]]
+check("(7) the ground floor has every field the drawings read", set(upper) <= set(ground), str(set(upper) - set(ground)))
+check("(7) its lift and stairs are where the floors above have them", ground["lift"] == upper["lift"] and ground["stairs"] == upper["stairs"],
+      f"{ground['lift']} {upper['lift']} {ground['stairs']} {upper['stairs']}")
+
 # A building with no shop must not gain a sentence about one. An unconditional note is the other
 # way this goes wrong, and it is the quieter one.
 check("(5) a no-shop option gains no shop sentence",

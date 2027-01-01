@@ -66,6 +66,7 @@ BATH_CFM, KITCHEN_CFM, CFM_SF, DUCT_FPM = 20, 25, 0.6, 700.0      # conditioned 
 ROOF_UNIT, ROOF_STEP = (0.95, 0.4), (1.6, 1.2)
 CEILING, CEILING_LOW = 8 * FT, 7 * FT                      # habitable rooms, and halls and baths
 UNDER_SLAB = 0.45
+HUNG = 1.0                                                 # what is less than this below a ceiling hangs from it
 
 
 def _rect(r: dict[str, Any], grow: float = 0.0) -> Rect:
@@ -398,10 +399,11 @@ def _gear_room(room: dict[str, Any] | None, homes: int, amps: float, standpipe: 
 
 def design(plans: list[dict[str, Any]], *, fw: float, fd: float, f2f: float, slab_m: float, lines: dict[str, float], columns: list[Rect] | None = None,
            bulkheads: list[Rect] | None = None, roof_paths: list[Rect] | None = None, amps: float = 0.0, standpipe: bool = False,
-           beams: list[Rect] | None = None) -> dict[str, Any]:
+           beams: list[Rect] | None = None, ground_extra: float = 0.0) -> dict[str, Any]:
     """Every run and piece of gear. `plans` carry their rooms, `lines` are where the street connections cross the front
     wall (x of "electric", "water", "fire" and "sewer"), `columns` stand in the apartments, and the roof units keep off
-    `bulkheads` and `roof_paths`. `beams` are the flanges of steel beams, the same over every floor."""
+    `bulkheads` and `roof_paths`. `beams` are the flanges of steel beams, the same over every floor. `ground_extra` is how much taller the
+    ground storey is than the others: everything is routed at one floor height, then what hangs from the first ceiling or is over it goes up."""
     strips = [(r[0] - 0.05, r[1] - 0.05, r[2] + 0.05, r[3] + 0.05) for r in beams or ()]
     deep = UNDER_STEEL if beams else {k: v[1] for k, v in KINDS.items()}
     tall = STEEL_DUCT_H if beams else DUCT_H
@@ -628,9 +630,16 @@ def design(plans: list[dict[str, Any]], *, fw: float, fd: float, f2f: float, sla
         lived = rm["name"] == "Bedroom" or rm["name"].startswith("Living")
         soffits += f2f - slab_m - depth < (CEILING if lived else CEILING_LOW) - 1e-6
 
+    if ground_extra:
+        def up(p: tuple) -> tuple:
+            return (*p[:2], round(p[2] + ground_extra, 3)) if p[2] > f2f - HUNG else p
+        for r in runs:
+            r["a"], r["b"] = up(r["a"]), up(r["b"])
+        for g in gear:
+            g["at"] = up(g["at"])
     feet: dict[str, float] = collections.defaultdict(float)
     for r in runs:
         feet[r["kind"]] += math.dist(r["a"], r["b"]) / FT
-    return {"runs": runs, "gear": gear, "f2f": f2f, "roof": {"bulkheads": list(bulkheads or []), "paths": list(roof_paths or [])}, "homes": n_homes, "sprinklers": head_count, "offsets": offsets, "beyond": beyond, "soffits": soffits, "touching": touching(runs), "no_closet": no_closet,
+    return {"runs": runs, "gear": gear, "f2f": f2f, "ground_extra": ground_extra, "bare": plans[0].get("use_name") if plans[0].get("ground_use") else None, "roof": {"bulkheads": list(bulkheads or []), "paths": list(roof_paths or [])}, "homes": n_homes, "sprinklers": head_count, "offsets": offsets, "beyond": beyond, "soffits": soffits, "touching": touching(runs), "no_closet": no_closet,
             "roof_units": min(len(spots), n_homes), "service_room": room, "feet": {k: round(v) for k, v in feet.items()},
             "drain_fall_m": round(longest / 96, 2), "stacks": len(falling)}

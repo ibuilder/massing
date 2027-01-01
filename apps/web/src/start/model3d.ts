@@ -26,6 +26,8 @@ export function mountModel(host: HTMLElement, o: StartOption, inside?: StartOpti
   const glass = mat(0x2f7690, { transparent: true, opacity: 0.42, roughness: 0.2, depthWrite: false });
   const building = new THREE.Group(); scene.add(building);
   const [w, d] = o.plate, h = o.floor_height_m;
+  // a shop at street level has a taller storey, so every floor over it sits that much higher
+  const extra = (o.ground_floor_height_m ?? h) - h, z = (i: number) => i * h + (i ? extra : 0), tall = (i: number) => i ? h : h + extra;
   const unit = new THREE.BoxGeometry(1, 1, 1); made.push(unit);
   const boxes = (m: THREE.Material, list: [number, number, number, number, number, number, number][]) => {
     // [x, up, y, width, height, depth, turn], one instanced mesh per material
@@ -38,25 +40,25 @@ export function mountModel(host: HTMLElement, o: StartOption, inside?: StartOpti
   };
   type B = [number, number, number, number, number, number, number];
   const slabs: B[] = [], walls: B[] = [], cores: B[] = [], panes: B[] = [];
-  for (let i = 0; i <= (steel ? 0 : o.floors); i++) slabs.push([0, i * h - 0.3, 0, w + 0.24, 0.3, d + 0.24, 0]);
+  for (let i = 0; i <= (steel ? 0 : o.floors); i++) slabs.push([0, z(i) - 0.3, 0, w + 0.24, 0.3, d + 0.24, 0]);
   for (let i = 0; i < o.floors; i++) {
     if (steel) {                                                      // the core and the second stair, whose walls brace it
       const fl = o.layouts[o.layout_of[i] ?? 0];
-      for (const r of fl ? [fl.core, ...fl.stairs.slice(1)] : []) cores.push([(r[0]! + r[2]!) / 2, i * h, (r[1]! + r[3]!) / 2, r[2]! - r[0]!, h, r[3]! - r[1]!, 0]);
+      for (const r of fl ? [fl.core, ...fl.stairs.slice(1)] : []) cores.push([(r[0]! + r[2]!) / 2, z(i), (r[1]! + r[3]!) / 2, r[2]! - r[0]!, tall(i), r[3]! - r[1]!, 0]);
       continue;
     }
-    panes.push([0, i * h, d / 2, w, h - 0.3, 0.08, 0], [0, i * h, -d / 2, w, h - 0.3, 0.08, 0]);
+    panes.push([0, z(i), d / 2, w, tall(i) - 0.3, 0.08, 0], [0, z(i), -d / 2, w, tall(i) - 0.3, 0.08, 0]);
     // the side walls of a walk-up or a compact building are solid and carry the floors
-    (o.walkup || o.compact ? cores : panes).push([w / 2, i * h, 0, 0.08, h - 0.3, d, 0], [-w / 2, i * h, 0, 0.08, h - 0.3, d, 0]);
+    (o.walkup || o.compact ? cores : panes).push([w / 2, z(i), 0, 0.08, tall(i) - 0.3, d, 0], [-w / 2, z(i), 0, 0.08, tall(i) - 0.3, d, 0]);
     const fl = o.layouts[o.layout_of[i] ?? 0];
-    for (const [x, y] of fl?.columns ?? []) cores.push([x, i * h, y, 0.4, h - 0.3, 0.4, 0]);
+    for (const [x, y] of fl?.columns ?? []) cores.push([x, z(i), y, 0.4, tall(i) - 0.3, 0.4, 0]);
     for (const wl of fl ? [...fl.walls, ...fl.units.flatMap((u) => u.partitions)] : []) {
       const dx = wl.b[0] - wl.a[0], dy = wl.b[1] - wl.a[1];
-      (wl.core ? cores : walls).push([(wl.a[0] + wl.b[0]) / 2, i * h, (wl.a[1] + wl.b[1]) / 2,
-        Math.hypot(dx, dy), h - 0.3, wl.t, Math.atan2(dy, dx)]);
+      (wl.core ? cores : walls).push([(wl.a[0] + wl.b[0]) / 2, z(i), (wl.a[1] + wl.b[1]) / 2,
+        Math.hypot(dx, dy), tall(i) - 0.3, wl.t, Math.atan2(dy, dx)]);
     }
   }
-  const top = o.layouts[o.layout_of[o.floors - 1] ?? 0], below = o.foundation, roof = o.floors * h;
+  const top = o.layouts[o.layout_of[o.floors - 1] ?? 0], below = o.foundation, roof = z(o.floors);
   // The foundation stops under the ground slab: with both tops at the same height the two flicker through each other.
   const under = (below?.boxes ?? []).map(([x0, y0, x1, y1, lo, hi]) => [x0, y0, x1, y1, lo, Math.min(hi!, -0.3)]);
   const footings: B[] = under.map(([x0, y0, x1, y1, lo, hi]) =>
@@ -67,7 +69,7 @@ export function mountModel(host: HTMLElement, o: StartOption, inside?: StartOpti
     for (const [x0, y0, x1, y1] of below.bulkheads) cores.push([(x0! + x1!) / 2, roof, (y0! + y1!) / 2, x1! - x0!, 3, y1! - y0!, 0]);
   } else if (!steel && top?.lift) {
     const [x0, y0, x1, y1] = top.lift as [number, number, number, number];
-    cores.push([(x0 + x1) / 2, o.floors * h, (y0 + y1) / 2, x1 - x0, 2.4, y1 - y0, 0]);      // the lift overrun
+    cores.push([(x0 + x1) / 2, roof, (y0 + y1) / 2, x1 - x0, 2.4, y1 - y0, 0]);      // the lift overrun
   }
   boxes(slab, slabs); if (walls.length && !inside) boxes(wall, walls); if (cores.length) boxes(core, cores); if (footings.length) boxes(base, footings); if (!inside && !steel) boxes(glass, panes);
   const systems = inside?.key.map(([, , color], kind) => {
@@ -77,10 +79,10 @@ export function mountModel(host: HTMLElement, o: StartOption, inside?: StartOpti
         if (k !== kind) continue;
         // a phone shows the whole building in about 300 px, so a thin pipe is drawn a little thicker than it is
         const t = Math.max(thick, 0.05), across = Math.max(wide, t);
-        list.push([(x0 + x1) / 2, i * h + Math.min(z0, z1) - (z0 === z1 ? t / 2 : 0), (y0 + y1) / 2,
+        list.push([(x0 + x1) / 2, z(i) + Math.min(z0, z1) - (z0 === z1 ? t / 2 : 0), (y0 + y1) / 2,
           Math.abs(x1 - x0) || across, Math.abs(z1 - z0) || t, Math.abs(y1 - y0) || across, 0]);
       }
-      for (const [k, x, y, z, bw, bd, bh] of g.gear as [number, number, number, number, number, number, number][]) if (k === kind) list.push([x, i * h + z, y, bw, bh, bd, 0]);
+      for (const [k, x, y, up, bw, bd, bh] of g.gear as [number, number, number, number, number, number, number][]) if (k === kind) list.push([x, z(i) + up, y, bw, bh, bd, 0]);
     }
     return list.length ? boxes(mat(Number.parseInt(color.slice(1), 16), { roughness: 0.6 }), list) : null;
   }) ?? [];
@@ -91,7 +93,7 @@ export function mountModel(host: HTMLElement, o: StartOption, inside?: StartOpti
   const hot = steel ? new THREE.Mesh(unit, mat(0xe08a1e, { emissive: 0xb35c00 })) : null, rig = steel ? new THREE.Mesh(unit, mat(0xa93119)) : null;
   const boom = steel ? new THREE.Mesh(unit, rig!.material) : null, rope = steel ? new THREE.Mesh(unit, rig!.material) : null;
   if (steel) building.add(hot!, rig!, boom!, rope!);
-  const high = o.floors * h, reach = Math.max(w, d, high);
+  const high = z(o.floors), reach = Math.max(w, d, high);
   const land = new THREE.Mesh(unit, ground); land.scale.set(reach * 1.2, 0.2, reach * 1.2); land.position.y = -0.2; scene.add(land);
   scene.add(new THREE.HemisphereLight(0xffffff, 0xcdb964, 2.1));
   const sun = new THREE.DirectionalLight(0xffffff, 2.2); sun.position.set(reach, reach * 1.6, reach * 0.7); scene.add(sun);

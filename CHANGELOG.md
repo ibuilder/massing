@@ -7,6 +7,18 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 ## Unreleased
 
 ### Fixed
+- **SHOP-BUILDS — a building with a street-level shop could be ordered but not downloaded or seen in 3D.**
+  Its ground floor was drawn from a different set of fields than every other floor, so the package answered with
+  a 500 (`KeyError: 'stairs'`) and the start page's 3D view and floor plan failed. `ground_layout.outline` now gives the
+  same fields as `floor_layout.outline`, plus its named rooms and its shopfront, and both sides draw them.
+  The taller ground floor (4.3 m) was also known only to the storeys. The roof, pipes, ducts, steel, crane, pump and
+  ladder heights and the plan cuts all assumed equal floors, so they sat 1.2 m too low, and the roof ran through the top
+  floor. Each layout now takes `ground_extra`, worked out in one place (`ground_layout.taller`).
+  On the start page: the shop's rent can be changed (`rent_psf_year`, $38 a sq ft a year to start), a second street-level
+  use is said back instead of dropped, "home office" no longer asks for offices, the floor height is in feet, and the
+  package says the shop has no services of its own yet. Gate: `test_start_shop.py` (6) and (7), which build the package and
+  read heights back from the IFC. Guides and site pages now cover street-level shops, the photo timeline, issue files
+  and what the energy figure was measured over.
 - **GROUND-DATUM — the blank model's ground-reference plane was counted as the building's floor
   and its roof.** `generate_blank_ifc` authors one thin `IfcSlab` named "Ground reference" so the
   viewer has a ground plane to draw against. It is a drawing datum, and to every reader in the tree
