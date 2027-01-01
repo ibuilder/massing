@@ -127,6 +127,39 @@ except Exception as e:  # noqa: BLE001
           False, f"{type(e).__name__}: {e} -- a 500, not a reason")
 
 
+# -------------------------------------------- (5) the card says WHERE the shop's rent came from
+# The option prints "Rent a year from the shop" as a figure. `commercial_basis.note` has carried the
+# basis since GROUND-SILENT -- but in m2, on a field the start page does not read. *A basis stated
+# in a field no consumer reads, in a unit the screen does not use, is a basis nobody has been told.*
+shop_opts = Q.options(lot, {"units": True, "ground_use": "retail"}, 3.5)
+shop_note = [n for n in shop_opts[0]["notes"] if "Shop rent" in n]
+check("(5) the option's notes say the shop rent's rate and that it is let from day one",
+      len(shop_note) == 1 and "sq ft a year" in shop_note[0] and "from the day it opens" in shop_note[0],
+      f"notes were: {shop_opts[0]['notes']}")
+check("(5) ...and it names the assumption a lease would contradict, not just the rate",
+      bool(shop_note) and "rent-free" in shop_note[0] and "empty months" in shop_note[0],
+      f"note: {shop_note[0] if shop_note else None}")
+
+# The arm that matters: the rate must be READ, not written into the sentence. A hardcoded "$38"
+# passes every check above and is wrong for every caller who sets a rate -- which is the whole
+# point of telling them it is a default they can change.
+at55 = Q.options({**lot, "rent_psf_year": 55.0}, {"units": True, "ground_use": "retail"}, 3.5)
+note55 = [n for n in at55[0]["notes"] if "Shop rent" in n]
+check("(5) the rate in the sentence is the caller's, not a literal 38 baked into the string",
+      bool(note55) and "$55" in note55[0] and "$38" not in note55[0],
+      f"at $55/sf the note said: {note55[0] if note55 else None}")
+# ...and the figure it explains must move with it, or the sentence explains the wrong number.
+check("(5) ...and the rent figure itself tracks the rate the note quotes",
+      at55[0]["commercial_rent_year"] > shop_opts[0]["commercial_rent_year"],
+      f"$55/sf gave {at55[0]['commercial_rent_year']} vs $38/sf {shop_opts[0]['commercial_rent_year']}")
+
+# A building with no shop must not gain a sentence about one. An unconditional note is the other
+# way this goes wrong, and it is the quieter one.
+check("(5) a no-shop option gains no shop sentence",
+      not any("Shop rent" in n for n in Q.options(lot, {"units": True}, 3.5)[0]["notes"]),
+      "a building with no shop was told its shop rent basis")
+
+
 # ------------------------------------------------------------------------------- the mutations
 def mutate(path: pathlib.Path, modname: str, old: str, new: str, label: str, expect: str) -> None:
     """Reinstate a shipped defect IN MEMORY, re-import, and require the sweep to notice.

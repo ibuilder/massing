@@ -6,6 +6,13 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### START-SHOP-BASIS
+
+A scheme with a street-level shop showed the rent it would earn and never said where that number
+came from. It is $38 a square foot a year — a default, on every square foot, from the day the doors
+open — and a real lease usually has a rent-free fit-out period and some empty months. The option now
+says so, in the same units as the area beside it, so you can see the assumption and change it.
+
 ### PHOTO-WINDOW
 
 The site-photo timeline compares the earliest and latest photo of each place on a job. It said it

@@ -484,7 +484,20 @@ def _public(key: str, title: str, c: dict, kept_shallow: bool) -> dict[str, Any]
         # `given` is false where the rent came from the size and the rent per square foot
         "rents": [{**row, "given": row["kind"] in c["given"]} for row in _rent_roll(c["plans"], body)],
         "height_ft": round(m["building_height_m"] / 0.3048), "gross_sf": m["buildable_gfa_sf"],
-        "avg_unit_sf": round(c["unit_sf"]), "far_used": m["far_achieved"], "notes": _notes(m, kept_shallow, body.unit_layout, stairs), "walkup": walkup,
+        "avg_unit_sf": round(c["unit_sf"]), "far_used": m["far_achieved"], "walkup": walkup,
+        # START-SHOP-BASIS. The card prints "Rent a year from the shop" as a figure, and until this
+        # line nothing on the page said the figure is the $38/sf DEFAULT on every square foot from
+        # the day the doors open, rather than a rate somebody entered and a letting-up they allowed
+        # for. `commercial_basis.note` has carried the sentence since GROUND-SILENT, in m2, and the
+        # start page reads neither it nor m2 -- *a basis stated in a field no consumer reads, in a
+        # unit the screen does not use, is a basis nobody has been told.* In sq ft, because that is
+        # what the area beside it is in.
+        "notes": [*_notes(m, kept_shallow, body.unit_layout, stairs),
+                  *([f"Shop rent is ${body.rent_psf_year:,.0f} a sq ft a year on "
+                     f"{round(m['commercial_m2'] * M2_TO_SF):,} sq ft, let from the day it opens. "
+                     "No rent-free fit-out and no empty months are allowed for, and a real lease "
+                     "usually has both. Change the rate or the area and this figure moves with it."]
+                    if m.get("ground_use") and m.get("commercial_m2") else [])],
         "compact": compact, "stairs": stairs,
         "plate": [m["plate_w"], m["plate_d"]], "floor_height_m": m["floor_to_floor"],
         "layouts": layouts, "layout_of": layout_of, "foundation": _below(m["foundation"]),
