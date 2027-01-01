@@ -63,6 +63,13 @@ export interface CodeAnalysis { code_context: { jurisdiction: string | null; ibc
        *  so the verdict hangs on a premise the model does not carry. */
       exit_separation: {
         code: string; compliant: boolean | null; depends_on_sprinklers: boolean;
+        /** EXIT-REVIEW — whether `compliant` was decided over EVERY storey. `compliant` has two
+         *  reasons to be `null` (the sprinkler premise is open, or a storey could not be measured),
+         *  and a consumer that reads the sentinel instead of the reason states the wrong one: the
+         *  code panel printed "depends on the sprinkler premise" on a model with 36 heads modelled.
+         *  Declared here, not only on the wire, because an undeclared field is one no audit over
+         *  declarations can reach. */
+        covers_all_storeys: boolean;
         levels_evaluated: number; levels_unevaluated: number; flags: string[]; note: string;
         /** The premise, repeated here so a consumer reading only this block can tell which of the
          *  two thresholds applied without reaching back up to the response root. */

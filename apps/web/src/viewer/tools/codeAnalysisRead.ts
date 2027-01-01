@@ -57,12 +57,23 @@ export function remotenessReading(xs: CodeAnalysis["exit_separation"]): Remotene
     };
   }
   const w = xs.worst;
+  // Withheld, not decided -- and since EXIT-REVIEW there are TWO reasons it can be withheld, so
+  // the panel reads the CAUSE the server publishes rather than the sentinel. (1) The separation
+  // clears a third of the diagonal and not a half, so the answer IS the sprinkler question, and a
+  // pre-flight that scores that as a pass is the one failure mode a plan reviewer cannot recover
+  // from. (2) Every measured storey complies but one could not be measured, so there is no verdict
+  // for the BUILDING -- R4. Reading `compliant === null` alone printed reason (1) on a model with
+  // 36 heads modelled, where that question is answered: *a second cause added to an existing
+  // sentinel is a defect in every consumer that reads the sentinel instead of the cause.* Both are
+  // named when both are open, because an unmeasured storey does not answer the sprinkler question
+  // and a reader shown one of them chases the wrong thing.
+  const withheld = [
+    xs.depends_on_sprinklers ? `depends on the sprinkler premise. ${xs.sprinkler_note}` : "",
+    xs.levels_unevaluated ? "no verdict for the whole building: not every storey could be measured" : "",
+  ].filter(Boolean).join(" Also, ");
   const verdict = xs.compliant === true ? "meets the rule"
     : xs.compliant === false ? "DOES NOT MEET the rule"
-    // Withheld, not decided. The separation clears a third of the diagonal and not a half, so the
-    // answer IS the sprinkler question — and a pre-flight that scores that as a pass is the one
-    // failure mode a plan reviewer cannot recover from.
-    : `depends on the sprinkler premise. ${xs.sprinkler_note}`;
+    : withheld || "no verdict: the rule could not be decided on this model";
   return {
     headline: `Remoteness of exits (IBC 1007.1.1) — worst storey ${w.storey}: exits `
       + `${w.separation_m.toFixed(2)} m apart on a ${w.diagonal_m.toFixed(2)} m diagonal. `

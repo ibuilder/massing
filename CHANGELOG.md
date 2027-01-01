@@ -5,7 +5,9 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 [Keep a Changelog](https://keepachangelog.com/).
 
 
-## EXIT-REVIEW — six review findings on the egress and waterfall work
+## Unreleased
+
+**EXIT-REVIEW — six review findings on the egress and waterfall work.**
 
 - **Sprinklers are read from `PredefinedType`, not the IFC class.** `IfcFireSuppressionTerminal`
   also covers hydrants, hose reels and the fire-department connection, and this product's own MEP
@@ -26,8 +28,6 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
   field the screen told users to set it with, so only the per-request override ever worked.
 - **Co-GP investors keep the split-basis warning.** The side is derived from the class once, on the
   server, and published per row; both the server and the screen had dropped the third option.
-
-## Unreleased
 
 ### EXIT-REMOTE / SPRINKLER-UNASKED — the exits are measured against IBC 1007.1.1, and the premise that decides it is asked
 

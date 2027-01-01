@@ -106,3 +106,40 @@ describe("remotenessReading — a withheld verdict reads as an open question", (
     expect(r.coverage).toBe("2 storey(s) unmeasured");
   });
 });
+
+describe("EXIT-REVIEW — `compliant: null` now has TWO causes, and the panel must tell them apart", () => {
+  // R4 made the building verdict withhold when a storey could not be measured, so `null` stopped
+  // meaning one thing. This reader still said "depends on the sprinkler premise" for every null —
+  // on a model with 36 heads modelled, where that question is ANSWERED, and the real reason is
+  // that one storey was not measurable. *A second cause added to an existing sentinel is a defect
+  // in every consumer that reads the sentinel rather than the cause*, and the server publishes the
+  // cause (`depends_on_sprinklers`) beside it.
+  it("names the unmeasured storey when the sprinkler question is already answered", () => {
+    const r = remotenessReading(xs({
+      compliant: null, depends_on_sprinklers: false, sprinklered: true,
+      suppression_elements: 36, levels_evaluated: 4, levels_unevaluated: 1,
+    }));
+    expect(r.headline).not.toContain("depends on the sprinkler premise");
+    expect(r.headline).toContain("not every storey could be measured");
+    expect(r.headline).toContain("1 storey(s) could not be measured");
+    expect(r.tone).toBe("");
+  });
+
+  it("still names the sprinkler premise when THAT is what the answer turns on", () => {
+    const r = remotenessReading(xs({
+      compliant: null, depends_on_sprinklers: true, levels_evaluated: 3, levels_unevaluated: 0,
+    }));
+    expect(r.headline).toContain("depends on the sprinkler premise");
+    expect(r.headline).not.toContain("not every storey could be measured");
+  });
+
+  it("names BOTH when both are open, rather than picking one", () => {
+    // The two causes are not exclusive: an unmeasured storey does not answer the sprinkler
+    // question, so a reader who sees only one of them is told to chase the wrong thing.
+    const r = remotenessReading(xs({
+      compliant: null, depends_on_sprinklers: true, levels_evaluated: 2, levels_unevaluated: 2,
+    }));
+    expect(r.headline).toContain("depends on the sprinkler premise");
+    expect(r.headline).toContain("not every storey could be measured");
+  });
+});
