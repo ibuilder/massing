@@ -103,6 +103,12 @@ with TestClient(app) as c:
                 assert min(lift[0], stair[0]) >= plan["core"][0] and max(lift[2], stair[2]) <= plan["core"][2]
                 assert lift[2] <= stair[0] and sum(len(wl["doors"]) for wl in plan["walls"]) == len(plan["units"]) + 3 + 2 * bool(plan["service"])          # the lobby, and the meter room off it
 
+    # --- a third building offered for comparison is still near the number of homes asked for
+    for change in ({"units": 60}, {"units": 24, "lot_width": 18}, {"units": 60, "lot_width": 45, "ground_use": "retail"}):
+        near, *others = c.post("/start/options", json={**LOT, "height_limit": 24, **change}).json()["options"]
+        assert near["id"] == "idea" and others, change
+        assert all(o["units"] >= near["units"] / 2 for o in others if o["id"] in ("larger", "smaller")), (change, others)
+
     # --- rent follows the bedrooms: a size with its own figure earns that, the rest earn their area
     def roll(o):
         return {r["kind"]: r for r in o["rents"]}
