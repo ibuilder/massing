@@ -30,7 +30,7 @@ lxml>=6.1.3          # `test_saml.py` builds signed SAML assertions with `from l
                      # a package this suite imports directly, and nothing would go red until the SAML
                      # tests ImportError. Found on 2026-09-03 by widening this gate to the gate files;
                      # it had been undeclared for as long as test_saml.py has existed.
-pyyaml>=6.0.3        # `test_ruff_scope.py` parses .github/workflows/*.yml to find the ONE enforcing
+pyyaml>=6.0.5        # `test_ruff_scope.py` parses .github/workflows/*.yml to find the ONE enforcing
                      # `ruff check` step and read its `continue-on-error` — structure a regex cannot
                      # see. It arrives in requirements.lock anyway (`# via` fastapi, uvicorn, pyHanko,
                      # bandit, starlette, markdown-it-py), and that is exactly why it is declared HERE:
