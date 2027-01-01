@@ -16,7 +16,7 @@ manifold3d>=3.5.4,<4     # boolean intersection engine for trimesh
 scipy>=1.18.1           # trimesh path assembly (section drawings)
 networkx>=3.7           # trimesh path traversal (section drawings)
 shapely>=2.1.2          # trimesh planar paths
-reportlab>=5.0.1      # PDF sheet composition
+reportlab>=5.2.0      # PDF sheet composition
 pillow>=13.0.0        # reportlab's image dep — floor over the 2026 decoder CVEs fixed in 13.0.0
 defusedxml>=0.7.1     # XXE-safe parser for untrusted P6 (PMXML) schedule uploads — schedule.py
 # svglib (SVG→PNG for docs gallery) is a dev-only tool — it pulls pycairo/cairo and is not
