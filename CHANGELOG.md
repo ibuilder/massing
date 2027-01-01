@@ -6,6 +6,16 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### PHOTO-WINDOW
+
+The site-photo timeline compares the earliest and latest photo of each place on a job. It said it
+read the whole Photo Library, and it read the oldest 200 records. Past that, the photo it called
+"latest" was the 200th-oldest, the newest photos never appeared at all, and the line underneath
+counted that page as if it were the register.
+
+It now reads the register a page at a time. Where a job has more photos than the card will read in
+one go, it says so in its first sentence instead of quietly showing you part of the job.
+
 ### START-SHOP-DEAD — asking for a street-level shop on the start page never worked
 
 **Fixed: you can now actually order a building with a shop, cafe or office at street level.** The
