@@ -443,7 +443,7 @@ export function mountJobTray(opts: {
     if (open) { draw(); void poller.poke(); }
   };
 
-  btn.addEventListener("click", () => setOpen(panel.hidden));
+  btn.addEventListener("click", () => setOpen(Boolean(panel.hidden)));
   // Close on outside click and on Escape — the same two exits the command palette gives.
   document.addEventListener("click", (e) => {
     if (!panel.hidden && !wrap.contains(e.target as Node)) setOpen(false);

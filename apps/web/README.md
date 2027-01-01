@@ -21,11 +21,11 @@ reads them from, and it is the only copy that cannot disagree with what installs
 
 | Package | Version | Notes |
 |---|---|---|
-| @thatopen/components | 3.4.9 | peers: fragments ~3.4, three ≥0.182, web-ifc ≥0.0.77, camera-controls ≥3.1.2 |
-| @thatopen/fragments | 3.4.8 | |
-| @thatopen/components-front | 3.4.5 | front-end tools |
-| three | 0.186.1 | |
-| @types/three | 0.186.0 | |
+| @thatopen/components | 3.6.1 | peers: fragments ~3.6, three ≥0.182, web-ifc ≥0.0.77, camera-controls ≥3.1.2 |
+| @thatopen/fragments | 3.6.2 | |
+| @thatopen/components-front | 3.6.2 | front-end tools |
+| three | 0.187.0 | not 0.188: it drops `GTAOPass`, which components-front imports |
+| @types/three | 0.187.0 | |
 | camera-controls | 3.1.2 | declares engine node ≥22 (warning only; runs in browser) |
 | web-ifc | 0.0.81 | |
 | vite | 8.4.6 (dev) | v8 — Rolldown + Oxc underneath; needs node ≥22.12, and the repo requires ≥24 |

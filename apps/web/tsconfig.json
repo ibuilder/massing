@@ -37,8 +37,7 @@
       "@massingcloud/pdf-viewer": [
         "./src/vendor/massingpdf/index.ts"
       ]
-    },
-    "baseUrl": "."
+    }
   },
   "include": [
     "src",

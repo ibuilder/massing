@@ -52,7 +52,7 @@ in-browser CAD kernel. That is the single most consequential decision in the cod
 - **Web** — Vite + TypeScript, `web-ifc`, `@thatopen/{fragments,components,components-front,ui}`, three.js.
   The `@thatopen/components` and `@thatopen/fragments` versions are **coupled**: pin a compatible pair.
 - **Services** — Python, ifcopenshell, FastAPI, SQLAlchemy/Postgres, MinIO.
-- **Desktop** — Tauri. **Mobile** — Capacitor ([plan](../mobile.md); no native CI build yet).
+- **Desktop** — Tauri. **Mobile** — Capacitor ([plan](../mobile.md); CI builds an Android debug app; no iOS or store build yet).
 - **Optional editor** — Blender + Bonsai, driven over Bonsai-MCP. An advanced/interop path, not required.
   `execute_blender_code` runs arbitrary Python: gate it, save first, chunk large operations.
 - **Optional** — Autodesk APS Model Derivative for RVT→IFC, behind a feature flag with a cost warning.

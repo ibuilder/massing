@@ -1,8 +1,8 @@
 # Mobile app — framework & plan
 
-**Status:** groundwork / plan (no native build wired into CI yet — that needs Xcode + the Android SDK
-and signing identities, which aren't on the build runners). This is the deliberate "separate-app"
-track flagged in the roadmap. The web app is **already mobile-capable** today (responsive layout,
+**Status:** groundwork / plan. CI builds an unsigned **Android debug app** whenever the mobile setup changes
+(`.github/workflows/mobile.yml`); iOS and signed store builds are not wired up, because they need Xcode and signing
+identities. This is the deliberate "separate-app" track flagged in the roadmap. The web app is **already mobile-capable** today (responsive layout,
 installable PWA with an offline service worker, and the offline **field-capture** flow), so the
 mobile app is a *wrapper*, not a rewrite.
 
@@ -25,14 +25,14 @@ Capacitor ships it. The desktop app already proves the "wrap the web build" mode
 import type { CapacitorConfig } from "@capacitor/cli";
 
 const config: CapacitorConfig = {
-  appId: "com.modelmaker.app",
+  appId: "com.ibuilder.aecbim",
   appName: "Massing",
   webDir: "dist",                       // the vite build output
-  server: { androidScheme: "https" },
-  ios: { contentInset: "always" },
 };
 export default config;
 ```
+
+Capacitor 9 runs on **Android 8 or later** and **iOS 16 or later**, and building needs Node 24 and JDK 21.
 
 The hosted API URL is supplied at build time via `VITE_API_URL` (the FastAPI sidecar is **not**
 bundled into mobile — mobile talks to a hosted/self-hosted API, unlike the single-machine desktop
@@ -41,18 +41,17 @@ build). Auth is the existing Bearer-token flow.
 ## One-time setup
 
 ```bash
+npm ci                                    # from the repo root; Capacitor is already a dependency
 cd apps/web
-npm i -D @capacitor/cli
-npm i @capacitor/core @capacitor/ios @capacitor/android
-npx cap init Massing com.modelmaker.app --web-dir dist
-VITE_API_URL=https://api.yourhost.com npm run build
+# set VITE_API_URL in .env.mobile to your hosted API
+npm run build:mobile                      # not `build`: its compressed copies break the Android build
 npx cap add ios && npx cap add android
 npx cap sync
 npx cap open ios        # Xcode  → archive / TestFlight
 npx cap open android    # Android Studio → bundle / Play
 ```
 
-`npx cap sync` after every `npm run build` copies the fresh web bundle into the native projects.
+`npx cap sync` after every `npm run build:mobile` copies the fresh web bundle into the native projects.
 
 ## Native plugin swaps (progressive enhancement)
 

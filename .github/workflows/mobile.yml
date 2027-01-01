@@ -52,7 +52,7 @@ jobs:
           cache: npm
           cache-dependency-path: package-lock.json
 
-      # Capacitor 8's Android platform targets JDK 21; 17 fails on newer AGP.
+      # Capacitor 9's Android platform targets JDK 21, as 8 did; 17 fails on newer AGP.
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
