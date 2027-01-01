@@ -7,6 +7,10 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 ## Unreleased
 
 ### Fixed
+- **SHOP-RENT-BLANK — an empty street-level rent box stopped every start-page search, shop or not.** Left
+  blank it now uses the starting rate, and the page still says that rate is not yours. The rate is read with the
+  rest of the form, so editing it during the wait cannot send an unchecked number. "A retail coffee shop" is one use, not
+  a cafe and a shop. The guide now states the photo timeline's limits and how the energy panel works out floor area.
 - **SHOP-BUILDS — a building with a street-level shop could be ordered but not downloaded or seen in 3D.**
   Its ground floor was drawn from a different set of fields than every other floor, so the package answered with
   a 500 (`KeyError: 'stairs'`) and the start page's 3D view and floor plan failed. `ground_layout.outline` now gives the

@@ -105,6 +105,19 @@ describe("start page", () => {
     expect(root.textContent).toContain("Not your numbers yet: land price, building cost, rent and cap rate.");
   });
 
+  it("plans without a shop rent, and keeps the one that was sent when the box changes during the wait", async () => {
+    const { root, api, send, fill, type } = mount();
+    api.startBrief.mockResolvedValue({ ...brief, ground_use: "retail" });
+    api.startOptions.mockResolvedValue({ options: [option({ ground_use: "retail", commercial_sf: 3278 })], reason: null });
+    fill(); type("shop", ""); send();
+    await vi.waitFor(() => expect(root.textContent).toContain("Yield on cost"));
+    expect(api.startOptions.mock.lastCall![0]).not.toHaveProperty("rent_psf_year");
+    expect(root.textContent).toContain("street-level rent");
+    type("shop", "50"); send(); type("shop", "");
+    await vi.waitFor(() => expect(api.startOptions).toHaveBeenCalledTimes(2));
+    expect(api.startOptions.mock.lastCall![0]).toMatchObject({ rent_psf_year: 50 });
+  });
+
   it("says nothing about a shop on a building that has none", async () => {
     const { root, fill, send } = mount();
     fill(); send();

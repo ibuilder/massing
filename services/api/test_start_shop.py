@@ -163,6 +163,8 @@ for text, want in {
     "30 apartments over a shop": ("retail", []),
     "20 apartments over a coffee shop": ("cafe", []),
     "20 apartments over a cafe space": ("cafe", []),
+    "20 apartments over a retail coffee shop": ("cafe", []),
+    "20 apartments over retail and a cafe": ("cafe", ["a shop as well"]),
     "20 apartments over a grocery store": ("retail", []),
     # one street level is planned for one use, so the other is said back instead of vanishing
     "a shop and a cafe under 20 apartments": ("cafe", ["a shop as well"]),

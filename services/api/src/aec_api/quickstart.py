@@ -47,7 +47,7 @@ _BEDS = r"(?:studios?|(?:(?:\d|one|two|three|four)[ -]?(?:bed(?:room)?s?|brs?)))
 #: cost and code checks. Matched before `_NOT_DRAWN`, longest-meaning first: a cafe is an assembly
 #: occupancy and a shop is mercantile, and the two need different numbers of doors to the street.
 _GROUND_USE = [
-    (r"caf[eé]s?|coffee shops?|restaurants?|bars?|bakery|bakeries", "cafe"),
+    (r"(?:retail[ -])?(?:caf[eé]s?|coffee shops?|restaurants?|bars?|bakery|bakeries)", "cafe"),
     (r"shops?|stores?|retail|grocery|groceries|storefronts?|bodegas?", "retail"),
     (r"(?<!home )(?<!home-)offices?|cowork\w*", "office"),
 ]
