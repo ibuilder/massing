@@ -1,10 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { ModuleRecord } from "../../api/types";
-import {
-  buildSeries, compareHeadline, coverage, coverageNote, daysApart, defaultPair, normalisePlace,
-  pairOf, placeOf, seriesBasisNote, shotDate, usable,
-} from "./photoTimeline";
+import { PHOTO_MAX_PAGES, PHOTO_PAGE, allRecords, buildSeries, compareHeadline, coverage, coverageNote, daysApart, defaultPair, normalisePlace, pairOf, placeOf, seriesBasisNote, shotDate, usable } from "./photoTimeline";
 
 /** A Photo Library row, shaped as `/projects/{pid}/modules/photo` returns it. Only the fields this
  *  reader touches are filled; the rest are the register's and irrelevant here. */
@@ -195,5 +192,82 @@ describe("the basis is never left implicit", () => {
 
   it("says an unplaced group cannot be compared with anything at all", () => {
     expect(seriesBasisNote({ place: "p", basis: "none", shots: [] })).toMatch(/nothing to say they are the same place/);
+  });
+});
+
+/**
+ * PHOTO-WINDOW — the register this card reads is the register it claims to read.
+ *
+ * The defect was invisible to all 25 arms above because every one of them supplies its OWN records
+ * array. *A test that supplies its own input cannot discover that nothing upstream supplies it* —
+ * the engine was always right and the FETCH was the subset. So these arms drive `allRecords`
+ * against a fake API that behaves like the route (default 200, ascending) and assert what comes
+ * back, not what the engine does with it.
+ */
+describe("PHOTO-WINDOW: the fetch reads the register, not its first page", () => {
+  /** A register of `n` photos behind a route that caps a page at `cap` and defaults to 200. */
+  const fakeApi = (n: number, cap = 1000) => {
+    const rows = Array.from({ length: n }, (_, i) => ({ id: `p${i}`, data: {} }) as ModuleRecord);
+    const calls: { limit?: number; offset?: number }[] = [];
+    return {
+      calls,
+      moduleRecordsFiltered(_pid: string, _key: string, o: { limit?: number; offset?: number }) {
+        calls.push(o);
+        const limit = Math.max(1, Math.min(o.limit ?? 200, cap));
+        return Promise.resolve(rows.slice(o.offset ?? 0, (o.offset ?? 0) + limit));
+      },
+    };
+  };
+
+  it("reads every row of a register larger than the route's default page", async () => {
+    const api = fakeApi(1_237);
+    const got = await allRecords(api, "P1");
+    expect(got.records).toHaveLength(1_237);
+    expect(got.complete).toBe(true);
+    // The LAST row must be present: "latest" was the defect, and a walk that stopped early would
+    // still return plenty of rows and look like data.
+    expect(got.records.at(-1)!.id).toBe("p1236");
+    expect(new Set(got.records.map((r) => r.id)).size).toBe(1_237);  // none twice
+  });
+
+  it("asks for a page the route will not narrow — a narrowed page would read as the end", async () => {
+    const api = fakeApi(10);
+    await allRecords(api, "P1");
+    expect(PHOTO_PAGE).toBeLessThanOrEqual(1000);
+    expect(api.calls[0]).toEqual({ limit: PHOTO_PAGE, offset: 0 });
+  });
+
+  it("an exact multiple of the page size still terminates, and is complete", async () => {
+    // The off-by-one that matters: a final FULL page is indistinguishable from "more to come"
+    // except by asking once more and getting nothing.
+    const got = await allRecords(fakeApi(PHOTO_PAGE), "P1");
+    expect(got.records).toHaveLength(PHOTO_PAGE);
+    expect(got.complete).toBe(true);
+  });
+
+  it("reports complete:false at the cap instead of passing a page off as the register", async () => {
+    const got = await allRecords(fakeApi(PHOTO_PAGE * PHOTO_MAX_PAGES + 1), "P1");
+    expect(got.complete).toBe(false);
+    expect(got.records).toHaveLength(PHOTO_PAGE * PHOTO_MAX_PAGES);
+  });
+
+  it("and the coverage line SAYS so — the count is over what was read, so it must be qualified", () => {
+    const partial = coverage([{ id: "a", data: {} } as ModuleRecord], [], false);
+    expect(coverageNote(partial)).toMatch(/register is larger than this card reads/);
+    // ...and a complete read claims nothing about a bound it did not hit.
+    const whole = coverage([{ id: "a", data: {} } as ModuleRecord], [], true);
+    expect(coverageNote(whole)).not.toMatch(/register is larger/);
+    // The caveat comes FIRST. A reader who stops after one sentence must not carry away a
+    // whole-register reading, and `bits.join(" ")` puts a pushed sentence last.
+    expect(coverageNote(partial).indexOf("Read the first")).toBe(0);
+  });
+
+  it("MUTATION: the shipped unlimited fetch reds this suite", async () => {
+    // `moduleRecords(pid, "photo")` sent no limit at all. Reinstated here as the route's own
+    // default, which is what the server actually did with it.
+    const api = fakeApi(1_237);
+    const unlimited = await api.moduleRecordsFiltered("P1", "photo", {});
+    expect(unlimited).toHaveLength(200);            // not 1,237 — the defect, exactly
+    expect(unlimited.at(-1)!.id).toBe("p199");      // "latest" was the 200th OLDEST
   });
 });

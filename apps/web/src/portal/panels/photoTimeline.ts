@@ -74,6 +74,17 @@ export interface TimelineCoverage {
   places: number;
   /** Places with two or more dated, imaged shots — the only ones a compare can run on. */
   comparable_places: number;
+  /**
+   * PHOTO-WINDOW. Whether `records` really is the whole register, or the paging cap stopped first.
+   *
+   * This card's docstring claimed "Two fetches, both whole-register" and cited this repository's
+   * eighteen subset-verdict gates as the thing it had avoided -- while `moduleRecords` sent NO
+   * limit and the route defaults to the OLDEST 200 rows ascending. So past 200 photos the compare
+   * read the oldest 200, called the 200th-oldest "latest", and the coverage line presented that
+   * page as the register. *A docstring that names the defect it is committing is the strongest
+   * evidence there is, and it reads as a guarantee.*
+   */
+  complete: boolean;
 }
 
 const _str = (v: unknown): string | null => (typeof v === "string" && v.trim() ? v.trim() : null);
@@ -140,9 +151,11 @@ export function usable(s: PhotoShot): boolean {
   return s.images > 0 && !!s.taken_at;
 }
 
-export function coverage(records: ModuleRecord[], series: PhotoSeries[]): TimelineCoverage {
+export function coverage(records: ModuleRecord[], series: PhotoSeries[],
+                         complete = true): TimelineCoverage {
   const shots = series.flatMap((s) => s.shots);
   return {
+    complete,
     records: records.length,
     photos: shots.filter((s) => s.images > 0).length,
     undated: shots.filter((s) => !s.taken_at).length,
@@ -236,7 +249,41 @@ export function coverageNote(c: TimelineCoverage): string {
   if (c.unplaced) {
     bits.push(`${c.unplaced} record(s) name no place and are grouped under none.`);
   }
+  if (!c.complete) {
+    // FIRST, not appended last: a reader who stops after one sentence must not carry away a
+    // whole-register reading of a page. Every count above is over the rows actually read.
+    bits.unshift(`Read the first ${c.records} Photo Library record(s) only — the register is larger `
+      + `than this card reads, so the earliest and latest photo below may not be the register's.`);
+  }
   return bits.join(" ");
+}
+
+
+/** Rows per request. Under the route's own ceiling of 1000, so the server never silently narrows
+ *  a page and makes a short page read as the end of the register. */
+export const PHOTO_PAGE = 500;
+/** Pages at most, i.e. 10,000 photos. A cap is needed -- a loop that trusts the server to run out
+ *  is a loop that never ends if a page ever comes back full -- but reaching it is reported as
+ *  `complete: false` rather than passed off as the register. */
+export const PHOTO_MAX_PAGES = 20;
+
+/** Read the whole Photo Library register, page by page, and say whether it got to the end.
+ *
+ *  A short page is the end: the route caps `limit` at 1000 and `PHOTO_PAGE` is under that, so a
+ *  page with fewer rows than asked for cannot be the server narrowing the request. */
+export async function allRecords(
+  api: { moduleRecordsFiltered(pid: string, key: string,
+                               opts: { limit?: number; offset?: number }): Promise<ModuleRecord[]> },
+  pid: string,
+): Promise<{ records: ModuleRecord[]; complete: boolean }> {
+  const records: ModuleRecord[] = [];
+  for (let page = 0; page < PHOTO_MAX_PAGES; page++) {
+    const batch = await api.moduleRecordsFiltered(pid, "photo",
+      { limit: PHOTO_PAGE, offset: page * PHOTO_PAGE });
+    records.push(...batch);
+    if (batch.length < PHOTO_PAGE) return { records, complete: true };
+  }
+  return { records, complete: false };
 }
 
 
@@ -245,28 +292,39 @@ export function coverageNote(c: TimelineCoverage): string {
  *  A SLOT the host appends synchronously, written late and guarded by `isConnected` — `ctx.root`
  *  belongs to whichever panel rendered last, which is what OPS-REENTRY was about.
  *
- *  Two fetches, both whole-register: the records and the attachment counts. No per-record call, so
- *  the coverage line below is over the WHOLE register rather than over whatever a bounded fan-out
- *  happened to reach — a count over a partially-fetched set is the subset-verdict defect this
- *  repository has eighteen gates about, and it would have been the easy way to build this.
+ *  Two fetches: the attachment counts (one call, genuinely whole-register) and the records, PAGED.
+ *
+ *  PHOTO-WINDOW. The records half used to be `moduleRecords(pid, "photo")`, which sends no limit --
+ *  and a route that takes no limit does not return everything, it returns its DEFAULT, here the
+ *  oldest 200 rows in `created_at` order. The paragraph that stood here claimed both fetches were
+ *  whole-register and cited the subset-verdict gates as the defect it had avoided. *A claim that
+ *  names the right hazard is not a check that the hazard is absent* -- and nothing was checking,
+ *  because every test of this card supplied its own records array.
+ *
+ *  It now walks the register a page at a time to a declared cap and reports `complete`, so the
+ *  coverage line can say which it read. Paging is only sound because the route's ordering ends in a
+ *  unique key (ORDER-TIE, `services/api/src/aec_api/modules_query.py`): ordered by `created_at`
+ *  alone, rows sharing a timestamp have no defined order between pages and a walk can see one row
+ *  twice and another never. *The bound and the tiebreak are one fix in two files.*
  */
 export async function renderPhotoTimeline(ctx: PanelContext, host: HTMLElement,
                                           pid: string): Promise<void> {
   let records: ModuleRecord[];
+  let complete: boolean;
   let counts: Record<string, number>;
   try {
     const [recs, att] = await Promise.all([
-      ctx.host.api.moduleRecords(pid, "photo"),
+      allRecords(ctx.host.api, pid),
       ctx.host.api.moduleAttachmentCounts(pid, "photo"),
     ]);
-    records = recs; counts = att.counts ?? {};
+    records = recs.records; complete = recs.complete; counts = att.counts ?? {};
   } catch {
     return;                                   // informational card; never a banner
   }
   if (!host.isConnected) return;
 
   const series = buildSeries(records, counts, (id) => refTitle(records, id));
-  const cov = coverage(records, series);
+  const cov = coverage(records, series, complete);
 
   host.className = "dash-card";
   host.style.margin = "0 0 8px";
