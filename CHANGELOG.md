@@ -116,6 +116,9 @@ term, because it is the only one that does not re-decide somebody's operating ag
   hidden near the building.
 - **VIEWER-JAN — newer 3D viewer libraries:** components 3.6.1, components-front and fragments 3.6.2, three 0.187.0. Not
   three 0.188, which removes a pass that components-front still imports, so the viewer does not start with it.
+- **MOBILE-9 — the phone app wrapper moves to Capacitor 9**, all four packages together. The oldest phones it supports
+  become Android 8 and iOS 16 (they were 7 and 15). `docs/mobile.md` still said no mobile build existed in CI and showed
+  the wrong app id; both are corrected.
 - **DEPS-JAN — fourteen dependency updates brought in together.** PDF writing (reportlab 5.2.0) and PDF viewing
   (pdfjs-dist 6.5.438), mesh cutting (trimesh floor 5.2.6, already the locked version), eslint 10.17.0, ruff, pytest,
   PyYAML and DracoPy for the tests, three desktop crates, and three pinned build actions. The requirement files and the
