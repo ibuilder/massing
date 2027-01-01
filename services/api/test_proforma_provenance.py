@@ -85,13 +85,16 @@ npv = d["figures"]["returns.npv"]
 assert "discount_rate" in [x["path"] for x in npv["defaulted"]], npv
 assert npv["basis"] in ("defaulted", "mixed"), npv
 
-# NOI mixes supplied (rent, occ, opex) and defaulted (credit loss, other income, reserves).
+# NOI mixes supplied (rent, occ, opex) and defaulted (credit loss, other income, reserves, and
+# COMMERCIAL-OCC's two: a deal with no shop declares neither, which is exactly what `defaulted`
+# is for -- the engine substituted 0 and 1.0, so crediting this caller with them would be a lie.
 noi = d["figures"]["operations.stabilized_noi_annual"]
 assert noi["basis"] == "mixed", noi
-assert noi["declared_count"] == 3 and noi["defaulted_count"] == 3, noi
+assert noi["declared_count"] == 3 and noi["defaulted_count"] == 5, noi
 assert {x["path"] for x in noi["defaulted"]} == {
     "operations.credit_loss_pct", "operations.other_income_annual",
-    "operations.reserves_annual"}, noi["defaulted"]
+    "operations.reserves_annual",
+    "operations.commercial_income_annual", "operations.commercial_occ"}, noi["defaulted"]
 
 # An explicit None counts as ABSENT — the engine substitutes, so the number is the engine's and
 # crediting the caller with it would be a provenance lie.
@@ -151,7 +154,11 @@ with TestClient(app) as c:
 print(f"PROFORMA PROVENANCE (R24-TRACE-UI (2)) OK - {d['figure_count']} headline figures each report "
       f"which assumptions were DECLARED by the caller and which the engine DEFAULTED; the sparse deal "
       f"leaves {d['defaulted_input_count']} inputs defaulted and the fully-specified one "
-      f"{d_full['defaulted_input_count']}. NOI is correctly 'mixed' (3 declared / 3 defaulted) and an "
+      f"{d_full['defaulted_input_count']}. NOI is correctly 'mixed' "
+      # DERIVED, not retyped: this line said "3 declared / 3 defaulted" and stayed saying it when
+      # COMMERCIAL-OCC made it 3/5 -- the assertions above went red and the sentence reporting them
+      # did not, which is the narrative-copy-of-a-gated-number failure CLAUDE.md keeps paying for.
+      f"({noi['declared_count']} declared / {noi['defaulted_count']} defaulted) and an "
       f"explicit None counts as absent, since the engine substitutes. The map is completeness-checked "
       f"BOTH ways against solve()'s own output, so a new figure cannot go underived and a removed one "
       f"cannot linger. No figure carries an element link: the proforma holds no GlobalId, so a terminus "

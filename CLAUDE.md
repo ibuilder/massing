@@ -72,8 +72,31 @@ Phase 0 smoke tests → 1 conversion → 2 large-model → 3 viewer/tools → 4 
   | pyhanko | 0.35.2 | **0.35.2** ✓ | 0.35.1 |
 
   **109 lock pins, 0 version mismatches.** Verified by comparing every pin against `pip list`, not by
-  reading the installer's "Successfully installed". Full suite: **640/641 on 3.12**, the one failure
+  reading the installer's "Successfully installed".
+
+  **RE-MEASURED 2026-12-31: 118 pins, and FIVE now mismatch** — `anthropic` (lock 1.6.0 / installed
+  1.2.0), `boto3` and `botocore` (1.43.97 / 1.43.75), `lxml` (6.2.1 / 6.1.1), `pyarrow` (26.0.1 /
+  25.0.0). **SIX, re-measured the same day after merging PY-313** — that change moved `manifold3d`
+  3.5.3 → 3.5.5 in the lock, and the venv still holds 3.5.3, i.e. *below the 3.5.4 floor the PY-313
+  note three lines up states a 3.12 venv needs*. It is recorded here rather than folded into the five
+  because its cause is different in kind: the other five drifted by the venv standing still, this one
+  by the LOCK moving. *A count of mismatches does not distinguish the two, and only one of them is
+  fixed by reinstalling.* The suite below ran on 3.5.3 and passed, so the floor is a floor for
+  something these tests do not reach. The line above is kept as the dated measurement it was, not corrected in place: the claim
+  "0 version mismatches" was true on 2026-08-27 and the drift since is the finding, so overwriting
+  the old number would delete the evidence that this venv drifts. *A verification is a statement
+  about a moment, and a moment does not get edited.* What follows for a reader: a local green is
+  still worth having, but on six packages it is no longer measuring the versions CI runs — and all
+  six moved in the direction of the venv lagging the lock, which is what `pip install` without
+  `--require-hashes` does when a transitive resolution finds an installed version acceptable.
+  Re-measure by comparing every pin against `pip list`; the count 118 came from
+  `grep -cE "^[a-zA-Z0-9_.-]+==" requirements.lock`. Full suite: **640/641 on 3.12**, the one failure
   being an unrelated lane's uncommitted work-in-progress, which fails identically on the old venv.
+  *(**771/772 on 2026-12-31**, this branch's tree. The one failure was `test_schema_strictness`, and
+  it was a correct finding about work in this very session — a new response model with no `extra`
+  policy. Recorded because the shape matters: the count that moved was 43 → 44, and the message
+  beside it printed six names under the label "New since baseline" that were **the first six
+  alphabetically**, none of them the culprit. The gate stored a count and described it as a set.)*
 
   **WHY IT HAD DRIFTED — not "nobody installed 3.12".** `requirements.lock` **cannot be installed on
   Windows at all**, on any Python version, and this is structural rather than an oversight:
@@ -488,6 +511,69 @@ where `apps/web/src/proforma/rentRollQuality.test.ts` and
 `apps/web/src/proforma/covenantCard.test.ts` assert the coverage is *rendered*. Written down rather
 than discovered later, because a gate whose reach is assumed is the thing these eighteen entries are
 about.
+
+**A nineteenth joined them on 2026-12-31: `services/api/test_audit_empty_guard.py`** — does the npm
+advisory gate know the difference between *nothing to report* and *nobody answered*?
+`scripts/audit_npm_gate.py` exists because an earlier scan reported success over a HIGH, and its own
+docstring says a crash "must NOT read as clean". It guarded the two shapes where the ANSWER IS
+MISSING — a report that does not parse, a report with no `vulnerabilities` key — and believed the one
+where the answer is **present and empty**, which reads byte-for-byte like a clean tree. That is the
+shape that shipped. Measured on PR #625, same lockfile, same `added 621 packages, and audited 623
+packages`, **28 minutes apart**: job 164189198809 → *"3 moderate severity vulnerabilities"*, gate
+red; job 164201573446 → *"found 0 vulnerabilities"*, gate green, printing **"OK — no fixable npm
+advisory outside the exemption list (0 unfixed, 0 exempt)."** The advisories had not been withdrawn —
+audited locally four consecutive times afterwards, the same tree reported the same 4 vulnerable
+packages every time. **A security gate that reads "nobody answered" as "nothing to report" is worse
+than no gate, because its green is what a release is cut on** — and it fails quiet in the one
+direction that matters: a transient red costs a re-run, a transient green costs the audit.
+**The obvious precondition would NOT have caught it, which is the finding.** "Did the audit examine
+the tree we expected?" passes: npm audited all 623 packages in BOTH runs *and said so*. The
+population was right and the VERDICT over it was empty — *a precondition on the input cannot see a
+service that answered about the right input and answered wrongly.* So the evidence has to come from
+outside the report: a canary lockfile pinning `minimist@1.2.0`, which must still be seen as
+vulnerable before silence about our own tree is believed. It is consulted ONLY for an empty report,
+because a non-empty one is self-evidencing — and that arm is mutation-proved too, since inverting it
+would put a second registry call on every red run and let a canary outage mask real findings.
+**And fixing it surfaced the FOURTH instance of a sentence `.github/workflows/security.yml`'s own
+header states three times** — *"a scope that excludes its own subject is not a smaller check, it is
+no check"*. Its paths filters list `requirements*.lock`, the npm manifests and `.gitleaksignore`,
+each an INPUT the workflow reads. They did not list `scripts/audit_npm_gate.py` or
+`scripts/audit_lock_gate.py`, which are not inputs — **they are the gates**. So an edit that narrowed,
+weakened or broke the logic that fails this build could not trigger the build it fails, and such a PR
+shows *no scan at all* rather than a red one. *An absent scan and a passing scan are the same colour
+on a PR page.* Both lists now cover them, asserted by a new arm of
+`services/api/test_lock_advisories.py` rather than left as the comment above them — the file was
+already asserting exactly this property over every population but the gates themselves.
+
+**A twentieth joined them on 2026-12-31: `services/api/test_attach_sealed.py`** — can the file somebody
+attached to an issue be fetched back? A site photo or marked-up PDF on an RFI, punch item or clash
+was **write-only in production**: `Attachment` has no `project_id` column, so
+`getattr(a, "project_id", None)` was a constant `None` and both download guards took their
+`pid is None` branch and refused everybody — measured at **403** against a user the server itself
+reports as `'admin'`. **Three things hid one defect, and they fail in different directions.**
+(1) The `getattr` DEFAULT: `a.project_id` raises `AttributeError` on the first request, so this
+would have been found the day it shipped — *`getattr(obj, "attr", None)` against a model that lacks
+`attr` is not a lenient read, it is a constant, and it converts a loud failure into a silent
+permanent refusal.* (2) `AEC_RBAC` is unset in the suite and set in production, so every existing
+test short-circuited the guard at its first clause: **a guard asserted only in the configuration
+where it does nothing.** (3) `services/api/test_route_reachability.py` could see neither route.
+**And the same expression one file away is CORRECT**, because `RecordAttachment` does carry the
+column — its comment says it gates *"like bim.py's attachment download"*, so the pattern was copied
+FROM the broken site TO one the model happens to make sound. *A copied guard carries its
+correctness from the model it was written against, not from the line it resembles*, which is why
+the gate asserts the two models' asymmetry outright rather than trusting either site to look right.
+**Wiring the door then marked an UNRELATED route as reachable, and the ratchet asked for the
+correct entry to be deleted.** One literal — `/attachments/${aid}/signed-url`, in a file about BCF
+topics — made the shared leaf `signed-url` read as called, which vouched for
+`/projects/{pid}/model.frag/signed-url` in another router, a route the viewer has never called
+because it streams the fragment directly with an auth header. `probe_is_built` is not fooled (its
+probe is genuinely absent); **the leaf test is, and the leaf test is what decides.** *Adding a
+caller is not a monotonic improvement to a reachability audit: it can retire a correct finding
+somewhere else.* It is recorded in `LEAF_COLLISION_BLIND` as the first entry there caused by a
+change in the APP rather than a change in the RULE — and the frozen reason beside the other entry,
+"SIGNED-URL HANDOFFS — fetched by a redirect or an `<a href>`", was false for it all along:
+nothing fetched it at all. *A frozen reason is a claim, and a plausible one is the kind nobody
+re-checks.*
 
 "Cite a gate only after `git ls-files` confirms it" is itself a rule held as prose, so it is now
 `services/api/test_claude_md_gates.py`: every backticked code file named here, in

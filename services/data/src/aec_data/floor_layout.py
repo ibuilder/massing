@@ -167,9 +167,14 @@ def unit_area(u: dict) -> float:
 
 
 def plan_floors(metrics: dict, *, core: bool = False, lat_core: dict | None = None,
-                core_wall: float = 0.0, walkup: bool = False, compact: bool = False) -> list[dict[str, Any]]:
+                core_wall: float = 0.0, walkup: bool = False, compact: bool = False,
+                ground_use: str = "") -> list[dict[str, Any]]:
     """A plan per floor for the whole program. The program's units are shared so every one of them
-    is asked for (32 over 5 floors is 7/7/6/6/6, not 6 on each)."""
+    is asked for (32 over 5 floors is 7/7/6/6/6, not 6 on each).
+
+    With `ground_use` set, floor 0 is a shop, cafe or office instead of apartments, and the program is
+    shared over the floors ABOVE it — so the unit count the proforma prices is the count the model
+    draws, which is the whole reason this module exists."""
     floors, program = int(metrics["floors"]), int(metrics.get("units") or 0)
     target = float(metrics.get("net_sellable_m2") or 0) / program if program else 0.0
     if walkup:
@@ -179,6 +184,21 @@ def plan_floors(metrics: dict, *, core: bool = False, lat_core: dict | None = No
         from . import compact_layout
         return compact_layout.plan_floors(metrics, program, target)
     fw, fd = float(metrics["plate_w"]), float(metrics["plate_d"])
+    if ground_use:
+        from . import ground_layout
+        if ground_layout.problem(fw, fd, ground_use) or floors < 2:
+            return []                      # the caller asked for a use this building cannot hold
+        above = [plan_floor(fw, fd, n, core=core, lat_core=lat_core, core_wall=core_wall,
+                            target_unit_m2=target) for n in _split(program, floors - 1)]
+        # `with_ground_rooms` is deliberately NOT applied on this path, and applying it would change
+        # nothing: it works by converting a front APARTMENT into a lobby plus a meter room, and
+        # `plan_ground` returns `units: []`, so its own guard hands the plan back untouched. Measured
+        # against the module, not assumed. The consequence is worth naming rather than hiding -- a
+        # street-level shop floor carries NO meter room, while an ordinary ground floor now does. The
+        # shop plan has its own lobby and a stockroom, so nothing is misplaced; the gear simply has
+        # nowhere declared to go on that floor.
+        return [ground_layout.plan_ground(fw, fd, use=ground_use, lat_core=lat_core,
+                                          core_wall=core_wall), *above]
     plans = [plan_floor(fw, fd, n, core=core, lat_core=lat_core, core_wall=core_wall, target_unit_m2=target)
              for n in _split(program, floors)]
     if metrics.get("ground_rooms") and core:
@@ -193,9 +213,13 @@ def uses_corridor(unit_layout: str, core: bool) -> bool:
 
 
 def reconcile_units(metrics: dict, *, units: bool, unit_layout: str = "grid", core: bool = False,
-                    lat_core: dict | None = None) -> dict:
+                    lat_core: dict | None = None, ground_use: str = "") -> dict:
     """Set ``metrics['units']`` to what the model will draw, keeping the zoning-math figure beside it
-    as ``units_program``. No-op when the caller is not subdividing floors into units."""
+    as ``units_program``. No-op when the caller is not subdividing floors into units.
+
+    With a shop at street level this also records ``commercial_m2`` — the floor area the ground floor
+    gives to the shop and its stockroom — because the proforma prices the commercial area and the
+    apartments separately and BOTH have to be the areas the model draws, not the ones asked for."""
     if not units or not int(metrics.get("units") or 0):
         return metrics
     program = int(metrics["units"])
@@ -203,9 +227,13 @@ def reconcile_units(metrics: dict, *, units: bool, unit_layout: str = "grid", co
     if uses_corridor(unit_layout, core):
         lat = lat_core or {}
         plans = plan_floors(metrics, core=core, lat_core=lat, core_wall=float(lat.get("wall_mm") or 0) / 1000,
-                            walkup=unit_layout == "walkup", compact=unit_layout == "compact")
+                            walkup=unit_layout == "walkup", compact=unit_layout == "compact",
+                            ground_use=ground_use)
         placed = [u for p in plans for u in p["units"]]
         drawn, area = len(placed), sum(unit_area(u) for u in placed)
+        if plans and plans[0].get("ground_use"):
+            metrics["commercial_m2"] = plans[0]["commercial_m2"]
+            metrics["ground_use"] = plans[0]["ground_use"]
     metrics["units_program"], metrics["units"] = program, drawn
     if drawn and area:
         metrics["avg_unit_drawn_m2"] = round(area / drawn, 1)
@@ -232,6 +260,9 @@ def outline(fw: float, fd: float, plan: dict[str, Any]) -> dict[str, Any]:
     if plan.get("walkup"):
         from . import walkup_layout
         return walkup_layout.outline(fw, fd, plan)
+    if plan.get("ground_use"):
+        from . import ground_layout
+        return ground_layout.outline(fw, fd, plan)
     if plan.get("compact"):
         from . import compact_layout
         return compact_layout.outline(fw, fd, plan)

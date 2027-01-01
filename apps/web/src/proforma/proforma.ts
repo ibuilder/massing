@@ -47,7 +47,11 @@ const DEFAULT = {
   ],
   debt: { ltc: 0.65, rate: 0.085, points: 0.01, funding: "equity_first", max_ltv: null as number | null, min_dscr: null as number | null },
   equity: { lp_pct: 0.9, gp_pct: 0.1 },
-  operations: { potential_rent_annual: 3_600_000, other_income_annual: 120_000, opex_annual: 1_300_000, reserves_annual: 0, stabilized_occ: 0.94, credit_loss_pct: 0.02 },
+  // COMMERCIAL-OCC: `commercial_income_annual` is ground-floor BASE RENT and takes `commercial_occ`,
+  // its own occupancy — it must not ride the residential lease-up curve or `stabilized_occ`, which a
+  // shop on a ten-year lease has nothing to do with. `other_income_annual` stays ancillary (parking,
+  // laundry, storage) and does still follow residents.
+  operations: { potential_rent_annual: 3_600_000, other_income_annual: 120_000, opex_annual: 1_300_000, reserves_annual: 0, stabilized_occ: 0.94, credit_loss_pct: 0.02, commercial_income_annual: 0, commercial_occ: 1 },
   exit: { exit_cap: 0.055, selling_cost_pct: 0.02 },
   waterfall: { pref_rate: 0.08, style: "american", clawback: false, tiers: [{ hurdle: 0.12, lp: 0.8, gp: 0.2 }, { hurdle: 0.18, lp: 0.7, gp: 0.3 }, { hurdle: null, lp: 0.6, gp: 0.4 }] },
   discount_rate: 0.1,
@@ -68,6 +72,11 @@ const FIELDS: Field[] = [
   ["OpEx / yr", "operations.opex_annual", "money"],
   ["Reserves / yr", "operations.reserves_annual", "money"],
   ["Stab. occ", "operations.stabilized_occ", "pct"],
+  // Editable because GROUND-USE SEEDS them from the drawn model, and a seeded assumption nobody can
+  // override is the read-but-never-written shape this repo keeps closing. (`other_income_annual` is
+  // still absent from this list — a pre-existing gap, left alone on purpose: one correction at a time.)
+  ["Retail rent / yr", "operations.commercial_income_annual", "money"],
+  ["Retail occ", "operations.commercial_occ", "pct"],
   ["Exit cap", "exit.exit_cap", "pct"],
   ["LP / GP", "equity.lp_pct", "pct"],
   ["Pref", "waterfall.pref_rate", "pct"],

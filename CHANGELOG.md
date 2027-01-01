@@ -6,6 +6,82 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 
 ## Unreleased
 
+### START-SHOP-BASIS
+
+A scheme with a street-level shop showed the rent it would earn and never said where that number
+came from. It is $38 a square foot a year — a default, on every square foot, from the day the doors
+open — and a real lease usually has a rent-free fit-out period and some empty months. The option now
+says so, in the same units as the area beside it, so you can see the assumption and change it.
+
+### PHOTO-WINDOW
+
+The site-photo timeline compares the earliest and latest photo of each place on a job. It said it
+read the whole Photo Library, and it read the oldest 200 records. Past that, the photo it called
+"latest" was the 200th-oldest, the newest photos never appeared at all, and the line underneath
+counted that page as if it were the register.
+
+It now reads the register a page at a time. Where a job has more photos than the card will read in
+one go, it says so in its first sentence instead of quietly showing you part of the job.
+
+### START-SHOP-DEAD — asking for a street-level shop on the start page never worked
+
+**Fixed: you can now actually order a building with a shop, cafe or office at street level.** The
+feature was built and the start page offered it, but asking for one answered nothing on every lot we
+measured — eight out of eight, either with a confusing refusal or an error. The same lots without a
+shop each returned three buildings.
+
+Two separate causes, both now fixed:
+
+- The page tries several shapes and picks the best three. A shop needs a taller ground floor, so the
+  *shortest* shape it tries no longer fits a shop plus apartments — and that one shape's refusal was
+  being returned for the whole request. So you could ask for a seven-storey building and be told a
+  shop "needs at least two floors". Shapes that cannot take a shop are now simply not offered. If no
+  shape can, you still get told why rather than an empty page.
+- With a shop on the ground floor there are no apartments there, and the drains coming down from the
+  flats above had nothing to connect to, which stopped the building services being worked out at all.
+  They now run straight down through the shop to the sewer, which is how it is actually plumbed.
+
+### GROUND-SILENT — asking for a shop took the apartments and added no shop rent
+
+**Fixed: on the default request, adding a street-level shop made the deal worse for no reason.** The
+zoning math gives the whole ground floor to the shop and takes those apartments out of the program.
+That happened on every path, but the shop's rent was only ever worked out when a full floor plan was
+being drawn — so on a plain massing run the apartments went and nothing replaced them. On a 30 x 30 m
+lot that was five apartments and just under a point of yield, with no error and nothing on screen
+saying a shop had been left unpriced.
+
+The starter pro forma now says which of three things happened: the shop was priced, on the leasable
+area and at the rate used; or the ground floor was given up for a shop that no plan has drawn yet, so
+its rent is missing and the return is understated — with what to do about it; or no shop was asked
+for. The rent is still only charged on the floor area a tenant could lease: the whole ground floor is
+a third larger again, and its lobby, core and stair are not rentable.
+
+**Changed:** "a retail at street level needs at least two floors" now reads "a shop at street level…"
+— and "an office", correctly, for an office.
+
+### ORDER-TIE — a register page could show a row twice, or never
+
+**Fixed: records created in the same instant could repeat or vanish between pages.** A register's rows
+were put in order by the time they were created, which is not unique — a bulk import stamps a whole
+batch with one time — so two rows created together had no defined order and could swap places between
+one page and the next. The order now ends on the record's own id, which is unique, so every page is a
+clean slice of the whole. This mattered most where the server reads a register right through, page by
+page: the check that stops a preventive-maintenance job being raised twice reads work orders that way.
+
+### ATTACH-SEALED — photos and drawings on an issue
+
+**Fixed: a file attached to an RFI, punch item or clash could never be opened again.** Uploading worked; every attempt to
+download it was refused, including for the project's own administrator. The check asked the file which project it belonged
+to, and a topic file does not carry one — it belongs to a project through its issue. It is now resolved that way, so the
+people on the project can open what they attached.
+
+**Added:** an issue's files are now listed in the panel that opens when you click its card, newest first, with the size,
+the kind and the date; you can attach a photo, drawing or PDF there and open any of them. Where an issue has more files
+than one page holds, the list says how many there are in total rather than showing the page's length as the count.
+
+**Changed:** the files on an issue now come back newest-first and capped, with the issue's real total beside them. They
+previously came back in no particular order and without a limit, so the same issue could list its photos differently on
+two requests.
 ### LOT-STALE — a second lot no longer borrows the first one's zoning
 
 **Fixed:** in **Generate from zoning**, looking up a New York lot with no usable floor area ratio left the form's starting 3.0, or
@@ -75,6 +151,49 @@ away the study, floor plans and pro forma, and sells the IFC model, engineering 
 - The bought package is kept, so the buyer always gets the same model. A lost link can be mailed again.
 - Setup steps are in `docs/deploy.md`.
 
+### GROUND-USE — a ground-floor shop now earns its rent whatever the flats above are doing
+
+**Fixed: the shop's rent was reduced in proportion to how many apartments were empty.** A retail tenant signs a lease
+and pays from their own rent commencement date; they do not pay less because a flat upstairs is between tenants, and they
+do not take a year to move in because the apartments do. The pro forma was treating the shop's rent as though it did
+both — docking it by the residential vacancy allowance, and ramping it up slowly along the apartment lease-up curve.
+- On a 5,000 sq ft shop at $45/sq ft this understated the first year's net operating income by **$110,438**, the
+  stabilized figure by **$13,500 a year** — about **$245,000** of value at a 5.5% cap rate — and the equity return by
+  **41 basis points**. The effect ran through the debt sizing, the sale price and the lender's income statement.
+- A deal with no commercial space is completely unaffected: every number is unchanged.
+- **Your numbers will go up if you have a shop, cafe or office at street level.** This is a correction, not a change of
+  assumption: the earlier figures were too low.
+
+**Added: retail rent and retail occupancy are now yours to set.** They are seeded from the drawn floor area and appear
+beside the other assumptions, so a landlord letting four suites rather than one can lower the occupancy, and anyone
+can override the rent. Ground-floor rent is also reported on its own line in the income statement, so a lender can see
+what share of income is retail.
+
+**Unchanged: "other income" still means parking, laundry and storage**, and still rises and falls with how many flats
+are let — empty flats rent no parking bays. Only base rent on a commercial lease moved.
+
+### CMMS-OPS — maintenance work orders stop duplicating as the building ages
+
+**Fixed: after a few years of work orders, every PM schedule got a duplicate work order on every run.**
+"Generate PM work orders" is meant to skip a schedule that already has an open one against it. To
+decide that, it read the work-order register with a limit — and a limited read returns the OLDEST
+rows, while the open work orders it was looking for are always the newest. On a young building they
+all fit inside the limit and it worked. Once a building passes about ten thousand work orders — a few
+hundred pieces of equipment on monthly maintenance gets there inside two years — it stopped finding
+any of them, so every active schedule looked due and got a second work order, every single run, with
+its next due date pushed out each time. It now reads every open preventive work order, however long
+the register is. The same limit meant that past a thousand active schedules the newest equipment was
+never put on maintenance at all.
+
+**Fixed: the maintenance figures were the oldest slice of the job, labelled as the whole of it.**
+Total, open, overdue and completed counted only the work orders inside that same limit, and printed
+the number as the total. They are counted in the database now, so they cannot be cut short. PM
+compliance and mean time to repair cannot be counted that way — each one compares two dates on the
+same work order — so they are measured over the most recent work orders and **the screen now says how
+many that was**, and warns when the register is longer than the window. Old work orders are the ones
+most likely to be closed, so the old figures were not merely approximate: they understated how much
+work is open and measured compliance against history.
+
 ### START-PROD — the start page behind a real front door
 
 **Fixed: every visitor counted as one visitor behind a proxy.** The per-address limits and the login lockout read the address
@@ -110,6 +229,376 @@ they land. Frames get about 1% heavier.
 
 **Changed: the website and README** now say what the start page draws beyond the floor plan.
 
+### TARGETED-RUN — two defects a full suite found and eight green gates did not
+
+**CI red on the PHOTO-PIN work, twice, for two defects of my own, and both were invisible to the way
+I had been checking.** I ran the gates I knew about — eight of them, all green, named individually in
+the commit message — and treated that as verification. *A targeted run is a claim about which tests
+are relevant, and the claim is made by the person least able to check it.* The full web suite
+(378 files, 5084 tests, ~2 minutes) found both in one pass.
+
+**1. The marker convention is a REGEX, and two gates read it differently.** `roadmapStale.test.ts`
+matches `/^\s*[-*] (?:(✅|◧|🟡|⭐) )?\*\*(CODE)/` — the status glyph must sit **before** the bolded
+code. I wrote `- **PHOTO-PIN** ◧ …`, with the glyph after it. `roadmapSelfConsistent.test.ts` tests
+`head.includes("✅")` and `/◧|🟡/.test(head)`, position-independently, so **it passed** — and I read
+that pass as evidence the marker was right. It was evidence that one of two gates could see it.
+*Two checks on one convention, one strict and one lenient, and the lenient one answering first is
+indistinguishable from the convention being satisfied.* The first CI failure was the earlier,
+docs-only commit saying "THE PINNING HALF IS ALREADY SHIPPED" with **no** marker at all, which was
+simply correct of the gate and wrong of me: an item whose body says a half shipped must carry `◧`.
+The bullet now also NAMES the module, which is what `◧` is documented to require and what I had left
+to the body.
+
+**2. I wrote the DEADFIELD-INLINE defect directly beneath a CHANGELOG entry citing it.** The new
+client method declared its response shape **inline** —
+`this.json<{ module: string; counts: …; records: number; attachments: number }>(…)` — which is
+outside the named population every declaration-based audit derives from, so those four fields are
+invisible to the dead-field, respelled-shape and schema-agreement checks at once.
+`deadFieldTyped.test.ts` is a ratchet and caught it as 5748 → 5752, with the remedy in its own
+failure message: *declare it as a named interface instead*. It is `AttachmentCounts` in
+`apps/web/src/api/types.ts` now, so the ratchet is unmoved rather than raised. *Knowing a lesson and
+citing a lesson are not the same as applying it — the entry above this one quotes RESPELLED-SHAPE by
+name in a paragraph about a shape I had just re-spelled.*
+
+**3. And a THIRD, found only when the 25-minute backend suite finished — after two pushes.**
+`test_schema_types_agree` reported the new route *served but undeclared*: the committed
+`apps/web/src/api/schema.d.ts` described a server without it. Regenerating added 74 lines. That gate
+lives in `services/api/` and polices a file in `apps/web/`, so neither the web suite nor any gate I
+had thought to name could see it — the question it asks is *does the committed client agree with the
+server this branch runs*, and only the server can answer.
+
+**The three failures have one root, and it is not carelessness about tests.** Adding a ROUTE obliges
+four things beyond the route and its own test, each enforced by a different gate in a different
+place:
+
+| obligation | gate | where it lives |
+|---|---|---|
+| a client caller exists | `test_route_reachability` | `services/api/` |
+| registered before any catch-all that would swallow it | `test_route_shadow` | `services/api/` |
+| the committed client types describe it | `test_schema_types_agree` | `services/api/`, about `apps/web/` |
+| its response shape is a NAMED interface | `deadFieldTyped.test.ts` | `apps/web/` |
+
+I satisfied the first two deliberately and tripped the other two. *A checklist held in the head is
+the thing these gates exist because nobody can hold.*
+
+**What changes.** The full web suite (~2 min) runs before a push touching the roadmap or the API
+client. And a change that ADDS A ROUTE waits for the backend suite — all twenty-five minutes of it —
+because `schema_types_agree` is reachable no other way, and the cost of not waiting was measured
+here at two red CI runs and three commits to land one feature.
+
+### PHOTO-PIN compare — one place, two dates, and a count route the register never had
+
+**The remaining half of PHOTO-PIN ships**: a photo timeline that pairs the earliest and latest dated
+photo of the same place, on the Schedule panel beside the CV bridge. Both read the site-photo stream —
+the bridge turns one photo into a percent, this turns two into a before/after.
+
+**The design decision was not the grouping, it was where the EVIDENCE comes from.** A card needs to
+know which records carry an image. The register LIST route carries no attachments; the single-record
+route does. So the natural build is a bounded fan-out over the rows the card means to show — and
+every coverage number it then prints is a verdict over whatever that fan-out happened to reach,
+which is the defect class this repository has eighteen gates about. Widening the list row to carry
+the count was refused: `list_records` has 274 call sites and COURT-SPLIT is the record of what
+widening that row costs. So the fact got its own narrow door —
+`GET /projects/{pid}/modules/{key}/attachment-counts`, one `GROUP BY`, the same `project_id` +
+`module` predicates `list_attachments` states its reasons for — and the card fetches the WHOLE
+register in two calls. Records with no attachment are **absent** from the map rather than present as
+0: the caller knows its own record set, and enumerating the zeros states the same thing twice.
+
+**That route's correctness is its POSITION in the file, and nothing else.** It is a literal path
+sitting under `/projects/{pid}/modules/{key}/{rid}`. Starlette matches the first route whose regex
+accepts the path, so registered below that catch-all it never runs: `get_record` answers, with 404
+*"record not found"* — which on a counts endpoint reads exactly like *"this register has no
+attachments"*. The first assertion in `services/api/test_attachments.py` is therefore the STATUS, not
+the numbers. Verified by mutation: moving the registration below `/{rid}` reds that test with the
+literal 404, **and** reds `services/api/test_route_shadow.py`, which names the collision from an
+unrelated derivation. Two independent gates on one mistake.
+
+**Three distinctions the reader refuses to flatten**, each with a test in
+`apps/web/src/portal/panels/photoTimeline.test.ts`:
+
+- A linked `location_loc` is an **identity**; a typed free-text `location` is a **guess**. Both are
+  usable, the guess is normalised (case, runs of whitespace) and used as a fallback, and the row says
+  which one it is rather than presenting them as the same claim.
+- A shared `anchor` is **not** comparability. Grouping two photos by proximity needs a declared
+  tolerance, and nobody has chosen one — so the anchor is carried for display and never used to decide
+  that two shots are of the same place. *An invented tolerance is a number that looks measured.*
+- *Photographed once* is not *nothing changed* — and it is also not *nothing here is a photo at all*.
+  A place whose only record carries no image has **zero** usable shots, which is a third answer and
+  gets a third sentence.
+
+**The third of those was found by a failing test, and the fixture was what was wrong.** The assertion
+expected the *photographed once* message for a place whose single record had no image — so the code
+correctly fell past that arm into the generic one, and the test read as a logic bug. Fixing the
+fixture then showed the message itself was too thin: *"photographed once"* over a place holding four
+more records that happen to carry no image reads as *nobody went back*, when what happened is that
+somebody did and the pictures never arrived. The remainder is now named. *A wrong fixture exercises
+the wrong branch and indicts the right code.*
+
+**A fourth distinction was nearly shipped broken, in the caption rather than the code.** The
+truncation line first read *"Showing 8 of 23 comparable place(s), most recently photographed first"* —
+and `buildSeries` has never sorted by recency. It sorts by **shot count**, ties broken by place name.
+That is PREFIX-RANKED exactly: a truncated list whose rows were chosen before any ranking, with a
+caption telling the reader they were not — and it would have sent somebody looking at eight places
+believing they were the eight most active. The caption now says what the comparator does, and
+`apps/web/src/portal/panels/photoTimeline.test.ts` asserts the order the caption claims, so the two
+cannot drift apart. *A sentence about ordering is a claim, and an unasserted claim is the cheapest
+kind to get wrong — this one was written and corrected inside ten minutes, by reading the
+comparator instead of trusting what the caption had just asserted.*
+
+**And the reachability gate's reach is a property of the URL, not of the work.**
+`services/api/test_route_reachability.py` flagged the new route the moment it existed without a
+client caller — correctly, and usefully. It is the same gate that **cannot** see the BCF
+topic-attachment routes filed beside this item in the roadmap, because their last static segment,
+`attachments`, is shared with the module-record routes that do have callers. A distinct leaf is
+visible; a shared one is not. Nothing about the two findings differs except the spelling of the path.
+
+### PHOTO-PIN re-derived — the pinning half was already shipped one layer down
+
+`docs/roadmap.md` carried **PHOTO-PIN** as an (L) BIG-TICKET: *"photo/360 pinning to plan locations
++ timeline compare"*, parked on which big-ticket track to open. Re-deriving whether that parking
+decision was still open — the discipline three neighbouring items already paid to learn — found the
+pinning half **built and reachable**:
+
+* `services/api/modules/photo/module.json` is the *Photo Library* register (`ref_prefix` PH,
+  `title_field` caption) and declares **`"pinnable": true`**, so a photo record carries an anchor.
+* `apps/web/src/pins/pins.ts` projects every anchored record to screen space each frame — its own
+  docstring says a pin is *"any record with a 3D anchor + element GUID(s)"*, topics **and** module
+  records.
+* `apps/web/src/field/field.ts` captures "Progress photo" straight into that module, and
+  `apps/web/src/api/client.ts::attachmentUrl` already builds its thumbnails.
+* The register also carries a free `location` field **and** a `location_loc` reference to the
+  `location` module.
+
+So the item is **S–M, not L**, and what remains is **timeline compare** — one place, two dates, side
+by side — plus 360 imagery. The data for it exists already: dated records, dated attachments, a
+shared anchor. *A decision can be parked at the layer that cannot take it, while the layer that
+could has already taken it* — the fourth BIG-TICKET item to leave that list for this reason.
+
+**The measurement corrected the finding twice, and both corrections are the point.**
+
+First, the obvious probe was wrong. Asking whether `photo` was a registered module by grepping
+`modules_registry.py` returned "not in registry" — **and returned the same for `punchlist` and
+`observation`**, which are obviously real. The catalog is data-driven: 139 directories under
+`services/api/modules/`, which that Python file only loads. Probing all three rather than the one
+under suspicion is what caught it; probing `photo` alone would have produced a confident, false
+finding that the field app posts every progress photo to a module that does not exist. *A wrong
+question returns a confident answer, and a negative result is the easiest kind to believe.*
+
+Second, a **separate** and still-open finding came out of the same sweep, filed rather than fixed
+because fixing it would build the wrong door. The BCF `Attachment` table — `kind="photo"`, a
+`storage_key`, a `created_at`, hanging off a `Topic` with `anchor {x,y,z}` — has four server routes
+in `services/api/src/aec_api/routers/bim.py` (add, list, download, signed-url) and **no web caller
+at all**: `apps/web/src/api/topics.ts` has `createTopic`, `viewpoints`, `topicTimeline`,
+`topicComments` and `pins`, and no attachments method. Both paths appear in `apps/web/src` only
+inside the generated `apps/web/src/api/schema.d.ts`, which is a claim about the *server*. Worse,
+`services/api/src/aec_api/topic_lifecycle.py` renders `attachment.create` as a timeline event — so
+**a pin's history says a photo was added and nothing can show the photo.**
+
+`services/api/test_route_reachability.py` cannot see it, and the reason is structural rather than an
+oversight: its documented rule flags a route only when *"the last static segment of its path appears
+nowhere in the web source"*, and that leaf is `attachments` — which appears, because the **module-record**
+attachment routes have two real callers in `apps/web/src/api/modules.ts`. *A leaf shared by two
+different tables' routes reports the uncalled one as called on the strength of the other's callers.*
+Not fixed here: the module path already serves photos-at-pins, so wiring the BCF one is duplicate
+plumbing until something needs BCF round-trip of photo attachments specifically.
+
+### MARKER-WORDED — the same staleness spelled in words, and why the rule stays narrow
+
+Pulling MARKER-OFFLINE's thread found **RMW-LOCKBOUND**, whose entry's own parenthetical reads
+*"opened 2026-09-14, **CLOSED 2026-09-24**. Gated by `services/api/test_pid_lock_bound.py`"* — with no
+✅ anywhere. `marked_open` therefore still called it open, and the gate it cites passes (verified:
+exit 0, `the acquisition sets a lock timeout at all`). A third finished item on the open list, in a
+spelling the new check cannot see. *A defect the analyser cannot spell is invisible to it and reads
+exactly like an absent one.* It now carries ✅ on its heading line.
+
+**The obvious widening — accept CLOSED/SHIPPED/COMPLETE as closure too — was measured and REFUSED.**
+Twelve open-marked entries have a doneness word in their heading paragraph, and **one** of the twelve
+is genuine:
+
+| what the paragraph says | items | genuine? |
+|---|---|---|
+| `CLOSED 2026-09-24`, gate cited | RMW-LOCKBOUND | **yes** |
+| `①②③④⑤ shipped`, `money half CLOSED`, `②–⓾ … have shipped`, slices by version | R22-ENTITLEMENT · R43-MASSINGBILL-CORE · SCALE-SEAM · R24-FIELD-MODE · R24-REPORTS-BY-MOMENT · R39-DECOMP-VIEWER | no — part done, which is what ◧ and 🟡 mean |
+| the word in prose about something else | ROADMAP-TRIM ("most of this file is closed work") · DEAD-FIELD · CMMS-OPS | no |
+| not an item — a prose bullet the code shape matched | "A closed-access … paper" · ORPHANED | no |
+
+Eleven exemptions for one find, and *a rule that needs an exemption list is a rule whose population is
+wrong* — what VERDICT-COVERAGE paid to learn when coverage-ish WORDS returned 24 candidates of mostly
+unrelated senses. The distinction that makes the narrow rule sound: **✅ is a claim about the ITEM; a
+word is a claim about whatever sentence it sits in**, and most of these items really are part-built. So
+the gate keeps the marker rule and RMW-LOCKBOUND was corrected by hand.
+
+### DONE-WHEN-UNASKED — a gate line that said "its gate agrees" without asking the gate
+
+Found while checking whether RMW-LOCKBOUND was worth registering in `DONE_WHEN`, and it is not — which
+is how this surfaced. For an item the roadmap marks closed, the loop prints an unconditional `True`
+and `continue`s; `done()` is **never called**. The label nonetheless read *"{code} is closed in the
+roadmap and its gate agrees"*, with the gate's description printed beside it as detail. Seven lines a
+run asserting a measurement that had not happened — the move CLAUDE.md note 13 records about
+`cross_process_status()`, which reports the DIALECT and had its label narrowed to match.
+
+**Narrowed rather than strengthened, and the choice is measured.** Evaluating the predicate for closed
+items costs **30.6s** per run (timed: 13.3s + 9.6s + 5.2s + 1.4s + 0.7s + 0.4s across six distinct
+gates) and buys nothing, because all six are themselves in `run_tests.py`'s `TESTS` manifest — so work
+that regresses under a ✅ reds that gate directly in the same suite. *A check is worth its cost where
+it is the ONLY one*, and here it is the second. What this file uniquely sees is the other direction, an
+item still marked OPEN whose gate says the work is done, and that branch does run the predicate.
+
+### MARKER-OFFLINE — two finished items read as open work, in both parsers at once
+
+`docs/roadmap.md` carried **two conventions** for an item's status marker, and every reader
+understood only one. `test_roadmap_status.marked_open` matches a bullet up to the item code and asks
+whether that span holds a ✅, so a closure written *after* the code — on a continuation line, or later
+on the same line — is invisible. Two items shipped that way and had sat there since **2026-09-13**:
+
+| item | heading line | where the ✅ actually was |
+|---|---|---|
+| SYSTEM-COLUMN-PHANTOM | `- **SYSTEM-COLUMN-PHANTOM — …` | line 2: `— **✅ CLOSED 2026-09-13**, gated by …` |
+| COURT-SPLIT | `- **COURT-SPLIT — …` | line 2: `— **✅ CLOSED 2026-09-13**, gated by …` |
+
+Both read `marked_open=True` — **open work** — while their own entries, their lane-table cells and
+their shipped gates (`services/api/test_system_columns.py`,
+`services/api/test_court_primary.py`) all said CLOSED. This is the cost
+`services/api/test_gap_records.py` exists to stop and the direction it names as the expensive one:
+*a stale OPEN costs more than a stale CLOSED*, because the roadmap's ranking sends the next reader at
+finished work. It sent this one — they were found by walking the open list looking for something to
+build.
+
+**`apps/web/src/shell/roadmapLanes.test.ts` shares the blind spot line for line.** Its `itemCodes()`
+iterates lines and skips on `l.includes("✅")`, so the same two entries sat in its open population
+too; nothing went red because their lane cells carry `**CLOSED**` notes, which its stale-cell check
+accepts. The Python gate's docstring says it *mirrors* that file, and the mirroring included the bug —
+*two derivations that share a failure mode are one derivation*, the defect
+`services/api/test_schema_types_agree.py` names about its own parity check.
+
+**The repair is NOT a wider predicate, and the reason is this repository's own doctrine.** The
+all-negated verdict gate reads its marker "from the contiguous comment block above the key and nowhere
+else", because a marker further off "would let one declaration bless every later verdict"; the TS gate
+states flatly that *the item marker is the authority*. A ✅ deep in a 40-line entry would bless that
+entry's whole body. So the second convention is **forbidden rather than parsed** — the two entries now
+carry `- ✅ **CODE` like the other 99 closed-and-unarchived items, and both readers stay correct with
+neither one changed.
+
+The new check in `services/api/test_roadmap_status.py` reports any entry whose heading line lacks the
+marker while the entry declares one where no parser looks. Its looseness is deliberate and does **not**
+generalise: this predicate decides what to REPORT as a violation, so a false positive reds the build
+and somebody looks, where the same looseness inside `marked_open` would invent a closure and go quiet.
+*The direction a predicate fails in is what decides how loose it may be.*
+
+Proved by mutation, not by reading:
+
+- **the real pre-fix file** → exit 1, naming `SYSTEM-COLUMN-PHANTOM (L396)` and `COURT-SPLIT (L438)`.
+  The replay fixture is frozen inline rather than fetched with `git show`, because
+  `test_gap_records.py` paid for a proof-of-reach that worked locally and failed in CI's shallow
+  checkout.
+- **moving the ✅ onto the heading line** → silent, so it is the convention under test and not merely
+  a ✅ somewhere in the entry.
+- **deleting the paragraph walk's stop at the next heading** → exit 1, reporting `SPRINT`,
+  `PHOTO-PIN`, `CMMS-OPS`, `A2`. That is the exact false-positive set this check's own first draft
+  produced: bullets in the parked bands sit with no blank line between them, so the walk ran into the
+  *next* item's ✅. *A wrong question returns a confident number*, and that one came with four codes
+  attached, which reads as evidence — so the self-test names the walk, not the codes.
+- **the one-line form** (`— **✅ CLOSED**` trailing the code on the heading line) is covered too. It
+  measures **0** in the tree today, so covering it costs no exemption — the bound
+  `services/api/test_route_shadow.py` measured before widening its own probe.
+
+A precondition sits beside the verdict: the scan must have walked **more than 100** heading paragraphs
+(209 today). A heading regex that has stopped matching the file reports a clean tree in the same words
+as a clean tree.
+
+No new gate file: this is a marker-correctness question and `test_roadmap_status.py` already owns
+"does an item's marker agree with reality", so the check lands beside its LOOSE-vs-STRICT parity
+check rather than as a nineteenth entry in `CLAUDE.md`.
+
+### FOUND-EXACT — an exact float comparison on a value that is not reproducible
+
+`services/data/test_foundation_layout.py:173` asserted that adding a foundation changes nothing in the
+heated envelope, comparing two geometry-derived areas: `wall` with a 2% tolerance, but `window` and
+`door` with exact `==`. Those areas are summed from tessellated vertices, and `geomconf.geom_workers()`
+scales the tessellation worker count by how many geometry passes are running at that moment, so the
+same model does not give the same number twice. Measured over 8 worker counts on one unchanged
+20-floor model: `wall` comes back 24874.400000000165 at 1 worker and 24874.40000000017 at 2. `window`
+and `door` now get a `rel_tol` of 1e-9 -- four orders looser than the worst drift seen and seven
+tighter than the smallest real change the assert must catch.
+
+**The scope is stated honestly in the comment, because the measurement did not support the first
+explanation.** The same 8-count sweep left `window` and `door` byte-identical, so worker drift is a
+demonstrated hazard of the expression those two sit in, and *not* a demonstrated cause of the one real
+failure seen (under full-suite contention, never reproduced in eight standalone runs). That failure's
+cause remains unidentified. *A fix that removes a fragility class is worth having; a comment claiming
+it explains a run it cannot is the misdiagnosis these notes keep warning about.*
+
+The assert's message is the other half. It printed `(layout, a.wall, b.wall)` -- and `wall` was the one
+value that agreed, so the failure pointed at the wrong number and cost two wrong hypotheses before
+anyone looked at the right one. It now prints all three pairs. Teeth verified by mutation: dropping
+the bulkhead/parapet exclusion from `energy.envelope_areas` reds it with door 23.058 against 24.980.
+
+
+### NO-MKTEMP — a temp path asked for without being created
+
+CodeQL raised a HIGH on `services/data/test_ground_layout.py`: `tempfile.mktemp` returns a name and
+creates nothing, so anything may take that name before the open (`py/insecure-temporary-file`). Fixed
+to `os.path.join(tempfile.mkdtemp(prefix=...), ...)`, which creates a private directory first and
+leaves no window.
+
+**The finding is that the prose version of this rule had already failed.** Three files in the tree
+carried a comment saying to use `mkdtemp` and why — `services/api/src/aec_api/routers/bim.py`,
+`services/api/test_lod_proxy.py` and `services/api/test_stair_ramp.py`, two of them naming the CodeQL
+rule id — and the fourth file was written with `mktemp` anyway. A warning sitting beside the three
+places that got it right is invisible at the only place it was needed. Nothing went red locally
+either: `mktemp` works, the test passed, and the alert arrived a day later as a review comment.
+
+So it is a gate now: `services/api/test_no_mktemp.py` walks every tracked `.py` by AST rather than by
+grep, so the four comments that *mention* `mktemp` do not trip it and a `from tempfile import mktemp`
+spelling cannot slip past. Both spellings are proved caught, and the prose-comment shape proved clean,
+before it may report. 1,474 of 1,482 tracked files parse (the 8 are IronPython 2.7 under
+`integrations/pyrevit/`, which no CI here executes); 0 call `mktemp`. Verified by reinstating the
+shipped defect: the gate exits 1 and names the line, and 0 once fixed.
+
+
+### WIDE-COLUMN — no column stands in a doorway
+
+**Fixed: in a very tall building of small apartments, a column could land in a doorway.** Columns run the full height
+of the building, so one line has to suit every floor; where two floors hold different numbers of apartments their
+demising walls sit on different spacings, and past about 0.95 m of column the keep-clear zones around the two floors'
+doors interlock and leave nowhere to put a line. The frame planner used to give up at that point and fall back to an
+even grid that had never looked at a door. Over 760 test buildings, 7 of them put a column in a doorway; none does
+now.
+
+**How.** A line may now be chosen on the understanding that a door can slide along its own wall, and the door is then
+actually moved — up to about 1.3 m, always staying inside its own apartment and clear of both party walls. Moving a
+door is a last resort: any building whose doors already clear a line keeps that line and every door exactly where it
+was, which is 753 of the 760. The start page plans the frame too now, so the plan on the option card shows the door the
+downloaded model builds.
+
+### GROUND-USE — a shop, cafe or offices at street level
+
+**Added: street level is a floor of its own.** Ask for "30 apartments over a shop" and the page draws one: a taller
+4.3 m retail storey at grade with a glazed shopfront, its own street door beside a separate residential one, a lobby
+that reaches the pavement without passing through the shop, a stockroom in the back corner, and the apartments
+starting at level 2. A cafe and ground-floor offices work the same way. Before this the page read the request and
+said it would not draw it.
+
+**The shop is a second income stream, not a different building.** Its area, its rent and the height of its storey are
+shown as their own rows on the option card, beside the apartment rent rather than folded into it, and it is costed at
+a retail or office build rate instead of the apartment one. A 24 × 28 m lot gives 3,278 sq ft of retail at about
+$124,500 a year — and costs floors and apartments, which the card now shows honestly: the same sentence without a
+shop gives 9 floors and 54 apartments, with one it gives 8 and 42.
+
+**Five New York code checks the apartment floors do not get**: the fire separation between the shop and the
+apartments above (BC 508.4), the occupant load and whether it needs a second door to the street (BC 1006.2.1), the
+ceiling height under the structure (BC 1208.2), whether the lobby reaches the street independently (BC 1016.2), and
+whether the zoning allows the use at all (ZR 32-10) — flagged to verify, because the lot file does not say whether
+there is a C1 or C2 overlay. A cafe counts four times the people of a shop on the same floor, because assembly is
+counted net and mercantile gross.
+
+**Fixed: a building taller than its height limit.** The floor count divided the height limit by one uniform
+floor-to-floor. With a 4.3 m shop under 3.2 m apartments that is wrong: at a 25.6 m limit it reported 8 floors at a
+true 26.7 m. Across 51 limits tested the old rule described an over-height building on 16 of them.
+
+**A shop is refused where it does not fit, by name and with a reason.** An 18 or 20 ft frontage leaves under 3.1 m
+beside the stair and is turned down; 25 ft and up is fine. Parking at street level is still not drawn and still says
+so — structured parking needs a curb cut, a drive aisle and a ramp.
 ### SYSTEMS — pipes, sprinklers, ducts and feeders inside the building
 
 **Added: building systems** in the model, the drawings and on the start page. They run from the utility lines at the front wall
@@ -316,6 +805,14 @@ panel now asks, and updates only the packages the answer affects: curtain wall o
 wall panels in Division 07, or a new Masonry package; stairs with Metals or with Concrete. Other edits are kept.
 A package that is closed or has a bid is never rewritten.
 
+### IFC-NINE — IFC tooling moves to 0.9
+
+**Changed: ifcopenshell and ifctester updated together.** They have to move together, and every generated
+model and drawing depends on them. The models you generate are unchanged in content — same schema, the same
+elements with the same IDs, the same storey heights — and the files are about 6% smaller, because the new
+version writes shorter numbers. Nothing in the app behaves differently.
+
+
 ### Four dependency updates
 
 boto3 1.43.97, anthropic 1.6.0 and lxml 6.2.1 in the API, and tauri-plugin-shell 2.4.0 in the desktop
@@ -347,6 +844,93 @@ server. It now shows the model and says the file stayed on your computer.
 
 **Fixed: the demo said "pins did not load" on every visit.** That request had no demo data, and the empty list it got
 back was the wrong shape.
+
+### PAGES-GUARD — the public build is measured before the merge, not after it
+
+The public site deployed nothing between **2026-09-01 and 2026-12-29**: every run that reached the
+budget step failed, and nothing about the site was broken — the budget simply sat below the artefact
+it gated.
+
+**The budget half of that was fixed by another lane first**, in `7bec1fb2`, and this merge keeps that
+fix rather than the one drafted here: `bundle-budget.mjs` derives the public budget from `VITE_PAGES`,
+which the build already sets, so no override has to be written in the workflow at all. That is a
+better repair than the relative allowance this branch had built — *the coupling is removed rather than
+re-expressed* — and the two were measured to the same number independently, 228 + 121 = 349.
+
+**What that fix does not change is WHEN the check runs, and that is this entry.** The only thing that
+ever built the public configuration was a push to `main`, so the audience for a failure was `main`
+itself — and a red `main` from a site nobody watches is a red nobody reads. *A check that runs only
+after the merge reports a defect to the one person who can no longer prevent it.* `pages.yml` builds
+and measures the public configuration on **pull requests** now, and publishes nothing from one:
+`configure-pages`, `upload-pages-artifact` and the whole `deploy` job are skipped for that event.
+
+**A second defect fell out of reading the trigger rather than from any failure.** One `concurrency`
+group for every event with `cancel-in-progress: true` — which is right for deploys, and argued for at
+length beside it — would have let a push to any open pull request cancel a live deploy of `main`. The
+group is per-event now. A pull-request run publishes nothing, so it has nothing to protect.
+
+`bundle-budget.mjs` also **refuses** an unparseable `BUNDLE_BUDGET_KB` instead of coercing it:
+`Number("abc")` is `NaN` and `total > NaN` is false, so a typo in that variable turned the gate into a
+no-op that still printed OK — the same class of defect as the budget that drifted below its artefact.
+
+### FACADE-SCOPE — the exterior wall and the stairs are somebody's work now
+
+The facade is a **stored project choice**: a `design_standard` row whose `spec_reference` names a
+cladding section IS the decision — `approved`/`preferred` picks that wall system, `prohibited` rules
+it out. All three systems write a scope, and exactly one applies:
+
+| system | division | cladding |
+|---|---|---|
+| unit masonry | 04 Masonry | 04 20 00, 04 05 11 |
+| metal panel / rainscreen | 07 | **07 42 13** (new section + `d07.incl.wall_panels`) |
+| glazed curtain wall | 08 | **08 44 13** (new section) |
+
+No migration and no new register. That register is already per-project, already authorable from a
+screen and already carries a MasterFormat reference, so **the choice had a home and did not need one.**
+Two approved at once is refused rather than guessed — picking "the first" would make the answer depend
+on insertion order, and a building has one wall.
+
+**The item understated the gap. `TRADES` had no Division 04 at all** — while the section catalog held
+three masonry sections, the clause library held eight `d04` clauses, `division_for_trade("Masonry")`
+resolved to `04`, and `07 25 00` Weather Barriers already declared `related: ["04", "08"]`. Everything
+needed to write a masonry package existed except the one list that turns them into one.
+
+**And the check whose whole job is finding work in nobody's contract reported a clean bill over it.**
+Measured on a fully generated set: **18 packages, `finding_count: 0`, and five sections that apply by
+the catalog's own rules sitting in divisions no package covers** — selective demolition, two masonry,
+two integrated automation. `gaps` asks `div in present`, so it can only report a section in a division
+that already HAS a package; `missing_trades` walks `TRADES`. Neither can see a division absent from
+both. Two of the three were named in `decisions` as prose — *a check that can only report good news* —
+and **the integrated-automation pair was named nowhere at all.** A DECISION RECORDED AS PROSE IS A
+CHECK THAT CANNOT FIRE, and the one nobody wrote prose for is invisible completely. `coverage.unassigned`
+is that arm. Divisions 02 and 25 are **reported, not auto-packaged**: whether the lot has a building to
+demolish is not something the model can say, and creating the package anyway is the defaulting this
+module exists to refuse.
+
+**Stairs follow the material, in three states rather than two — and the model held the answer already.**
+The item said "the model does not show steel stairs"; the generator writes `IfcStair` with material
+**`Concrete`**, explicitly, on every flight. `steel_stairs` was a bool over a three-valued reality, so
+it did not merely lose the third state — it threw away one that was being recorded. Steel goes to Metals
+with 05 51 00; concrete goes to the Concrete package via a new `d05.excl.concrete_stairs` that names
+that trade, so `handed_to` resolves it to a division on the job rather than leaving a dangling
+exclusion; railings stay with Metals either way; only an **unrecorded** material is a decision.
+
+**Writing the test found a defect reading the code had not.** `create` never removes a package —
+correctly, so it is safe to re-run after the model changes — so *changing* the facade leaves the old
+system's package still carrying its cladding, and no existing arm can see it: the section is claimed
+(not a gap), one package claims it (not an overlap), its division has a package (not unassigned). That
+is `coverage.wrong_facade`.
+
+Gated in `services/api/test_trade_scopes.py` and `apps/web/src/portal/panels/tradeScopes.test.ts`,
+**14 mutations red**. Two were green on the first pass and both were holes in the gate, not the fix: no
+case had a system *both* approved and prohibited, so removing the subtraction entirely passed every
+assertion; and nothing checked that a MISSING trade stays one finding instead of becoming a dozen
+`unassigned` rows. Two assertions already in the test were wrong rather than stale — `len(ts.TRADES)` as
+the count of packages written matched only by accident of that fixture (three trades are conditional and
+that seed satisfies two), and `finding_count == 0` was clean only because three divisions were outside
+every arm. `047200` Cast Stone keeps its catalog `default: False`: a wall system is not a licence to turn
+on everything its division can sell.
+
 
 ### Opening an IFC in the browser, and the viewer with its side panel closed
 

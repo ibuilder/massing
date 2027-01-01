@@ -264,9 +264,123 @@ check("PARITY precondition: both derivations found a real population, so agreein
       "not how the check above passes",
       len(_strict) > 100, f"{len(_strict)} item headings")
 
+#: Group 1 is the marker run, 2 a `~~struck~~` code, 3 the code. ONE definition, because
+#: `roadmapLanes.test.ts` records what a hand-kept second copy of an item regex cost it: the item
+#: was in the population, absent from every lane, and the suite blamed the lane row.
+_HEAD_LINE = re.compile(rf"^\s*[-*] ((?:(?:{'|'.join(MARKERS)})\ufe0f? )*)\*\*(~~)?([A-Za-z][\w.-]*)")
+
+
+def _offline_heads(lines: list[str]) -> list[tuple[int, re.Match[str]]]:
+    """The item headings in `lines` — the population the scan below can see at all."""
+    return [(i, m) for i, ln in enumerate(lines)
+            if (m := _HEAD_LINE.match(ln)) and _CODE_SHAPE.match(m.group(3))]
+
+
+#: **The marker is read from the heading LINE, and the roadmap carried two conventions for it.**
+#: `marked_open`'s match spans only as far as the code, so a ✅ written anywhere AFTER it — later on
+#: the same line, or on a continuation line of the same entry — is invisible, and the item reports as
+#: open work. Two shipped that way: SYSTEM-COLUMN-PHANTOM and COURT-SPLIT, both **closed 2026-09-13**
+#: and both still named by `_open_headings()` on 2026-12-31, which is how they were found — a reader
+#: following the open list at finished work, the cost `test_gap_records.py` exists to stop.
+#:
+#: **The repair is NOT to widen the predicate, and the reason is this file's own doctrine two
+#: sections away**: the all-negated verdict gate reads its marker "from the contiguous comment block
+#: above the key and nowhere else", because a marker further off "would let one declaration bless
+#: every later verdict". The same holds here — a ✅ deep in a long entry would bless the entry's whole
+#: body, and `roadmapLanes.test.ts` already says in as many words that *the item marker is the
+#: authority*. So the second convention is FORBIDDEN rather than parsed, and both readers (here and
+#: the TS lane gate, which shares the blind spot line for line) stay correct without changing either.
+#:
+#: The looseness is deliberate and it is safe HERE for a reason that does not generalise: this
+#: predicate decides what to REPORT as a violation, so a false positive reds the build and somebody
+#: looks, where the same looseness inside `marked_open` would invent a closure and go quiet. *The
+#: direction a predicate fails in is what decides how loose it may be.*
+def _offline_closures(text: str | None = None) -> list[str]:
+    """Items whose heading line carries no ✅ while the entry declares one where no parser reads it."""
+    lines = (text if text is not None else ROADMAP).split("\n")
+    heads = _offline_heads(lines)
+    starts = {i for i, _ in heads}
+    out = []
+    for i, m in heads:
+        if "✅" in m.group(1) or m.group(2):      # already conforming, or withdrawn
+            continue
+        # The entry's OWN heading paragraph: its line after the marker run, then continuation lines.
+        # Stopping at the next heading as well as at a blank line is load-bearing — bullets in the
+        # parked bands sit with no blank line between them, and without it the walk ran on into the
+        # NEXT item's ✅ and reported 6 where the answer is 2. *A wrong question returns a confident
+        # number*, and this one came with a list of codes attached, which reads as evidence.
+        para = [lines[i][m.end(1):]]
+        for j in range(i + 1, len(lines)):
+            if not lines[j].strip() or j in starts:
+                break
+            para.append(lines[j])
+        if "✅" in "\n".join(para):
+            out.append(f"{m.group(3)} (L{i + 1})")
+    return out
+
+
+#: Frozen as the two entries SHIPPED, not fetched: `test_gap_records.py` paid for a replay that used
+#: `git show` and failed only in CI, whose checkout is shallow. *A proof-of-reach that depends on the
+#: depth of somebody's clone is not a proof.*
+_SHIPPED_OFFLINE = """- **SYSTEM-COLUMN-PHANTOM — two names in `SYSTEM_COLUMNS` exist on no register table, and asking
+  for one is a 500** — **✅ CLOSED 2026-09-13**, gated by `services/api/test_system_columns.py`
+  *(XS — Lane C; found 2026-09-13 while resolving a JSON-NULL-CLASS exemption)*
+
+- **COURT-SPLIT — the register screen and every server-side report disagree about whose court a
+  record is in, on 10 states across 9 modules** — **✅ CLOSED 2026-09-13**, gated by
+  `services/api/test_court_primary.py` *(S — Lane C)*
+"""
+_FIXED_OFFLINE = _SHIPPED_OFFLINE.replace("- **SYSTEM", "- ✅ **SYSTEM").replace("- **COURT", "- ✅ **COURT")
+#: Two bullets with NO blank line between them, the second closed — the shape that made the first
+#: draft of the walk report four codes it had no view of.
+_ADJACENT_BULLETS = ("- **SYNTH-OPEN — an open item, no marker** *(Lane G)*\n"
+                     "- ✅ **SYNTH-DONE — the next item, closed** *(Lane G)*\n")
+#: The same defect on ONE line. Measured at 0 in the tree before it was covered, so it costs no
+#: exemption — the bound `test_route_shadow.py` measured before widening its own probe.
+_ONE_LINE_OFFLINE = "- **SYNTH-INLINE — closed on one line** — **✅ CLOSED 2026-01-01**\n"
+
+check("SELF-TEST: the off-line-marker scan RE-FINDS both entries as they shipped — without this the "
+      "clean verdict below is a scan that cannot see the thing it is named for",
+      sorted(c.split(" ")[0] for c in _offline_closures(_SHIPPED_OFFLINE))
+      == ["COURT-SPLIT", "SYSTEM-COLUMN-PHANTOM"],
+      f"found {_offline_closures(_SHIPPED_OFFLINE)}")
+check("SELF-TEST: ...and goes quiet once the ✅ moves onto the heading line, so it is the CONVENTION "
+      "being checked and not merely the presence of a ✅ somewhere in the entry",
+      _offline_closures(_FIXED_OFFLINE) == [], f"found {_offline_closures(_FIXED_OFFLINE)}")
+check("SELF-TEST: ...and does not charge an open item with its NEIGHBOUR's closure — the paragraph "
+      "walk stops at the next heading, not only at a blank line",
+      _offline_closures(_ADJACENT_BULLETS) == [], f"found {_offline_closures(_ADJACENT_BULLETS)}")
+check("SELF-TEST: ...and catches the one-line form, where the ✅ trails the code on the heading line "
+      "itself and is just as invisible to `marked_open`",
+      [c.split(" ")[0] for c in _offline_closures(_ONE_LINE_OFFLINE)] == ["SYNTH-INLINE"],
+      f"found {_offline_closures(_ONE_LINE_OFFLINE)}")
+
+_offline_pop = len(_offline_heads(ROADMAP.split("\n")))
+check("PRECONDITION: the scan below walked a real population of heading paragraphs — a regex that "
+      "has stopped matching the file reports a clean tree in the same words as a clean tree",
+      _offline_pop > 100, f"{_offline_pop} heading paragraphs walked")
+
+_offline = _offline_closures()
+check("every closed item declares it on its heading LINE, where both this gate and "
+      "`apps/web/src/shell/roadmapLanes.test.ts` read it — a ✅ anywhere else reports as open work",
+      _offline == [], f"{len(_offline)} entry(ies) closed where no parser looks: {_offline}")
+
+#: **The closed branch below prints an unconditional True, and its label used to say "its gate
+#: agrees".** It does not ask the gate — `done()` is never called on this path — so seven lines a run
+#: asserted a measurement that had not happened. CLAUDE.md note 13 names this exact move and the
+#: repair it chose: `cross_process_status()` reports the DIALECT, so its label was narrowed to say the
+#: advisory path was *available* rather than that a lock was *taken*.
+#:
+#: **Narrowed rather than strengthened, and that is MEASURED rather than assumed.** Evaluating
+#: `done()` here costs 30.6s per run (timed, six distinct gates) and buys nothing: every gate cited in
+#: `DONE_WHEN` is itself in `run_tests.py`'s `TESTS` manifest, so work that regresses under a ✅ reds
+#: that gate directly in the same suite. *A check is worth its cost where it is the ONLY one*, and
+#: here it is the second. What this file uniquely sees is the OTHER direction — an item still marked
+#: OPEN whose gate says the work is done — which is the branch below that does run the predicate.
 for code, (done, what) in DONE_WHEN.items():
     if not marked_open(code):
-        check(f"{code} is closed in the roadmap and its gate agrees", True, what)
+        check(f"{code} is marked closed, so the stale-OPEN question below does not arise for it "
+              f"(its work is held by the gate itself, which this suite runs)", True, what)
         continue
     check(f"{code} is marked OPEN but its gate says the work is done", not done(),
           f"{what} — close the entry, or the ranking sends a reader at finished work")

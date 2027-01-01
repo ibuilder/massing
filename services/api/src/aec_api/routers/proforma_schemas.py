@@ -71,11 +71,27 @@ class Equity(_StrictModel):
 
 class Ops(_StrictModel):
     potential_rent_annual: float
-    other_income_annual: float = 0
+    other_income_annual: float = 0         # ancillary: parking, laundry, storage, pet, utility reimb.
     opex_annual: float
     reserves_annual: float = 0.0           # capital reserves, deducted above NOI (U2)
     stabilized_occ: float = Field(gt=0, le=1)
     credit_loss_pct: float = 0.0
+    # --- COMMERCIAL-OCC: a ground-floor tenant is not an apartment --------------------------------
+    # Commercial BASE RENT is its own income stream and must not ride the residential occupancy
+    # curve: a shop on a ten-year lease pays whether or not the flats above are let, and it pays from
+    # ITS rent commencement, not along a residential lease-up ramp. `other_income_annual` above keeps
+    # its conventional meaning -- ancillary income that genuinely does scale with residents, because
+    # empty flats rent no parking bays and run no washing machines.
+    #
+    # The doctrine is not invented here. `proforma/income_basis.py` already states it one field over:
+    # *"Recoveries are never netted into base rent. Once netted the reimbursement cannot be recovered
+    # and the opex ratio is wrong in a way that still looks sane. Base rent and recovery income stay
+    # separate lines, because they behave differently."* GROUND-USE broke that rule for a third kind
+    # of income by folding a shop's base rent into the ancillary bucket.
+    commercial_income_annual: float = 0
+    #: Its OWN occupancy. Defaults to 1.0 because one shop is let or it is not -- there is no
+    #: 6%-vacant single tenant. An underwriter with several suites lowers it; nothing infers it.
+    commercial_occ: float = Field(default=1.0, ge=0, le=1)
 
 
 class Exit(_StrictModel):

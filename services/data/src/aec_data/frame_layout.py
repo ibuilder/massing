@@ -15,6 +15,8 @@ Rect = tuple[float, float, float, float]
 STRETCH = 1.35            # a bay may run this much past the asked-for spacing to reach a better line
 LONG = 20.0               # weight on a bay longer than asked for, against leaving an apartment wall
 DOOR_CLEAR = 0.05         # column face to door edge
+MOVED_DOOR = 6.0          # what it costs a line to make one floor's door slide along its wall. Measured:
+                          # the search stops taking that trade at 6, and nothing changes above it.
 STEP = 0.1                # resolution of the search for column lines
 
 
@@ -69,6 +71,50 @@ def _beams(columns: list[tuple[float, float]], blocks: list[Rect], ties: list[tu
     return out
 
 
+def _slide(plan: dict[str, Any], d: dict) -> tuple[float, float] | None:
+    """How far along the corridor wall this door may travel and stay inside its own apartment, clear of
+    both demising walls. None for a door that belongs to no apartment — the second stair's, which is
+    fixed to the stair it serves."""
+    for u in plan["units"]:
+        if (u["cy"] > 0) == (d["y"] > 0) and u["cx"] - u["w"] / 2 <= d["x"] <= u["cx"] + u["w"] / 2:
+            lo = u["cx"] - u["w"] / 2 + DOOR_W / 2 + PARTITION / 2
+            hi = u["cx"] + u["w"] / 2 - DOOR_W / 2 - PARTITION / 2
+            return (lo, hi) if hi >= lo else None
+    return None
+
+
+def clear_doors(plans: list[dict[str, Any]], columns: list[tuple[float, float]], side: float) -> int:
+    """Slide apartment doors along the corridor wall so none of them has a column in its clear width,
+    and return how many moved. Columns run the full height of the building, so where two floors hold
+    different numbers of apartments their demising walls cannot all line up and one floor's door can
+    land on another floor's column line; the door is what moves, because it is the cheaper of the two
+    and the only one a carpenter can place freely. Doors are left where `floor_layout` put them
+    wherever that already clears."""
+    ban = DOOR_W / 2 + side / 2 + DOOR_CLEAR
+    moved = 0
+    for plan in plans:
+        if not plan or not plan.get("units"):
+            continue
+        for d in plan["doors"]:
+            # Only the columns that could actually reach this door. The depth test is exactly the one
+            # `misplaced` applies, so the two cannot disagree about which columns are near a door; `ban`
+            # is `misplaced`'s width plus the face gap, so it refuses a little earlier than it reports.
+            # Without the depth test this asked by SIDE OF THE CORRIDOR, which drags in the rows metres
+            # deep inside the apartments and moved 3,668 doors across 128 buildings instead of 112 across 7.
+            near = sorted({x for x, y in columns
+                           if abs(y - d["y"]) < PARTITION + side / 2 and abs(x - d["x"]) < ban})
+            if not near or (rng := _slide(plan, d)) is None:
+                continue
+            lo, hi = rng
+            # the clear spots inside the apartment, as whole intervals, then the one nearest the door
+            spots = [lo, hi, *(c for x in near for c in (x - ban, x + ban) if lo <= c <= hi)]
+            best = min((t for t in sorted(spots) if all(abs(x - t) >= ban - 1e-9 for x in near)),
+                       key=lambda t: abs(t - d["x"]), default=None)
+            if best is not None and abs(best - d["x"]) > 1e-9:
+                d["x"], moved = round(best, 3), moved + 1
+    return moved
+
+
 def _lines(hw: float, bay: float, cost: Any, reach: float) -> list[float] | None:
     """Column lines from one end of the plate to the other: the cheapest set by `cost(x)` (None = not
     allowed) plus how far each bay strays from `bay`. None when no set keeps every bay within `reach`."""
@@ -99,10 +145,14 @@ def _lines(hw: float, bay: float, cost: Any, reach: float) -> list[float] | None
 class _Fit:
     """What a column line at `x` costs on the floors it passes through."""
 
-    def __init__(self, plans: list[dict[str, Any]], side: float, row: float, blocks: list[Rect], sides: tuple[int, ...]):
-        self.half, self.row, self.blocks, self.sides = side / 2, row, blocks, sides
+    def __init__(self, plans: list[dict[str, Any]], side: float, row: float, blocks: list[Rect],
+                 sides: tuple[int, ...], slide: bool = False):
+        self.half, self.row, self.blocks, self.sides, self.slide = side / 2, row, blocks, sides, slide
+        self.ban = DOOR_W / 2 + side / 2 + DOOR_CLEAR
+        # a door is (where it is now, how far it may slide); an immovable door has a range of zero width
         self.floors = [{s: ([w[0] for w in p["walls"] if w[0] == w[2] and (w[1] > 0) == (s > 0)],
-                            [d["x"] for d in p["doors"] if (d["y"] > 0) == (s > 0)]) for s in sides} for p in plans]
+                            [(d["x"], *(_slide(p, d) or (d["x"], d["x"])))
+                             for d in p["doors"] if (d["y"] > 0) == (s > 0)]) for s in sides} for p in plans]
         self.walls = {round(x, 3) for f in self.floors for s in f.values() for x in s[0]}
 
     def stands(self, x: float, s: int) -> bool:
@@ -115,8 +165,12 @@ class _Fit:
                 continue                                  # the core or stair carries this end of the line
             for f in self.floors:
                 walls, doors = f[s]
-                if any(abs(x - d) < DOOR_W / 2 + self.half + DOOR_CLEAR for d in doors):
-                    return None
+                for at, lo, hi in doors:
+                    if abs(x - at) >= self.ban:
+                        continue                              # the door already stands clear of this line
+                    if not self.slide or max(abs(lo - x), abs(hi - x)) < self.ban - 1e-9:
+                        return None                           # nowhere inside the apartment is clear
+                    total += MOVED_DOOR / len(self.floors)    # it can clear, but the door has to move
                 off = min((abs(x - w) for w in walls), default=9.0)
                 total += (min(1.0, off / 2) if off < self.half else 1.5) / len(self.floors)
         return total
@@ -138,7 +192,7 @@ def grid_frame(fw: float, fd: float, bay: float, side: float, core: Rect | None 
 def plan_frame(fw: float, fd: float, plans: list[dict[str, Any]], *, bay: float, side: float) -> dict[str, Any]:
     """Columns and beams for a building whose floors are `plans` (from `floor_layout.plan_floors`).
     `side` is the largest column in the stack, so what clears a door at the base clears it above."""
-    p0 = plans[0]
+    p0, plans_all = plans[0], plans
     plans = list({len(p["units"]): p for p in plans}.values())      # floors with the same count have the same plan
     hw, hd, cw = edge(fw, side), edge(fd, side), p0["corridor_w"]
     row = cw / 2 + side / 2                               # corridor face flush with the corridor wall
@@ -147,12 +201,14 @@ def plan_frame(fw: float, fd: float, plans: list[dict[str, Any]], *, bay: float,
         blocks.append(_rect(p0["core"], p0["core"]["wall"] / 2))
         blocks.append(_rect(p0["stair2"]))
 
-    def lines(*sides: int) -> list[float] | None:
-        fit = _Fit(plans, side, row, blocks, sides)
+    def lines(*sides: int, slide: bool = False) -> list[float] | None:
+        fit = _Fit(plans, side, row, blocks, sides, slide=slide)
         return next((ln for k in (STRETCH, 1.6) if (ln := _lines(hw, bay, fit, bay * k))), None)
-    # one set of lines across the building; where the doors leave no room for that, one for each side of the corridor
+    # One set of lines across the building; where the doors leave no room for that, one for each side of
+    # the corridor; and only where a side has no line at all, one that asks some doors to slide along
+    # their wall. Sliding is last because a building whose doors already clear a line keeps that line.
     both = lines(1, -1)
-    at = {s: both or lines(s) or gridlines(2 * hw, bay) for s in (-1, 1)}
+    at = {s: both or lines(s) or lines(s, slide=True) or gridlines(2 * hw, bay) for s in (-1, 1)}
 
     columns: list[tuple[float, float]] = []
     ties: list[tuple[float, float]] = []
@@ -171,7 +227,11 @@ def plan_frame(fw: float, fd: float, plans: list[dict[str, Any]], *, bay: float,
         if hd + row > bay * STRETCH and past + hd >= 1.5 and not extra:
             columns.append((-hw, past))
     beams = _beams(columns, blocks, ties)
-    return {"columns": columns, "beams": beams, "max_span_m": _span(beams)}
+    # The doors in `plans` are MOVED IN PLACE where a column lands in one, so that every reader of
+    # these plans — the model, the drawings and the start page — shows the door the frame leaves room
+    # for. The line search above already refused any line whose doors could not clear.
+    moved = clear_doors(plans_all, columns, side)
+    return {"columns": columns, "beams": beams, "max_span_m": _span(beams), "doors_moved": moved}
 
 
 def column_boxes(frame: dict[str, Any], side: float) -> list[Rect]:

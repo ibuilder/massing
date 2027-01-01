@@ -417,6 +417,38 @@ def test_the_gitleaks_baseline_can_trigger_its_own_scanner() -> None:
     print(f"PASS  the gitleaks baseline can trigger its own scanner on both events   {baseline}")
 
 
+def test_the_blocking_gates_can_trigger_their_own_build() -> None:
+    """The BLOCKING GATE SCRIPTS must match security.yml's globs on both events.
+
+    FOURTH instance of the sentence security.yml's own header states three times -- "a scope that
+    excludes its own subject is not a smaller check, it is no check" -- and the sharpest of the four.
+    The three before it were INPUTS the workflow reads: `requirements.lock`, the npm manifests, the
+    gitleaks baseline. These two files are not inputs. **They are the gates.** So an edit that
+    narrowed, weakened or outright broke the logic that fails this build could be merged without
+    that logic running over it even once, and the PR would show no scan at all rather than a red one.
+
+    *An absent scan and a passing scan are the same colour on a PR page*, which is the whole reason
+    this file exists -- and it was asserting that over every population but the gates themselves.
+    Found while fixing AUDIT-EMPTY, which is a defect inside the first of the two.
+    """
+    gates = sorted(subprocess.run(
+        ["git", "ls-files", "scripts/audit_npm_gate.py", "scripts/audit_lock_gate.py"],
+        cwd=ROOT, capture_output=True, text=True).stdout.split())
+    assert len(gates) == 2, (
+        f"expected both blocking gate scripts to be tracked, found {gates} — if one was renamed, "
+        f"this check is now pointed at a path that cannot drift because it does not exist")
+    on = _triggers()
+    for event in ("push", "pull_request"):
+        globs = list((on.get(event) or {}).get("paths") or [])
+        assert globs, f"no `{event}: paths:` globs parsed"
+        for gate in gates:
+            assert _matches_a_glob(gate, globs), (
+                f"{gate} IS a blocking gate of security.yml but matches none of its `{event}` globs "
+                f"{globs} — so a change to the logic that fails this build cannot trigger the build "
+                f"it fails, and the PR shows no scan rather than a red one")
+    print(f"PASS  each blocking gate can trigger the build it gates   {', '.join(gates)}")
+
+
 if __name__ == "__main__":
     test_every_exemption_is_dated_and_unexpired()
     test_an_expired_exemption_blocks()
@@ -428,4 +460,5 @@ if __name__ == "__main__":
     test_the_npm_manifests_can_trigger_the_workflow_too()
     test_every_audited_path_can_actually_trigger_the_workflow()
     test_the_gitleaks_baseline_can_trigger_its_own_scanner()
+    test_the_blocking_gates_can_trigger_their_own_build()
     print("test_lock_advisories OK")

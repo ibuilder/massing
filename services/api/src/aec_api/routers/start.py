@@ -56,6 +56,7 @@ class StartIn(BaseModel):
     floors: int | None = Field(default=None, ge=1, le=MAX_FLOORS)
     avg_unit_m2: float | None = Field(default=None, ge=25, le=200)
     jurisdiction: Literal["", "nyc"] = ""      # a New York City lot is also screened against its code
+    ground_use: Literal["", "retail", "cafe", "office"] = ""   # a shop, cafe or offices at street level
     land_cost: float = Field(ge=0, le=1e9)
     hard_cost_psf: float = Field(gt=0, le=5000)
     rent_psf_month: float = Field(gt=0, le=100)
@@ -102,8 +103,8 @@ def _worked_out(body: StartIn) -> list:
     if not _PLANNING.acquire(timeout=20):
         raise HTTPException(503, "Many people are asking for buildings right now. Try again in a minute.", headers={"Retry-After": "30"})
     try:
-        found = quickstart.options(lot, {"units": body.units, "floors": body.floors, "avg_unit_m2": body.avg_unit_m2},
-                                   body.rent_psf_month, body.rent_by_beds)
+        found = quickstart.options(lot, {"units": body.units, "floors": body.floors, "avg_unit_m2": body.avg_unit_m2,
+                                         "ground_use": body.ground_use}, body.rent_psf_month, body.rent_by_beds)
     finally:
         _PLANNING.release()
     with _LOCK:

@@ -23,7 +23,8 @@ const option = (over: Partial<StartOption> = {}): StartOption => ({
   cost: 12_774_705, equity: 5e6, rent_year: 880_000, pencils: false, exit_cap: 0.05, yield_on_cost: 0.0404, irr: 0, equity_multiple: 1,
   rents: [{ kind: "1BR", units: 12, avg_sf: 700, rent_month: 3150, given: false }, { kind: "2BR", units: 8, avg_sf: 1000, rent_month: 5200, given: true }],
   request: { far: 2.25 }, walkup: false, ...over });
-const brief = { units: 30, floors: null, avg_unit_m2: 85, heard: ["30 apartments"], not_drawn: ["a ground-floor shop or cafe"], other_use: null };
+const brief = { units: 30, floors: null, avg_unit_m2: 85, heard: ["30 apartments"], not_drawn: ["parking"],
+  ground_use: "", other_use: null };
 
 const lot = (over: Partial<NycLot> = {}): NycLot => ({ bbl: "3018180001", address: "645 MADISON STREET", borough: "Brooklyn", zip: "11221",
   zoning: ["R6B"], overlays: [], special_districts: [], lot_area_sf: 2000, lot_front_ft: 40, lot_depth_ft: 100,
@@ -60,6 +61,47 @@ describe("start page", () => {
     expect(input("width").getAttribute("aria-invalid")).toBe("true");
   });
 
+  it("carries a shop from the sentence into the planner request", async () => {
+    // The sentence is read on the server and the options are asked for in a SECOND call: the use has to
+    // travel between them. It did not, so the page said it had heard a shop and then planned without one.
+    const { api, send, fill } = mount();
+    api.startBrief.mockResolvedValue({ ...brief, ground_use: "cafe", heard: ["30 apartments", "a cafe at street level"] });
+    fill(); send();
+    await vi.waitFor(() => expect(api.startOptions).toHaveBeenCalled());
+    expect(api.startOptions.mock.lastCall![0]).toMatchObject({ ground_use: "cafe" });
+  });
+
+  it("asks for no ground use when the sentence named none", async () => {
+    const { api, send, fill } = mount();
+    fill(); send();
+    await vi.waitFor(() => expect(api.startOptions).toHaveBeenCalled());
+    expect(api.startOptions.mock.lastCall![0]).not.toHaveProperty("ground_use");
+  });
+
+  it("gives a shop at street level its own area and its own rent, beside the apartment rent", async () => {
+    const { root, api, send, fill } = mount();
+    api.startOptions.mockResolvedValue({ options: [option({
+      ground_use: "retail", commercial_sf: 3278, commercial_rent_year: 124_549, ground_floor_height_m: 4.3,
+    })], reason: null });
+    fill(); send();
+    await vi.waitFor(() => expect(root.textContent).toContain("Yield on cost"));
+    const said = root.textContent!;
+    expect(said).toContain("Shop at street level");
+    expect(said).toContain("3,278 sq ft, floor 4.3 m high");
+    expect(said).toContain("Rent a year from the shop");
+    // the apartment rent keeps its own row and its own number: the shop is not folded into it
+    expect(said).toContain("Rent a year from the apartments");
+    expect(said).not.toContain("Rent a year from the shop$880,000");
+  });
+
+  it("says nothing about a shop on a building that has none", async () => {
+    const { root, fill, send } = mount();
+    fill(); send();
+    await vi.waitFor(() => expect(root.textContent).toContain("Yield on cost"));
+    expect(root.textContent).not.toContain("at street level");
+    expect(root.textContent).toContain("Rent a year from the apartments");
+  });
+
   it("shows the options, what was missed, and which limits are still placeholders", async () => {
     const { root, api, send, fill, type } = mount();
     fill(); type("rear", "25"); send();
@@ -68,7 +110,7 @@ describe("start page", () => {
     expect(api.startOptions.mock.lastCall![0].lot_width).toBeCloseTo(30.48);
     expect(api.startOptions.mock.lastCall![0]).not.toHaveProperty("height_limit");
     const said = root.textContent!;
-    expect(said).toContain("You asked for a ground-floor shop or cafe. That isn't in these plans or costs.");
+    expect(said).toContain("You asked for parking. That isn't in these plans or costs.");
     expect(said).toContain("You asked for 30 apartments. The closest that fits these limits is 20.");
     expect(said).toContain("Not checked against zoning: height limit, lot coverage, front setback and side setbacks.");
     expect(said).toContain("worth less than it costs");

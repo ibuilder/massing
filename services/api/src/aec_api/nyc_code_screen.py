@@ -25,6 +25,7 @@ BC10 = _DOB + "codes-pdf/cons_codes_2022/2022BC_Chapter10_EgressWBwm.pdf"
 BC18 = _DOB + "codes-pdf/cons_codes_2022/2022BC_Chapter18_SoilsFoundationsWBwm.pdf"
 BC12 = _DOB + "codes-pdf/cons_codes_2022/2022BC_Chapter12_InteriorEnvironmentWBwm.pdf"
 BC30 = _DOB + "codes-pdf/cons_codes_2022/2022BC_Chapter30_ElevatorsWBwm.pdf"
+BC05 = _DOB + "codes-pdf/cons_codes_2022/2022BC_Chapter05_GeneralBuildingHeightsAndAreasWBwm.pdf"
 FC5 = "https://www.nyc.gov/assets/fdny/downloads/pdf/about/chapter-5-2022.pdf"
 STANDPIPE = _DOB + "pdf/code_notes_standpipe_systems.pdf"
 ECC = _DOB + "pdf/envelope25.pdf"
@@ -32,6 +33,11 @@ ZR = "https://zr.planning.nyc.gov/article-ii/chapter-3/"
 
 ASSUMES = ["Group R-2 apartments, sprinklered throughout (BC 903.2.8 generally requires it in Group R).",
            "Every floor is the same plan; the ground floor lobby and exit discharge are not modelled."]
+#: What replaces the second line above once a shop, cafe or office IS drawn at street level — the
+#: lobby and the discharge are then real geometry, and saying they are not modelled would be false.
+ASSUMES_GROUND = ["Group R-2 apartments, sprinklered throughout (BC 903.2.8 generally requires it in Group R).",
+                  "Every apartment floor is the same plan. The ground floor is drawn: its use, its exits and "
+                  "the lobby the apartments are reached through are measured, its fire ratings are not."]
 NOT_COVERED = [
     "Building Code chapters other than 10 and 12: construction type and allowable area, fire ratings and "
     "separations, high-rise provisions, structure, elevators and accessibility (chapter 11)",
@@ -154,6 +160,53 @@ def _worse(new: dict, old: dict) -> bool:
     return new["value"] < old["value"] if lower_is_worse else new["value"] > old["value"]
 
 
+#: Occupant load factor, sq ft per person, by what the ground floor holds (BC Table 1004.5). A cafe
+#: is ASSEMBLY and counted net at 15, not mercantile at 60 gross — four times as many people out of the
+#: same floor, which is the difference between one door to the street and two.
+_GROUND_LOAD_SF = {"retail": (60.0, "gross", "Mercantile"), "cafe": (15.0, "net", "Assembly, tables and chairs"),
+                   "office": (100.0, "gross", "Business")}
+
+
+def _ground(plan: dict, ground_f2f: float, slab_m: float) -> list[dict]:
+    """The street-level checks: what sits under the apartments has its own occupancy, its own way out
+    and a rated floor between it and them. Running the apartment checks over this floor instead would
+    count a shop's occupants at one per 200 sq ft and measure a corridor it does not have."""
+    use = plan["ground_use"]
+    per, basis, group = _GROUND_LOAD_SF[use]
+    # GROSS counts the whole tenancy, stockroom included; NET counts only the occupied room, which for
+    # a cafe is the seating. Charging a gross factor on the net area would have under-counted a shop by
+    # whatever its stockroom holds — the one number here that decides whether it needs a second door.
+    area_m2 = plan["commercial_m2"] if basis == "gross" else plan["shop"]["area_m2"]
+    area_sf = area_m2 / SF
+    occupants = math.ceil(area_sf / per)
+    # the lobby reaches the street if its front edge is the shopfront's: both sit on the facade line.
+    # Measured against the shop rather than against the plate, so this stays a fact about the PLAN.
+    front = abs((plan["lobby"]["cy"] - plan["lobby"]["d"] / 2)
+                - (plan["shop"]["cy"] - plan["shop"]["d"] / 2)) < 0.01
+    return [
+        _check("ground_separation", f"Fire separation between the {plan['use_name'].lower()} and the apartments",
+               "verify", 1, 1, "hour", "BC 508.4, Table 508.4", BC05,
+               f"Group {group.split(',')[0]} under Group R-2, sprinklered. Two hours without sprinklers. "
+               "Fire ratings are not modelled, so confirm the floor assembly."),
+        _limit("ground_exits", f"Occupants the {plan['use_name'].lower()} may have with one door to the street",
+               occupants, 49, "people", "BC 1006.2.1, Table 1006.2.1", BC10,
+               f"{area_sf:,.0f} sq ft at one per {per:g} sq ft {basis} ({group}). "
+               "Above 49 it needs a second exit, and the model draws one door."),
+        _limit("ground_ceiling", f"{plan['use_name']} floor to underside of slab",
+               (ground_f2f - slab_m) / FT, 8, "ft", "BC 1208.2", BC12,
+               "A shop wants a 3 m ceiling and the ducts and sprinklers above it come out of this.",
+               at_least=True),
+        _check("ground_egress_separate",
+               f"Apartments reach the street without crossing the {plan['use_name'].lower()}",
+               "ok" if front else "fail", "lobby to street", "required", "", "BC 1016.2", BC10,
+               "The lobby runs from the street to the lift, and the second stair discharges into it."),
+        _check("ground_use_zoning", f"{plan['use_name']} permitted at street level", "verify", None,
+               "commercial overlay", "", "ZR 32-10, 22-10", ZR,
+               "A residential district needs a C1 or C2 overlay for a shop. The lot file does not say "
+               "whether this one has it."),
+    ]
+
+
 def _egress(plan: dict, fw: float, fd: float, floors: int, height_ft: float) -> list[dict]:
     """The chapter 10 checks, measured on one planned floor."""
     core, stair2 = plan["core"], plan["stair2"]
@@ -262,13 +315,19 @@ def _compact(plans: list[dict], fw: float, fd: float, floors: int, height_ft: fl
 
 
 def screen(metrics: dict, plans: list[dict] | None, *, wwr: float, front_setback_m: float = 0.0,
-           slab_m: float = 0.3, envelope: bool = False) -> dict[str, Any]:
+           slab_m: float = 0.3, envelope: bool = False, ground_use: str = "") -> dict[str, Any]:
     """Screen a generated building. `plans` are floor_layout plans, or None when units are not laid out."""
     fw, fd = float(metrics["plate_w"]), float(metrics["plate_d"])
     floors, f2f = int(metrics["floors"]), float(metrics["floor_to_floor"])
     height_ft = float(metrics["building_height_m"]) / FT
     checks = [_limit("ceiling", "Floor to underside of slab", (f2f - slab_m) / FT, 8, "ft", "BC 1208.2", BC12,
                      "Ceiling finishes and ducts come out of this.", at_least=True)]
+    # A shop at street level is not an apartment floor and is not screened as one: it leaves the list
+    # the chapter 10 checks run over and gets `_ground` instead.
+    ground = plans[0] if plans and plans[0].get("ground_use") else None
+    if ground:
+        checks += _ground(ground, float(metrics.get("ground_floor_to_floor") or ground["f2f"]), slab_m)
+        plans = plans[1:]
     if plans:
         if all(p.get("walkup") and p["units"] for p in plans):
             checks += _one_stair(plans, fw, fd, floors)
@@ -347,7 +406,7 @@ def screen(metrics: dict, plans: list[dict] | None, *, wwr: float, front_setback
         checks.append(_check("roof_access", "Clear 6 ft path across the roof", "verify", None, 6, "ft", "FC 504.4",
                              FC5, "Applies to flat roofs up to 100 ft high; keep it free of equipment and solar."))
     tally = {s: sum(c["status"] == s for c in checks) for s in ("ok", "fail", "verify")}
-    assumes = ASSUMES
+    assumes = ASSUMES_GROUND if ground else ASSUMES
     if plans and (plans[0].get("walkup") or plans[0].get("compact")):
         assumes = [ASSUMES[0], "The side walls have no windows, and the ground floor has its own way in from the street."]
     return {"jurisdiction": "nyc", "checks": checks, "counts": tally, "assumes": assumes, "not_covered": unchecked,

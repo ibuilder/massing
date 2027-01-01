@@ -87,6 +87,7 @@ export async function renderTopicBoard(ctx: PanelContext) {
                 + `</div>`).join("")
                 + (earlierNote(tl) ? `<div class="meta" style="opacity:.7">${esc(earlierNote(tl))}</div>` : "")
                 + (tl.allowed_next.length ? `<div class="meta" style="margin-top:3px;opacity:.8">next: ${tl.allowed_next.map(esc).join(" · ")}</div>` : "");
+              await renderAttachments(ctx, pid, t.id, drawer);
             } catch (e) {
               drawer.innerHTML = `<div class="meta">timeline unavailable: ${esc((e as Error).message)}</div>`;
             }
@@ -115,6 +116,107 @@ export async function renderTopicBoard(ctx: PanelContext) {
     if (e.key === "Enter") void load();
   };
   await load();
+}
+
+/** ATTACH-SEALED — the files on this topic, inside the drawer that already opens on a card click.
+ *
+ *  The four attachment routes shipped with no caller anywhere in this app, so a site photo could
+ *  not be put on a punch item or an RFI from any screen — and had one existed, the bytes could not
+ *  have come back: both download guards read a `project_id` the attachment row has no column for,
+ *  so under RBAC they refused every caller including the project's own admin.
+ *  `services/api/test_attach_sealed.py` holds that measurement.
+ *
+ *  Appended to the drawer rather than given a panel of its own: a photo is evidence ABOUT an issue,
+ *  and the place somebody wants it is the place they are already reading the issue's history.
+ *
+ *  Every filename is free text chosen by whoever uploaded it, so it is escaped on the way in — and
+ *  the link goes through a MINTED SIGNED URL, because an `<a>` carries no auth header and the
+ *  download route takes no `{pid}` to gate on. */
+export async function renderAttachments(
+  ctx: PanelContext, pid: string, tid: string, host: HTMLElement,
+): Promise<void> {
+  const sec = document.createElement("div");
+  sec.style.cssText = "margin-top:6px;border-top:1px dashed var(--border,#e5e7eb);padding-top:5px";
+  sec.innerHTML = `<div class="meta" style="margin:0">loading files…</div>`;
+  host.appendChild(sec);
+  try {
+    const a = await ctx.host.api.topicAttachments(pid, tid);
+    // `total` is the TOPIC's count; `attachments` is one capped page of it. Printing the page's
+    // length as the total is the TRUNC-COUNTED defect, so the page says so when it is not all.
+    const shown = a.attachments.length;
+    const head = a.truncated
+      ? `📎 ${shown} of ${a.total} file(s) — newest first`
+      : `📎 ${a.total} file(s)`;
+    sec.innerHTML = `<div class="meta" style="margin:0 0 3px">${esc(head)}</div>`;
+    const list = document.createElement("div");
+    list.style.cssText = "display:flex;flex-direction:column;gap:2px";
+    for (const f of a.attachments) {
+      const row = document.createElement("div");
+      row.style.cssText = "display:flex;gap:6px;align-items:baseline;font-size:11px";
+      const link = document.createElement("a");
+      link.textContent = f.filename;
+      link.href = "#";
+      link.style.cssText = "cursor:pointer;text-decoration:underline";
+      link.title = `${f.kind} · ${Math.round(f.size / 1024)} KB`;
+      link.onclick = async (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();          // the card's own onclick closes the drawer
+        try {
+          const signed = await ctx.host.api.topicAttachmentUrl(f.id);
+          // the minted link is short-lived, and saying so is cheaper than a reader wondering why a
+          // copied URL stopped working later
+          link.title = `${f.kind} · ${Math.round(f.size / 1024)} KB · link valid `
+            + `${Math.round(signed.expires_in / 60)} min`;
+          window.open(signed.url, "_blank", "noopener");
+        } catch (err) {
+          link.insertAdjacentHTML("afterend",
+            `<span class="meta" style="margin:0">— ${esc((err as Error).message)}</span>`);
+        }
+      };
+      row.appendChild(link);
+      row.insertAdjacentHTML("beforeend",
+        `<span class="meta" style="margin:0">${esc(f.kind)} · ${Math.round(f.size / 1024)} KB`
+        + `${f.created_at ? ` · ${esc(f.created_at.slice(0, 10))}` : ""}</span>`);
+      list.appendChild(row);
+    }
+    sec.appendChild(list);
+
+    const add = document.createElement("div");
+    add.style.cssText = "margin-top:4px;display:flex;gap:6px;align-items:center";
+    add.innerHTML = `<input type="file" style="font-size:11px;max-width:190px">`
+      + `<select style="font-size:11px"><option value="photo">photo</option>`
+      + `<option value="drawing">drawing</option><option value="pdf">pdf</option>`
+      + `<option value="file">file</option></select>`
+      + `<button class="btn" style="font-size:11px;padding:2px 7px">Attach</button>`
+      + `<span class="meta" style="margin:0"></span>`;
+    add.onclick = (ev) => ev.stopPropagation();
+    const [input, kindSel, btn, note] = [
+      add.querySelector("input") as HTMLInputElement,
+      add.querySelector("select") as HTMLSelectElement,
+      add.querySelector("button") as HTMLButtonElement,
+      add.querySelector("span") as HTMLElement,
+    ];
+    btn.onclick = async (ev) => {
+      ev.preventDefault();
+      ev.stopPropagation();
+      const file = input.files?.[0];
+      if (!file) { note.textContent = "choose a file first"; return; }
+      btn.disabled = true;
+      note.textContent = "uploading…";
+      try {
+        await ctx.host.api.addTopicAttachment(pid, tid, file, kindSel.value);
+        sec.remove();
+        await renderAttachments(ctx, pid, tid, host);     // re-read, so the total is the server's
+      } catch (err) {
+        note.textContent = (err as Error).message;
+        btn.disabled = false;
+      }
+    };
+    sec.appendChild(add);
+  } catch (e) {
+    sec.innerHTML = `<div class="meta" style="margin:0">files unavailable: `
+      + `${esc((e as Error).message)}</div>`;
+  }
 }
 
 /** The drawer's "…N earlier event(s)" line, or "" when the whole history is on screen.

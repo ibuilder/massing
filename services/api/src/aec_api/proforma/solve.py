@@ -34,9 +34,17 @@ def solve(a: dict) -> dict:
     # Capital reserves are deducted "above NOI" (institutional convention) so value/coverage and the
     # exit are underwritten on a reserve-funded NOI (U2).
     reserves_annual = float(o.get("reserves_annual", 0))
+    # COMMERCIAL-OCC: three streams. The residential occupancy multiplies the apartments and the
+    # ancillary income that follows residents; commercial base rent takes its OWN occupancy, because
+    # a shop on a lease is let or it is not. This expression and the monthly one at `operating_noi`
+    # must stay the same shape — they are the SAME NOI, one sizing the debt and the exit, the other
+    # paying the distributions, and a deal underwritten on one and distributed from the other is the
+    # defect two of them exist to avoid.
+    commercial_annual = float(o.get("commercial_income_annual", 0)) * float(o.get("commercial_occ", 1.0))
     stabilized_noi_annual = (float(o["potential_rent_annual"]) * float(o["stabilized_occ"])
                              * (1 - float(o.get("credit_loss_pct", 0)))
                              + float(o.get("other_income_annual", 0)) * float(o["stabilized_occ"])
+                             + commercial_annual
                              - float(o["opex_annual"]) - reserves_annual)
 
     # debt sizing: loan = lesser of LTC and any value/coverage cap supplied (all optional).
@@ -74,9 +82,11 @@ def solve(a: dict) -> dict:
     # 4. operating proforma (monthly NOI over the hold)
     pr_m = float(o["potential_rent_annual"]) / 12.0
     oi_m = float(o.get("other_income_annual", 0)) / 12.0
+    comm_m = float(o.get("commercial_income_annual", 0)) / 12.0   # COMMERCIAL-OCC: its own stream
     opex_m = (float(o["opex_annual"]) + reserves_annual) / 12.0   # reserves above NOI (U2)
     noi_monthly = ops.operating_noi(ops_m, pr_m, oi_m, opex_m, leaseup,
-                                    float(o["stabilized_occ"]), float(o.get("credit_loss_pct", 0)))
+                                    float(o["stabilized_occ"]), float(o.get("credit_loss_pct", 0)),
+                                    comm_m, float(o.get("commercial_occ", 1.0)))
     # (stabilized_noi_annual computed up front for debt sizing)
 
     # 5. reversion (sale at exit cap, less selling + loan payoff)

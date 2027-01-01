@@ -41,6 +41,7 @@
  *  A mixin, so every call site resolves unchanged; `api/surface.test.ts` is what proves it.
  */
 import { HttpCore } from "./httpCore";
+import type { CmmsKpis } from "./types";
 
 type Ctor<T> = new (...args: any[]) => T;
 
@@ -52,9 +53,10 @@ export function withOperations<TBase extends Ctor<HttpCore>>(Base: TBase) {
       as_of: string }>(`/projects/${pid}/cmms/generate-pm`, { method: "POST" });
   }
   cmmsKpis(pid: string) {
-    return this.json<{ total: number; open: number; completed: number; overdue: number;
-      open_by_priority: Record<string, number>; by_type: Record<string, number>;
-      pm_compliance_pct: number | null; mttr_days: number | null }>(`/projects/${pid}/cmms/kpis`);
+    // CMMS-TRUNC — `CmmsKpis` is declared in `types.ts`, not spelled out here: the three coverage
+    // fields beside the two scanned metrics only enter the dead-field and respelled-shape audits
+    // through a NAMED declaration, and an inline copy is exactly what hid `truncated` for months.
+    return this.json<CmmsKpis>(`/projects/${pid}/cmms/kpis`);
   }
   energyActual(pid: string, gfaSf?: number) {
     const qs = gfaSf ? `?gfa_sf=${gfaSf}` : "";

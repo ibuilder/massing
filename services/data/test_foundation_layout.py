@@ -170,7 +170,25 @@ for layout, w, d, floors in (("walkup", 7.6, 17, 4), ("compact", 7.6, 19.8, 9), 
     assert [e.Name for e in model.by_type("IfcDoor")].count("Roof door") == len(f["bulkheads"]), layout
     from aec_data import energy
     a, b = (energy.envelope_areas(k) for k in models)
-    # no heated room was added. The areas are sums whose order depends on the worker threads, so the last digit can differ
+    # No heated room was added. `wall` is MEASURABLY not reproducible: `geomconf.geom_workers()`
+    # scales the tessellation worker count by how many geometry passes are running at that moment,
+    # and on one unchanged model the same wall area came back 24874.400000000165 at 1 worker and
+    # 24874.40000000017 at 2. That is why `wall` has a tolerance, and why `window` and `door` get
+    # `isclose` rather than `==`.
+    #
+    # Scope, measured rather than assumed: a sweep of 8 worker counts over a 20-floor model moved
+    # `wall` and left `window` and `door` BYTE-IDENTICAL. So worker drift is a demonstrated hazard of
+    # the expression these three sit in, and NOT a demonstrated cause of a window/door mismatch. One
+    # real failure of this assert was seen under full-suite contention and never reproduced in eight
+    # standalone runs; its cause is unidentified. `isclose` removes the fragility class the
+    # neighbouring arm already needed -- it does not explain that run.
+    #
+    # isclose's default rel_tol is 1e-9: four orders looser than the worst drift measured here
+    # (~1e-13 relative) and seven tighter than the smallest real change it must catch -- one roof
+    # door is ~2.5% of the door area, so failing to exclude the bulkheads reds this by a wide margin
+    # (verified by mutation: door 23.058 against 24.980). Printing `a` and `b` whole matters -- the
+    # message used to print only `wall`, which was the one value that agreed, and so sent the reader
+    # at the wrong number.
     assert abs(a.wall - b.wall) < 0.02 * a.wall and math.isclose(a.window, b.window) and math.isclose(a.door, b.door), (layout, a, b)
 assert math.isclose(fn.FROST, 4 * 0.3048)
 print(f"FOUNDATION OK - {sum(kinds.values())} buildings ({', '.join(f'{b} {n}' for (_, b, _), n in sorted(kinds.items()))}); "

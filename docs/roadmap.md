@@ -99,13 +99,391 @@ Sizes are the roadmap's own. ⭐ marks the highest-value item in a band.
 
 In the order to take them.
 
-- **WIDE-COLUMN — very tall, deep buildings of tiny apartments** *(S — Lane D)*. Columns 1 m and wider among 3 m wide
-  apartments leave no line that clears every door, so a few stand in one. Two of the 90 shapes tried do it, from about
-  25 floors up. Widen the apartments or move the doors there.
-- **GROUND-USE — a shop, cafe or parking at street level** *(L — Lane D)*. The start page reads the request and says it
-  will not draw it. Needs a second floor type, its own rent and cost, and its own code checks.
-- **IFC-NINE — ifcopenshell and ifctester 0.9** *(M — Lane D)*. Held back because the two must move together and every
-  generated model and drawing depends on them. Take them alone, with the full suite and a before-and-after model.
+- ✅ **LOT-LIVE — the city lot lookup has only met recorded answers** *(XS — Lane C)* — **CLOSED 2026-12-30.**
+  Looked up against the real service on a session whose environment allows `data.cityofnewyork.us`:
+  `120 Broadway, Manhattan` (one lot — bbl 1000477501, C5-5, special district LM, 49,614 sf,
+  167.92 × 310.08 ft, FAR 10/15/15, built 30.07, INDIVIDUAL LANDMARK), `100 Broadway` (two candidates,
+  Brooklyn and Manhattan, nothing chosen) and bbl `4087790057` (one lot, Queens, R2A). **Zero field-name
+  differences** — PLUTO 26v3 serves all 27 columns `nyc_lots.py` reads, and the `BROADWAY` fixture in
+  `services/api/test_nyc_lots.py` matches the live row field for field, so the recorded answers were right
+  and nothing needed fixing. *The thing that was actually missing was a way to ask again*: an opt-in live
+  probe (`NYC_LOT_LIVE=1`) now checks every column the module reads — **derived from its source by AST**, so
+  a field added tomorrow is probed without anyone remembering — and re-runs the three lookups. It stays out
+  of the suite, which must not depend on a city server; what no offline suite can catch is an upstream
+  rename, and that limit is written beside the probe rather than left implied. **The first draft of the
+  ambiguous case was a nonexistent address** — PLUTO has no `100 MAIN STREET` — which returns the same
+  `candidates: []` as a typo, so the one case the item named was measured against a row that does not
+  exist until the query was corrected.
+- ✅ **START-LINK — nothing in the app leads to `/start.html`** *(XS — Lane B)* — **CLOSED 2026-12-30.** The welcome
+  dialog offers it, beside the Guides link rather than as a fourth quick-start tile: the three tiles run a callback
+  and leave you in the app, and this navigates away to another page, so *a tile that behaved unlike its three
+  neighbours would be the louder mistake*. Hidden when `VITE_PAGES` is set, and that is a property of the BUILD
+  rather than a style choice — `apps/web/vite.config.ts` omits the `start` rollup input there, so the page does not
+  exist and a link would be a 404 shown to every first-run visitor of the most-seen build. Gated by
+  `apps/web/src/ui/onboarding.test.ts`, four mutations red. **Two of those mutations passed on the first run and
+  one was a real hole**: `href` was asserted as `` `${import.meta.env.BASE_URL}start.html` ``, but under vitest
+  `BASE_URL` is `/`, so hardcoding `/start.html` produced the same string — *comparing a value against the
+  expression that produced it cannot fail*. BASE_URL is fixed at build time and cannot be restated in a test, so
+  the subpath claim is pinned at source level instead, with the limit named. The other was the mutation's fault,
+  not the test's: `tile()` only creates an element, so a fourth tile that is never appended is not a fourth tile.
+- ✅ **PAGES-GUARD — the public site can fail for months unseen** *(S — Lane J)* — **CLOSED 2026-12-30.** The public
+  configuration is built and measured on pull requests now, and the budget it is measured against cannot drift.
+  **Two failures, and the second is why the first lasted four months.** The budget was wrong — but the only thing
+  that ever built the public configuration was a push to `main`, so the audience for the failure was `main` itself,
+  and *a check that runs only after the merge reports a defect to the one person who can no longer prevent it.*
+  **The cause of the wrong budget was a number written down twice.** `scripts/bundle-budget.mjs` held the default
+  and `pages.yml` an absolute override, coupled by a comment reading *"when the default budget moves, move this by
+  the same amount"* — a rule held as prose, and it is the rule that failed: the default moved 220 → 225 and the
+  override did not follow, so the public budget sat BELOW the artefact it gated. The override is a **relative
+  allowance** now, `"+121"`, so a change to the default carries to the public build by construction. **It is the
+  same limit, not a new one** — re-derived on this commit and it reproduces the old number exactly: default
+  **226.7 / 228**, public **340.0 / 349**, so the inlined demo corpus costs **113.3 KB**, and
+  113.3 × (1,500,000 / 1,406,827) = **120.8 → 121**, with 228 + 121 = 349. Scaling to `DEMO_MAX_BYTES` is what keeps
+  the two ratchets over this one artefact satisfiable: a corpus change that passes its own size gate must not be
+  guaranteed to fail this one.
+  Also fixed, and found by reading the trigger rather than from a failure: one `concurrency` group for every event
+  with `cancel-in-progress: true` — right for deploys — would have let **a push to any open PR cancel a live deploy
+  of `main`**, so the group splits by event. The root lockfile is in the pull-request filter and in neither deploy
+  filter: *a dependency bump is shell bytes and triggers no deploy of its own.*
+  Gated by `apps/web/src/tooling/pagesBudget.test.ts`, **13 mutations**, one of which must stay **GREEN** — moving
+  the default while the allowance stays put is exactly the drift that broke this, and the relative form following it
+  is the property being bought, so the gate has to prove it does not complain. It deliberately asserts no FLOOR on
+  the allowance: measured on the real dist, `"+100"` fails the build at *"340.0 KB exceeds 328 KB"*, so the gate owns
+  the budget's SHAPE and the check's REACH and the build owns the number.
+- ✅ **EDGE-INSET — edge columns stick out past the facade** *(S — Lane D)* — **CLOSED 2026-12-30.** Measured before
+  the fix: **74 of 111 columns** on four ordinary plates stood past the plate edge, every one by exactly `side/2`.
+  `plan_frame`'s `hw`/`hd` are the column ENVELOPE now — where a centre may stand — inset half a column so the outer
+  FACE lands on the facade, which is what `row` already did against the corridor wall. **The entry's prediction about
+  the stair was wrong**: no column lands in `stair2` before or after (`shaft: 0` throughout), because its left face
+  already sits at `-hw + EXT_WALL/2`. What actually couples is the **first apartment door** — *a blocker recorded as a
+  property of one element turned out to be a property of another, and the entry sent the reader at the wrong one.*
+  Two more things the entry does not mention, both real: `grid_frame` carries the identical defect (12 of 15 on a
+  30 × 18), and so do the **ceiling air terminals** in `services/data/src/aec_data/massing.py`, found by following the
+  frame's callers rather than by reading the item — a 0.4 m diffuser centred on the plate edge hangs half of itself
+  outside the building, 22 of 36 on a 60 × 20. Gated in `services/data/test_floor_layout.py`, nine mutations red,
+  including an end-to-end check through the written IFC asserted against the **slab** rather than against
+  `plate_w`/`plate_d`, since the model may be written at real-world coordinates and comparing to the metrics would
+  re-check the plan numbers instead of the model.
+  **The inset was not safe on its own, and that is the item's real lesson.** `_lines` priced its two end lines `0.0`
+  *without calling `cost` at all*, so the door check never ran there — sound while the ends sat on the plate edge,
+  where an end wall carries no apartment door, and false the moment they moved inboard: with a 0.9 m column the inset
+  end fouled the first door on **61 of 180** buildings. *An exemption is sound only for as long as the premise it was
+  granted under holds, and nothing restates the premise.* Fixing the obvious spelling then left the other half intact —
+  the START line is the same exemption written as an unconditional `best` seed that reads no price — so *two ends, two
+  mechanisms, one premise*. An end line is mandatory but its POSITION is not: it stands at the outermost spot a door
+  allows, which is the envelope edge on 133 of 180 and up to 1.8 m inboard on the other 47. Shifting beats dropping,
+  because a tie at a doorway would claim the corridor wall carries the line exactly where the wall has its opening.
+  The gate asserts that **split**, not just the bound — "every column is inside the plate" is satisfiable by pulling
+  every end line inboard, which a bound-only check waves through.
+- ⛔ **FACADE-SCOPE — no trade package carries the facade or the stairs** *(S — Lane C)* — **SUPERSEDED 2026-12-30.**
+  Built twice, in parallel, by two lanes that could not see each other. `claude/awesome-curie-n1rk32` shipped first and
+  **merged to main as #627**, so that is the implementation: the choice is made explicitly through
+  `POST .../bidding/scope-choices` (`wall_system`, `stairs_by`), which rewrites the affected packages and returns 409
+  when one is closed or already has a bid. This lane's version read the choice from the `design_standard` register
+  instead — an approved row whose `spec_reference` names a cladding section *was* the choice, no new route and no second
+  place to record it — and added `coverage.wrong_facade` and `coverage.unassigned` because it never rewrote an existing
+  package and so had to report the stale one rather than prevent it. **The merged design is kept and this one is
+  dropped**, because a merge conflict is not the moment to revert shipped work, and the user's earlier choice to keep
+  this version was made while both were still unmerged.
+  **Nothing survives from this lane, and the attempt to keep part of it is the useful record.** The first resolution
+  kept this lane's catalog entries — `d07.incl.wall_panels`, section 07 42 13, `d05.excl.concrete_stairs` — on the
+  reasoning that a clause is orthogonal to the mechanism that selects it: all `default: False`, no code reads them,
+  so they could ride along under either design. **That reasoning was wrong and two gates said so immediately.** The
+  other lane solved the same catalog gap its own way, so the kept entries were DUPLICATES: `test_trade_scopes` failed
+  on `len({s["code"] for s in SECTIONS}) == len(SECTIONS)` and `test_scope_library` on *"no clause id is claimed twice
+  — a collision SHADOWS one silently"*. *Two lanes solving one problem do not produce one mechanism and one catalog;
+  they produce two of each, and the catalog half looks separable precisely because nothing references it.* The whole
+  surface is main's now.
+  **Still open, filed rather than silently dropped: `coverage.unassigned`.** It is not about the facade at all — it
+  reports a section the catalog applies to this building in a division no trade on the job covers, which the
+  missing-trade and gap checks structurally cannot see, because one walks the trade list and the other only looks
+  inside divisions that are present. The merged implementation has no equivalent arm. *An orthogonal finding that
+  arrived inside a superseded change is the easiest kind to lose*, so it is a record here and not a comment in a diff.
+  **The lesson is the survey, not the code.** A lane check hours earlier found no other lane touching this and
+  concluded SMALL-LOT, GROUND-USE and UNIT-ROOMS were uncontested; #627 and #632 then merged both this item *and*
+  SMALL-LOT from that same lane. *A survey of what other lanes hold is a snapshot of a moving tree, and its
+  conclusion decays faster than the measurement that produced it reads as suggesting.*
+
+- ✅ **WIDE-COLUMN — very tall, deep buildings of tiny apartments** *(S — Lane D)* — **CLOSED 2026-12-30.** A column
+  line may now be chosen on the promise that a door can slide along its own wall, and `clear_doors` then slides it.
+  Swept 760 buildings (6 widths × 5 depths × 7 floor counts × 4 unit sizes, bay 7.5 m, column from
+  `services/api/src/aec_api/structure.py`): **7 put a column in a doorway before, 0 after**, and the only doors that
+  move are on those 7. Gated by `services/api/test_wide_column.py`.
+  **Every one of the three claims in the entry this replaces was wrong, and the two bounds were wrong in the unsafe
+  direction.** It said "columns 1 m and wider" — a failing case has a **0.95 m** column — and "from about 25 floors up"
+  — the first failure is at **22**. *A reader trusting those bounds would have skipped the case that fails first*, which
+  is the whole cost of a bound nobody re-measured.
+  **And the diagnosis was wrong in the way that matters: it is not one floor's doors, it is the UNION of two floor
+  plans, and every per-floor reading of it is clean.** Measured on 42.0 × 24.0 at 25 floors (1.0 m column, 2.02 m
+  forbidden band, two distinct plans of 24 and 23 apartments): plan A alone admits a line set, widest gap between
+  allowed positions **2.20 m**; plan B alone likewise, **2.20 m**; **both together, nothing** — widest gap **17.20 m**
+  against a maximum bay reach of 12.00 m. The two rear-door pitches are 3.016 m and 3.267 m, so the bands coincide at
+  the left end and then drift (0.25, 0.50, 0.76, 1.00 …), and 16 cross-plan door pairs sit closer than the band without
+  coinciding — interlocking to cover the plate continuously. *A defect stated per-floor sends the next reader to
+  measure the thing that is fine.* Today's per-side fallback saved the good side; the bad side fell through to
+  `gridlines(…)`, which has never looked at a door, and that is where the column landed in one.
+  **"Move the doors" — the entry's own suggestion — does not work as stated, and measuring it is what found the rule
+  that does.** A door must clear a 2.02 m band and a 2.82 m apartment gives only **1.70 m** of travel, so 65 of 170
+  offending doors cannot clear the blind grid's lines by sliding. But once the LINE SEARCH knows a door can slide, the
+  forbidden length collapses — side +1 from 44.3 m to **4.1 m**, side −1 from 50.4 m to **4.8 m** — because the
+  per-apartment band falls from 2.02 m to 0.43 (2.70 m apartment), 0.31 (2.82), 0.24 (2.89), 0.06 (3.07), 0.03 (3.10),
+  0.00 (3.40): **only the apartment's exact mid-point stays impossible**, being the one place a door cannot get far
+  enough away. *The fix was in the suggestion and the suggestion was not the fix — which half does the work is a
+  measurement, not a reading.*
+  **NEITHER HALF OF THE REPAIR WORKS ALONE, and they fail on different buildings** — so a gate that removed one of them
+  would have reported most of the tree clean. Columns left standing in a doorway across the seven shapes: **522** as
+  shipped, **112** with sliding lines but no door moved, **70** with doors moved but no sliding line (broken on 3 of 7,
+  not 7), **0** with both. The first draft of the gate removed only the first half and reported four of the seven
+  repaired, because `clear_doors` was still running underneath it. *A mutation that takes away half a repair measures
+  the other half.*
+  **The expensive half of the work was stopping the repair being taken where nothing needed it**, and the three
+  narrowings were not equally useful. Priced cheap and reachable from the main search, sliding moved **10,011 doors
+  across 346 of 760 buildings** — 46% of a tree with 7 defects in it. Pricing it (`MOVED_DOOR`, measured to saturate at
+  **6.0**: nothing changes above it) took that to 3,818 across 142; making sliding a *per-side last resort* so any
+  building with an unmoved answer keeps it took it to 3,668 across 128; and the one that actually mattered was none of
+  those — `clear_doors` was comparing every door against **every column on that side of the corridor**, including the
+  rows 5 to 10 m deep inside the apartments that cannot reach a door at all. Asking instead by the same overlap
+  `misplaced` tests gives **112 doors across exactly the 7 broken buildings**. *A filter on which side of the corridor
+  a column sits is not a filter on what can touch a door, and the version with the wrong reach produced a confident
+  number that looked like a design decision.* The price is still load-bearing and the gate proves it: free, it slides
+  490 doors against 112.
+  **Checked in the built model, not only in the plan.** A 46 × 24 m lot at 32 floors writes 32 storeys, 864 columns,
+  851 doors and 1,139 walls; every door is still hosted in a wall opening, all 851 at 0.915 m, and **0 column/door
+  overlaps** in the IFC itself. Doors travel 0.46 to 1.30 m and **none leaves its apartment** on any of the 15
+  buildings the gate frames. `adrift` columns went **71 → 67** across the sweep, so the sliding lines land slightly
+  better rather than worse — measured, because "unchanged elsewhere" is the claim this kind of change is most likely to
+  get wrong.
+  **The second half had to reach a caller that computes no frame at all.** `quickstart._candidate` built its plans from
+  `floor_layout.outline` and never called `plan_frame`, so the start page would have drawn a door up to 1.3 m from
+  where the downloaded model builds it — the engine right and the screen disagreeing, from the opposite side to the
+  usual one. It plans the frame now, using the column schedule `_structure_and_units` already returns to it.
+  **It landed beside UNIT-ROOMS, and the two touch at one line.** `room_layout.unit_rooms` lays each
+  apartment out from its OWN entry door, and `_with_rooms` plans the frame before it, so the rooms are
+  laid out around the door *as slid* — the order is right, but a door pushed near the end of its
+  apartment could have made the layout fail, and a failed layout is not an error: the apartment silently
+  becomes an open shell. Measured across the seven broken shapes and three controls: **5,093 of 5,093
+  apartments keep their rooms**, with 112 doors moved under them. *A composition that cannot red anything
+  has to be counted, not reasoned about* — section 6 of the gate counts it both ways. Resolving the merge
+  also reinstated a roadmap entry main had deleted when it shipped UNIT-ROOMS, found by diffing the
+  bullet lists rather than by reading the diff: **taking one side of a 250-line documentation conflict
+  wholesale undoes whatever the other side deleted, silently.**
+  **Recorded rather than hidden: `plan_frame` is not idempotent on one of the seven.** A second call re-reads the doors
+  the first call moved, so 42.0 × 30.0 at 32 floors re-optimises and moves 30 again — still with 0 columns in a
+  doorway. Every production path builds its plans fresh, so this costs nothing today; it is written down because a
+  function whose output depends on how many times it ran is the kind of thing a later caller discovers the hard way.
+- ✅ **AUDIT-EMPTY — the npm advisory gate read "nobody answered" as "nothing to report", and shipped a
+  false green on this very pull request** *(S — Lane F)* — **CLOSED 2026-12-31.**
+  `scripts/audit_npm_gate.py` failed closed on a report that would not parse and on one with no
+  `vulnerabilities` key, and believed one that was **present and empty** — which reads byte-for-byte
+  like a clean tree. **Measured on PR #625, same lockfile, 28 minutes apart**, both runs installing
+  `added 621 packages, and audited 623 packages`: job 164189198809 → *"3 moderate severity
+  vulnerabilities"*, red; job 164201573446 → *"found 0 vulnerabilities"*, green, printing *"OK — no
+  fixable npm advisory outside the exemption list (0 unfixed, 0 exempt)."* The advisories had **not**
+  been withdrawn: audited locally four consecutive times afterwards, the same tree reported the same
+  4 vulnerable packages every time, and the live gate still reds on them today.
+  **The obvious precondition would not have caught it, and that is the finding.** "Did the audit
+  examine the tree we expected?" passes — npm audited all 623 packages in BOTH runs *and said so*.
+  The population was right; the VERDICT over it was empty. *A precondition on the input cannot see a
+  service that answered about the right input and answered wrongly.* The evidence therefore comes
+  from outside the report: a canary lockfile pinning `minimist@1.2.0` must still be seen as
+  vulnerable before silence about our own tree is believed. Verified end-to-end against the real
+  registry in both directions — a genuinely clean fixture tree still passes, and the same tree with
+  the canary aimed at a safe version is refused with exit 2.
+  Gated by `services/api/test_audit_empty_guard.py`: the verdict is a pure function so all three
+  refusal arms mutate without network, the wiring into `_audit` is asserted by AST rather than by
+  grepping for a name that appears in the prose beside it, and the pre-fix `_audit` is reinstated and
+  must re-find the false green.
+  **Fixing it surfaced the FOURTH instance of a sentence `.github/workflows/security.yml`'s own header
+  states three times** — *"a scope that excludes its own subject is not a smaller check, it is no
+  check"*. Its paths filters listed `requirements*.lock`, the npm manifests and `.gitleaksignore`,
+  every one of them an INPUT the workflow reads; they did not list the two blocking **gates**. So an
+  edit that weakened the logic which fails this build could not trigger the build it fails, and such
+  a PR shows *no scan at all* rather than a red one — *an absent scan and a passing scan are the same
+  colour on a PR page.* Both lists now cover them, and a new arm of
+  `services/api/test_lock_advisories.py` asserts it rather than leaving it as the comment above it:
+  that file already asserted this exact property over the manifests, the locks and the gitleaks
+  baseline, and not over the gates themselves. Mutating both lists at once — so the existing
+  push/pull_request parity check stays satisfied and only the new arm can see it — reds it.
+
+✅ **START-SHOP-BASIS — the shop's rent was shown without the assumption under it** *(XS — Lane B)* — **CLOSED 2027-01-01.** The start page's option prints *"Rent a year from the shop"* as a figure; nothing on the card said it is the **$38/sf/yr default on every square foot, let from the day it opens**, with no rent-free fit-out and no vacancy. `commercial_basis.note` has carried that sentence since GROUND-SILENT — in **m²**, on a field the start page does not read. *A basis stated in a field no consumer reads, in a unit the screen does not use, is a basis nobody has been told.* Added to the option's own `notes`, in sq ft. Gate `services/api/test_start_shop.py` arms (5); the load-bearing one is that the rate is READ — a hardcoded `$38` passes every other arm and is wrong for exactly the caller the sentence exists to inform, and reinstating it reds that arm alone. Found by the sibling review session; its other findings on this branch are closed.
+
+✅ **PHOTO-WINDOW — the photo timeline's "whole register" was the oldest 200 rows** *(S — Lane C)* — **CLOSED 2027-01-01.** `renderPhotoTimeline` declared *"Two fetches, both whole-register"* and cited this repository's eighteen subset-verdict gates as the defect it had avoided — while `moduleRecords(pid, "photo")` sends no limit and the route defaults to the oldest **200** rows ascending (cap 1000). So past 200 photos the compare read the oldest page, called the 200th-oldest *latest*, never showed the newest photo, and printed that page's counts as the register's. *A claim that names the right hazard is not a check that the hazard is absent, and the strongest evidence of the defect was the paragraph denying it.* Invisible to all **25** existing arms because every one supplies its OWN records array — the engine was always right and the FETCH was the subset, so *a test that supplies its own input cannot discover that nothing upstream supplies it*. `allRecords` now walks the register at 500 rows a page (under the route's ceiling, so a short page cannot be the server narrowing the request) to a declared 20-page cap, returning `complete`; the bound is stated **first** in the coverage line, because `bits.join(" ")` puts an appended sentence last and a reader who stops after one sentence must not carry away a whole-register reading. Sound only because **ORDER-TIE** gave the route a unique tiebreak earlier on this branch — ordered by `created_at` alone, rows sharing a timestamp have no defined order between pages and a walk can see one twice and another never. *The bound and the tiebreak are one fix in two files.* Gate `apps/web/src/portal/panels/photoTimeline.test.ts`: reinstating the single unlimited fetch reds **4** arms, among them the one asserting the last row is present — a walk that stops early still returns plenty of rows and looks like data.
+
+✅ **START-SHOP-DEAD — the start page's shop option had never been served** *(M — Lane B)* — **CLOSED 2026-12-31.** GROUND-USE built the engine and `/start/options` passed `ground_use` straight to `quickstart.options`, which answered **0 of 8 measured lots**: 422 on three, 500 on five, while the same lots with no shop returned three buildings each. Two causes in two services. (1) `_shapes` always offers a short scheme first — on 30x30 at FAR 3 a 2-storey building under a 6.21 m limit — and a shop's 4.3 m ground storey leaves 1.91 m, so `_structure` rightly refused THAT SHAPE and `options()` returned the refusal for the whole request: a caller asking for seven storeys was told a shop needs two. `_candidate` already dropped a refused shape for `body.steel`, so the case was known and the handling scoped to one cause of it. (2) `systems_layout.design` ties each falling drain stack to the nearest wet fixture below; a shop means `homes[0]` is empty, so `min()` over an empty list raised `ValueError` — a 500 out of a function whose refusals are otherwise 422s. Stacks now pass straight through a fixtureless floor to the sewer, which is how it is plumbed. Nothing caught either: `apps/web/src/start/start.test.ts` carries a `ground_use` fixture, so the client was verified against input the server never produced — *a test that supplies its own input cannot discover that nothing upstream supplies it*. Gate `services/api/test_start_shop.py`, both fixes reinstated as behavioural mutations (M1 reds 3 lots, M2 reds 5, and either alone leaves the feature dead).
+
+✅ **GROUND-SILENT — a deducted shop that nothing priced** *(M — Lane B)* — **CLOSED 2026-12-31.** `compute_massing` removes the ground floor from the apartment program whenever `ground_use` is set, on every path; `commercial_m2`, which prices the shop, is set only by `floor_layout.plan_floors`, on the corridor-with-units path. So the DEFAULT request (`units=False`, `unit_layout="grid"`) and `shape="dome"` lost the apartments and gained no shop: 29 units -> 24 and yield on cost 5.71% -> 4.73% on a 30x30 m lot at FAR 3. `commercial_income_annual: 0` meant both "no shop" and "a shop nobody priced". The repair records the gross plate in the same return as the deduction, and `_commercial_basis` reports one of three states; the rent still goes on the DRAWN area, since gross is 432.0 m2 against 249.8 m2 leasable and pricing it would overstate the shop by 73%. Gate `services/api/test_ground_shop_basis.py`.
+
+✅ **ORDER-TIE — a non-unique tiebreak is not a tiebreak** *(S — Lane B)* — **CLOSED 2026-12-31.** `modules_query.list_records` ended every paginated query `ORDER BY created_at`, with three lines of comment above it naming the pagination hole exactly — and `created_at` is not unique, so the remedy named did not close it. A bulk import shares one timestamp and PostgreSQL may order equal keys differently between two executions, so an offset page can repeat a row or skip it; `cmms._every` walks this function to read a population WHOLE, which is where that stops being cosmetic. `id` is the sole primary key on all 139 register tables (measured), so the ordering now ends there. Gate `services/api/test_order_tie.py`.
+
+- ✅ **ATTACH-SEALED — a BCF topic attachment was write-only in production, and three separate
+  things hid it** *(M — Lane D)* — **CLOSED 2026-12-31.** A site photo or marked-up PDF on an RFI,
+  punch item or clash could be uploaded and never retrieved: `Attachment` has no `project_id`
+  column, so `getattr(a, "project_id", None)` in `services/api/src/aec_api/routers/bim.py` was a
+  **constant `None`**, and both guards — `_download_allowed` and `sign_attachment`'s own inline
+  check — took their `pid is None` branch and refused everybody. Measured under RBAC against a user
+  the server itself reports as `'admin'`: create 201, upload 201, list 200, signed-url **403**,
+  download **403**, detail *"not a member of this attachment's project"*. Fixed by resolving the
+  project THROUGH THE TOPIC (`attachment_pid`), which is what `routers/bcf_api.py:380` already does
+  for the BCF 3.0 document routes — the precedent was in the tree.
+  **Why it survived is the finding.** (1) The `getattr` DEFAULT: a plain `a.project_id` raises
+  `AttributeError` on the first request, so this would have been found the day it shipped; the
+  default converted a loud failure into a silent permanent 403. (2) `AEC_RBAC` is unset in the
+  suite, so every existing test short-circuited the guard at its first clause — *a guard asserted
+  only in the configuration where it does nothing.* (3) `services/api/test_route_reachability.py`
+  could see neither route. And the identical expression at `services/api/src/aec_api/modules.py`
+  is **correct**, because `RecordAttachment` does carry the column — its comment says it gates
+  *"like bim.py's attachment download"*, so the pattern was copied FROM the broken site TO one the
+  model happens to make sound. *A copied guard carries its correctness from the model it was
+  written against, not from the line it looks like.*
+  `services/api/test_attach_sealed.py` holds all of it: the behavioural arms under RBAC with a
+  non-member control, a signature-bearer arm, an AST sweep for constant-default reads over mapped
+  models (6 resolved, all sound) that replays the frozen pre-fix expression and must re-find it, and
+  the `Attachment`/`RecordAttachment` asymmetry asserted outright. Mutation-proved four ways.
+  **The door is the point**: `apps/web/src/api/topics.ts` gained the three methods it never had,
+  and the attachments section lives in `apps/web/src/portal/panels/topicBoard.ts`'s existing
+  per-card drawer, beside the timeline it already rendered
+  (`apps/web/src/portal/panels/topicAttachments.test.ts`). The list route returns an envelope with
+  the topic's real `total` and a `truncated` flag — it was `.all()` in no order with no cap — and
+  returns it as a **dict literal** so `services/api/response_keys.py` can follow it, rather than
+  raising `responseUndeclared`'s unreadable-route ceiling. *A route the audit can read is worth
+  more than a route exempted from it.*
+  **Wiring it then marked an UNRELATED route as reachable.** One literal
+  (`/attachments/${aid}/signed-url`) made the shared leaf `signed-url` "called", which vouched for
+  `/projects/{pid}/model.frag/signed-url` in another router — a route the viewer has never called,
+  since it streams the fragment directly with an auth header. The ratchet then asked for the
+  **correct** entry to be deleted. It is recorded in `LEAF_COLLISION_BLIND` instead, as the first
+  entry there caused by a change in the app rather than a change in the rule, and the frozen
+  "SIGNED-URL HANDOFFS — fetched by a redirect or an `<a href>`" reason was false for the other
+  entry all along: nothing fetched it at all. *A frozen reason is a claim, and a plausible one is
+  the kind nobody re-checks.*
+
+- ✅ **COMMERCIAL-OCC — the shop GROUND-USE drew was paid rent in proportion to how many flats were let**
+  *(M — Lane D)* — **CLOSED 2026-12-31.** GROUND-USE seeded the ground-floor rent into
+  `operations.other_income_annual`, and **three** consumers multiply that bucket by the RESIDENTIAL
+  occupancy: the annual expression in `services/api/src/aec_api/proforma/solve.py` that sizes the debt and the
+  exit (by `stabilized_occ`), `services/api/src/aec_api/proforma/operations.py` that pays the distributions (by
+  the `leaseup_occupancy` ramp), and `services/api/src/aec_api/financials.py`'s stabilized income statement, which
+  is the document a lender checks the underwriting against. A shop on a ten-year lease pays whether
+  or not the flats above are let, and it pays from its own rent commencement.
+  **Measured on the engine before anything was written**, 5,000 sf at $45/sf over a 12-month lease-up
+  at `stabilized_occ` 0.94: year-1 NOI understated **$110,438**, stabilized NOI **$13,500/yr** —
+  **$245,455** of as-stabilized value at a 5.5% cap — and equity IRR **41 bps**. The loan was
+  unchanged *only because LTC was the binding constraint*; on an LTV-bound deal the value error
+  reaches the loan too.
+  **The lease-up half outweighs the vacancy half eight to one, and that is the finding.** The obvious
+  reading of the defect — "stop multiplying retail by 94%" — fixes the $13,500 and leaves the
+  $110,438, recovering **12%** of the error while looking like a repair. So the gate
+  (`services/api/test_commercial_occ.py`) asserts the two halves separately and carries a mutation for each:
+  mutation ② restores the residential ramp while leaving the stabilized factor correct, and arm ①
+  passes under it.
+  **The doctrine was already in the tree, stated and contradicted.**
+  `services/api/src/aec_api/proforma/income_basis.py` says *"Base rent and recovery income stay separate lines,
+  because they behave differently"*, and `services/api/src/aec_api/quickstart.py` has always published the figure
+  as `commercial_rent_year` beside a comment reading *"The shop is reported BESIDE the apartment
+  rent, not folded into it."* **The presentation layer named it honestly while the engine folded it
+  in** — a principle asserted in a docstring and broken by arithmetic two files away is why this is a
+  test and not a third docstring.
+  **Arm ⑤ is the one that stops the repair overshooting**, and it is the reason this is a split and
+  not a deletion: `other_income_annual` keeps meaning parking, laundry and storage, which genuinely
+  do follow residents. "Stop scaling income by occupancy" passes arms ①–④ and would overstate
+  **every** deal rather than understate the few with a shop — a worse error than the one it replaces.
+  **And the gate's own mutation harness leaked, which is recorded because it nearly produced a false
+  green about debt-sizing arithmetic.** The recompiled `solve` does `from . import operations as ops`,
+  so the namespace holds the *real* module; assigning `ns["ops"].operating_noi = <mutant>` rebound it
+  process-wide and every arm after the first mutation measured mutated code — arm ④ failed claiming
+  `commercial_occ` was ignored when it was in fact still reading arm ②'s mutant. *A leaking mutation
+  harness is worse than none, because it can make a later arm pass spuriously as easily as fail.*
+  The swap is now scoped per call and **the restoration is asserted** rather than trusted.
+  Three findings were disproved on the way and are recorded so nobody re-derives them: a configured
+  workflow cannot stop PM generation (`workflow_config._norm` validates against the module's declared
+  states, so transitions are configurable and state NAMES are not); the annual and monthly NOI
+  expressions do **not** disagree about other income; and `financials.py`'s statement was the third
+  consumer rather than a second disagreement. *Two of the three were killed by one measurement each,
+  which is cheaper than the entry they would have justified.*
+
+- ✅ **GROUND-USE — a shop, cafe or offices at street level** *(L — Lane D)* — **CLOSED 2026-12-30.** A second floor
+  type (`services/data/src/aec_data/ground_layout.py`), its own rent and cost, and five code checks of its own. The
+  start page said it would not draw a shop; it draws one now — a 4.3 m retail storey at grade, a shopfront, two street
+  doors, a residential lobby, a stockroom, and the apartments starting at level 2.
+  **Measured before anything was written, because the light court died on exactly this arithmetic.** Over the 9 plate
+  shapes the start page actually produces (12.0 × 15.0 to 60.0 × 19.8) all 9 leave a shop at least 6.4 m wide beside
+  the core, so the shop is constructable on every plate the planner can make, and the refusal is real rather than
+  decorative: an **18 ft or 20 ft** frontage cannot take one (2.49 m and 3.10 m left beside the stair), **25 ft and up
+  can**. The lift and both stairs are verified identical between grade and the floor above across all 9 — *a lift
+  cannot move sideways between storeys*, which is the whole reason `plan_ground` reuses `core_plan` with the same
+  arguments rather than placing its own core.
+  **The taller storey is where the real defect was.** A retail floor-to-floor is 4.3 m against 3.2 m residential, and
+  the height budget was `height_limit // f2f` on one uniform figure. Swept over 51 limits 0.5 m apart, the corrected
+  rule fits **51 of 51**; the uniform rule it replaces describes an **over-height building on 16 of 51** — at a 25.6 m
+  limit it reports 8 floors at a true 26.7 m. In each such case the corrected rule gives exactly one fewer floor.
+  **Two findings came only from running the checks, not from reading them.** `ground_egress_separate` returned `fail`
+  on every input, because the lobby's front edge is `cy - d/2` and I had written `cy + d/2` — *a check whose expected
+  answer is "ok" and which fails on every input is wrong, not the geometry*. And the occupant load was counted on the
+  shop alone where the code's mercantile and business factors are **gross** and take in the stockroom (assembly is
+  net): retail moved from 51 to 70 occupants, which is the number that decides whether a second door to the street is
+  required. Measured over the planner's own plates, the gross basis changes the **verdict** rather than only the number
+  on **4 of 9** — and they are the 24 to 30 m frontages, an ordinary mid-block site rather than an edge case.
+  **The option card was dark on arrival and the frozen gates are what caught it.** `_public()` carried no commercial
+  area, no ground use and no shop rent: the engine computed all three and the screen could not see them. They are
+  added **beside** `rent_year` rather than folded into it, because that figure has meant apartment rent on every card
+  ever rendered. Then `apps/web/src/api/responseUndeclared.test.ts` redded on the brief's new key — and following it
+  found the worse half: **`routers/start.py` built the planner request from `{units, floors, avg_unit_m2}` only, so
+  `ground_use` never crossed from the sentence to the plan.** The page would have said it heard a shop and then planned
+  a building without one. *A gate about a declaration found a defect about a hand-off, one call away from it.*
+  A third: the refusal in `_structure_and_units` sat inside the block guarded by `metrics["units"]`, and a plate too
+  narrow for a shop makes `plan_floors` return nothing, which collapses that count to zero — so the 422 never fired and
+  the caller got a building with no apartments and no shop instead of a sentence. It asks `ground_layout.problem`
+  directly now, before the units are reconciled.
+  **Parking at grade is deliberately out of scope and still says so.** Structured parking needs a curb cut, a drive
+  aisle and a ramp — none of which this models — and `generate_ifc` already draws surface stalls; `read_brief` still
+  refuses "parking" by name. *The point of that refusal list was never that it was long.*
+  **Left open, named rather than changed:** `services/api/src/aec_api/proforma/solve.py` multiplies
+  `other_income_annual` by `stabilized_occ`, the **residential** occupancy. Retail occupancy is not residential
+  occupancy. It was a harmless simplification while other income was always zero and is load-bearing now that real
+  shop rent flows through it, but it affects every proforma in the product, so it belongs in its own item.
+  Gated by `services/data/test_ground_layout.py` (geometry, the refusals, the height sweep, the model) and
+  `services/api/test_ground_use.py` (the sentence, the money, the five checks), with the gross-basis and
+  shortened-lobby mutations both red, and by three mutation-proved cases in `apps/web/src/start/start.test.ts`.
+- ✅ **IFC-NINE — ifcopenshell and ifctester 0.9** *(M — Lane D)* — **CLOSED 2026-12-30.** `ifcopenshell==0.9.0.post1`
+  and `ifctester==0.9.0`, bumped together in `services/api/requirements.in` and `services/data/requirements.txt`, lock
+  recompiled with the repo's own `pip-tools==7.6.1`. **118 pins before and after, two names changed, no transitive
+  drift** — the rest of the lock diff is hash lines, because 0.9 ships more platform wheels.
+  **The generated model is content-identical**: same schema, 19,706 entities, 50 classes, 1,740 unique GlobalIds, same
+  storey elevations, same 48 spaces — 7 of 7 compared fields equal, and the file is **6.1% smaller** (991,791 → 931,292
+  bytes) purely from shorter float serialisation (`1.0000000000000001E-05` → `1.E-05`). *A byte compare would have
+  reported a difference on every run and proved nothing*, since the header carries a timestamp and GUIDs are random per
+  run; the comparison is over the entity population and the quantities a consumer reads back.
+  **Two breakages, both from one API change: `by_type()` returns a TUPLE where 0.8 returned a list.** Tuples index,
+  slice, iterate and concatenate with other tuples, so 752 of the tree's 755 call sites are unaffected — what breaks is
+  list-only use. `services/data/test_floor_layout.py` concatenated a list comprehension with two `by_type` results
+  (`list + tuple` → `TypeError`); `services/api/test_task_bind.py` asserted `by_type("IfcTask") == []` three times.
+  **The second is the instructive one.** `() == []` is False, so on 0.9 those three asserted the opposite of what they
+  say and failed on a model that is correctly empty — and the failure message read *"a refused write must not leave
+  tasks behind"*, which sends the reader after a transaction leak that does not exist. *What broke was the comparison's
+  type, not the property, and the message named the property.* In a test that shape is a permanent red, which is the
+  SAFE direction; in production code `!= []` becomes permanently true and the guard it protects stops guarding in
+  silence. Measured at **0 production sites** — the whole population is three lines in two test files.
+  **An AST sweep bounded the blast radius, and it was wrong three times before it was right** — recorded because each
+  draft failed in a way this repo has paid for before. It walked `ast.walk` per scope *and* treated Module as a scope,
+  so bindings leaked across functions and it reported two production files (`codecheck_egress.py`, `analytical.py`) that
+  are not affected at all; filtering descent into nested scopes was not enough, because `scope.body` already holds those
+  scopes, so module scope still saw every function body; and its self-test asserted against the LIVE tree, so it started
+  failing the moment the fix landed, blaming the analyser for the repair. *A sweep that over-reports costs what one that
+  under-reports costs: either way nobody acts on the number.* It replays both shipped defects frozen as they were
+  written, plus **a mutation that must stay GREEN** — `by_type(...) + by_type(...)` is legal under 0.9, and a rule that
+  flagged it would flag every correct migration.
+  **And the shape that actually broke the build was the one the sweep could not see.** It was written for mutation and
+  concatenation; `== []` was found by the suite, not by the derivation, and only then added. *A sweep's population is
+  bounded by the shapes its author thought of, which is an argument for running the suite before believing the sweep,
+  not after.*
+  Gates: 748/748 backend suites, the four `services/data` suites, `ruff check ../..` clean, and the six dependency gates
+  (`test_lock_satisfies_requirements`, `test_lock_advisories`, `test_license_lock_gate`, `test_declared_imports`,
+  `test_container_pr_gate`, `test_golden_thread`) re-run after the lock was recompiled.
+  *One caveat stated rather than glossed:* the lock was compiled on this container's Python 3.12, not in
+  `python:3.12-slim`, which is what `.github/workflows/lockfile.yml` uses and what the API image runs. The first attempt
+  compiled on **3.13** — bare `python3` here is 3.13 — and was discarded unread; *a lock compiled on the wrong
+  interpreter is not a lock for this project.* CI's Verify step remains the authority on whether the committed lock is
+  the one that container produces.
 - **ROADMAP-TRIM — most of this file is closed work** *(M — Lane F)*. It is about 16,900 lines, and the open items are
   a small part. Move closed records to `roadmap-completed.md` so the open list can be read.
 
@@ -145,8 +523,8 @@ are now spent for this round. The honest next action for this band is therefore 
 immediately: it is to pick the next axis deliberately when the surface has moved again — the
 concurrency record names the specific thing to watch, a fourth sign-in path.
 
-- **SYSTEM-COLUMN-PHANTOM — two names in `SYSTEM_COLUMNS` exist on no register table, and asking
-  for one is a 500** — **✅ CLOSED 2026-09-13**, gated by `services/api/test_system_columns.py`
+- ✅ **SYSTEM-COLUMN-PHANTOM — two names in `SYSTEM_COLUMNS` exist on no register table, and asking
+  for one is a 500** — **CLOSED 2026-09-13**, gated by `services/api/test_system_columns.py`
   *(XS — Lane C; found 2026-09-13 while resolving a JSON-NULL-CLASS exemption)*
 
   `modules_query.SYSTEM_COLUMNS` is `{workflow_state, created_at, updated_at, ref, assignee,
@@ -187,8 +565,8 @@ concurrency record names the specific thing to watch, a fourth sign-in path.
   `rfi.register` both read it and got a permanent `None` for `avg_days_to_close` (fixed 2026-08).
   *The same wrong name is not the same severity in two places, and the loud one was found last.*
 
-- **COURT-SPLIT — the register screen and every server-side report disagree about whose court a
-  record is in, on 10 states across 9 modules** — **✅ CLOSED 2026-09-13**, gated by
+- ✅ **COURT-SPLIT — the register screen and every server-side report disagree about whose court a
+  record is in, on 10 states across 9 modules** — **CLOSED 2026-09-13**, gated by
   `services/api/test_court_primary.py` *(S — Lane C)*
 
   Ball-in-court is computed twice, from the same workflow transitions, by two different rules.
@@ -6503,7 +6881,7 @@ instances:
   `converter: python` and a 694-byte fragment that decompresses to 1,424 bytes with a valid
   flatbuffer root — without it, the first mutation could have been failing for an unrelated reason.
 
-- **RMW-LOCKBOUND — a writer that waits for a project lock never gave up** *(M — **Lane C**; opened
+- ✅ **RMW-LOCKBOUND — a writer that waits for a project lock never gave up** *(M — **Lane C**; opened
   2026-09-14, **CLOSED 2026-09-24**. Gated by `services/api/test_pid_lock_bound.py`)*
 
   `pid_lock.mutating` takes `pg_advisory_lock`, which blocks until the holder releases and has no
@@ -11553,13 +11931,13 @@ two rows share a path, so two agents in different rows cannot collide.
 | **A · Shell & IA** | `apps/web/src/shell/`, `apps/web/src/start/`, `apps/web/src/boot.test.ts`, `apps/web/src/account/`, `apps/web/src/portal/portal.ts`, `apps/web/src/portal/favourites.test.ts`, `apps/web/src/portal/homes/`, `main.ts`, `apps/web/src/portal/prefs.ts`, `apps/web/src/portal/prefs.test.ts`, `apps/web/src/portal/densityToggle.ts`, `apps/web/src/portal/safetyCard.ts`, `apps/web/src/portal/safetyCard.test.ts`, `apps/web/src/portal/expiryNote.ts`, `apps/web/src/portal/expiryNote.test.ts`, `apps/web/src/portal/ppcNote.ts`, `apps/web/src/portal/ppcNote.test.ts`, `apps/web/src/portal/registerEmpty.test.ts`, `apps/web/src/portal/portalRetry.test.ts` *(the loose portal files whose importers are A's — claimed 2026-09-11; see the derivation below the table. **Unbackticked on purpose**: every backtick in THIS cell is parsed as a path claim, so writing the directory name as a citation here claimed the whole of it and clashed with Lane B)* | REL-4 · R40-RIBBON ② · WS-BTN-DEAD *(✅ CLOSED 2026-10-13, pending archive — all four sites gone and `apps/web/src/shell/wsBtnGone.test.ts` refuses the class returning. The note here said "three remaining places in `main.ts`" and is kept as the record of why the item sat in THIS lane rather than with the stylesheet or the colour contract that also carried the dead class: the live QUERIES are what kept it looking plausible and they are this lane's file — the same "lanes go by the directory the work touches" correction the Lane E cell below had to make. The persona half was the open one, and the answer was weighting, not hiding)* · R43-CRUD-FRAGMENTS *(⛔ CLOSED UNBUILT — rescoped 2026-08-11 before any code)* |
 | **B · UI & panels** | `apps/web/src/ui/`, `portal/panels/`, `portal/register/`, `field/`, `apps/web/src/portal/panelContext.ts`, `apps/web/src/portal/offlineQueue.ts`, `apps/web/src/portal/offlineQueue.test.ts`, `apps/web/src/portal/fieldTypeCoverage.test.ts`, `apps/web/src/portal/tableRefColumn.test.ts`, `apps/web/src/portal/moduleEvidenceHint.test.ts` *(the loose portal files whose importers are B's — claimed 2026-09-11; see the derivation below the table)*, `reportCenter.ts`, `apps/web/src/reportCenter.verification.test.ts`, `apps/web/src/preconReadings.ts`, `apps/web/src/preconReadings.test.ts`, `apps/web/src/coLogReadings.ts`, `apps/web/src/coLogReadings.test.ts`, `apps/web/src/reviseReadings.ts`, `apps/web/src/reviseReadings.test.ts`, `apps/web/src/actionReadings.ts`, `apps/web/src/actionReadings.test.ts`, `apps/web/src/fieldLogReadings.ts`, `apps/web/src/fieldLogReadings.test.ts` *(the `fieldLogReadings` pair claimed 2026-10-15 by FIELDLOG-WINDOW — readings over the daily-report rollup `reportCenter.ts` renders, the SIXTH pair to arrive at the top level of `apps/web/src` and be claimed here by the unowned-file ratchet rather than by anybody noticing. **Six for six**: every top-level pair added to this directory has been owned by nothing until the ratchet stepped on it, and nothing else in the tree has ever asked. A run that long stops being a series of oversights and becomes a property of the layout — a bare file under `apps/web/src` has no default owner, and the remedy the ratchet names is still a row here rather than a bigger ceiling)* *(the `actionReadings` pair claimed 2026-10-15 by ACTION-SUBSET — readings over the meeting action-item tracker that `reportCenter.ts` renders, the FIFTH pair to arrive at the top level of `apps/web/src` and be claimed here by the unowned-file ratchet rather than by anybody noticing. The ratchet names its own remedy — a row here, never a bigger ceiling — and four prior claims in this cell followed it)* *(the two `reviseReadings` files claimed 2026-10-14 by REVISE-DARK — readings over the drawing revision a `reportCenter.ts` form now issues, the fourth pair to arrive at the top level of `apps/web/src` and be claimed here by the ratchet rather than by anybody noticing)* *(the two `coLogReadings` files claimed 2026-10-14 by CO-REJECTED, for the same reason and by the same route as the `preconReadings` pair beside them: readings over a money register that `reportCenter.ts` renders, surfaced by the unowned-file ratchet, remedied with a row here rather than a bigger ceiling. **The ratchet is the only thing that asks the question** — a new top-level file under `apps/web/src` is owned by nothing until somebody says so, and nothing else in the tree notices)* *(claimed 2026-10-12 by VE-DARK — the readings over the three preconstruction money registers, rendered by `reportCenter.ts` which this cell already owns. The unowned-file ratchet is how it surfaced and a row here is the remedy it names. **A MARKDOWN TABLE ROW IS ONE LINE**: the first draft of this claim wrapped it across five, which left the parser seeing **one** lane row and reporting 555 unowned files and 17 unassigned items — a confident catalogue of a table it could no longer read)*, `apps/web/src/drawingRegisterReadings.ts`, `apps/web/src/drawingRegisterReadings.test.ts` *(the `drawingRegisterReadings` pair claimed 2026-10-15 by SET-REVISED — readings over the controlled drawing-set register `reportCenter.ts` renders. **Eight for eight.** The note two citations along called this a property of the layout at six and predicted the seventh; this is the eighth, and the prediction is the only part of the record worth adding — a run that keeps confirming a stated cause is not news, and re-diagnosing it each time would bury the one sentence that matters: a bare file under `apps/web/src` has no default owner)*, `apps/web/src/tmReadings.ts`, `apps/web/src/tmReadings.test.ts` *(the `tmReadings` pair claimed 2026-10-15 by TM-UNBILLED — readings over the T&M / eTicket rollup `reportCenter.ts` renders. **Seven for seven**, which the note beside this one had already called a property of the layout rather than a run of oversights: a bare file under `apps/web/src` has no default owner, and nothing but the unowned-file ratchet ever asks. Recorded as a confirmation, not re-diagnosed)*, `apps/web/src/connections/` *(claimed 2026-09-12 by LEDGER-BROWSE — the data-source admin modal and its ledger rules. Four files, owned by no lane since the directory was created; adding two of them to it is what reddened the unowned ratchet, and the remedy it names took all four out rather than the two that tripped it, the same shape as the two claims beside this one)*, `apps/web/src/proforma/` *(claimed 2026-09-09 by PARCEL-SHAPE — seven files of feasibility and underwriting panels that no lane had ever owned. The unowned ratchet is how it surfaced: adding a file to an unclaimed directory reds the build, and the remedy the gate names is a row here rather than a bigger ceiling)* | R24-REPORTS-BY-MOMENT · R24-TERMS · R24-FIELD-MODE · SCREEN-VS-REPORT *(the asymmetric sub-population: fields the Python report builders render and the screen does not. Derived from `apps/web/src/api/` interfaces against `services/api/src/aec_api/report_builders/`, but the EDIT is a caveat rendered beside a number a panel already shows, and the first six fixed all landed in `apps/web/src/proforma/proforma.ts` — same derived-here-fixed-there split as the cell beside it. **Naming a sibling item code inside a cell is how this row failed the disjointness check once**: the parser reads a mention as an assignment, so a cross-reference has to describe the other row rather than name it)* · VG-STYLES *(**CLOSED 2026-10-15** — the `object_styles` weight table is authorable, the second slice the view-template editor's own header named rather than implied. A form over an already-validated and already-preserved field, so no data path moved. **The note beside it had to stop counting the field**: "preserved unchanged by this editor" over something the user just edited is worse than no note, which is why `carriedThrough` grew `unauthored` rather than having `styles` quietly change meaning. Gated by `apps/web/src/portal/panels/viewTemplates.test.ts`)* · DEAD-FIELD *(here rather than Lane I even though the population is DERIVED from `apps/web/src/api/` interfaces: what is left to do is render the missing caveat beside a number a panel already shows, and every one of those edits lands under `portal/panels/`. Lanes go by the directory the work touches, not the directory the finding came from — the correction this table's Lane E cell had to make)* |
 | **C · Backend engines** | `services/api/src/aec_api/`, `!services/api/src/aec_api/routers/`, `!services/api/src/aec_api/main.py`, `services/api/test_pin_population.py`, `services/api/test_pin_anchor.py`, `services/api/test_desktop_paths.py`, `services/api/test_frozen_paths.py` | R22-ENTITLEMENT · PERF-WORKERS ① · R43-MASSINGBILL-CORE · PIN-ONE-CALL *(**CLOSED** 2026-09-13 — the viewer's overlay made two pin calls and `/pins/all`, the route that replaces them, had no frontend caller at all; the envelope now carries `icon`/`source_name` for both pin kinds and `apps/web/src/kernel/markupPlugin.test.ts` pins the call COUNT at one)* · SYSTEM-COLUMN-PHANTOM *(**CLOSED** 2026-09-13 — two names in `SYSTEM_COLUMNS` were columns on no register table, so sorting or filtering on one was a 500 where the code promises a 400; gated by `services/api/test_system_columns.py`)* · JSON-NULL-CLASS *(**CLOSED** 2026-09-13 — gated by `services/api/test_json_null_filter.py`)* · PIN-SWEEP-PGNULL *(**CLOSED** 2026-09-13 — the pin sweep skipped the rows it exists to convert wherever the driver decodes the column, which is PostgreSQL in production and sqlite3 with a converter registered, which is how the gate reproduces it. Filed here rather than Lane B because the code is a migration under `services/api/migrations/`)* · CITE-RECORD *(what remains is whether anything should answer FROM a stored record, which is a product decision; see Band 2)* · COURT-SPLIT *(**CLOSED** 2026-09-13 — ball-in-court was computed twice by two rules and 10 states in 9 modules disagreed; the primary move is now declared rather than inferred from transition order, which was not derivable, and gated by `services/api/test_court_primary.py`)* · RMW-LOCKBOUND *(**CLOSED** 2026-09-24 — the wait for `pid_lock` was unbounded; `SET LOCAL lock_timeout` bounds it and a timeout refuses rather than degrading to an unserialised write. Its 30 call sites are Lane G's routers and the first draft of the entry filed it there, which is the mis-assignment the G row below already warns about; the fix is one file in this lane. Gated by `services/api/test_pid_lock_bound.py`)* · WF-SPLIT *(the distribution split follows commitments while the waterfall runs on contributed capital — `distwaterfall.py` is this cell's, and the open part is a term the operating agreement decides rather than code. Lane C and not E: the first draft of the entry said Lane E because the SCREEN that renders the disagreement is a proforma card, and lanes go by the directory the work touches — the same correction this table's Lane E cell had to make once before)* · ACTION-SUBSET *(**CLOSED 2026-10-15** — the action tracker's two rollups are over the WHOLE register while its other five numbers are about the open subset, and the only one DECLARED was `by_assignee`: measured, it named the person with **zero** outstanding items first, at 11 of 14, while the two who owed work sat at 2 and 1. *The worse kind of dark field is the one that was declared, because it gives a wrong answer rather than no answer.* Open-scoped rollups beside them, and `by_state` asserted to partition the register so the open rollup's total IS `open_count`. Gated by `services/api/test_construction_depth.py`)* · DECISION-AXES *(**CLOSED 2026-10-15** — the decision log's headline printed a STATE count and an ALIGNMENT count as one series, so `7 decisions · 2 open · 2 disputed` read as three slices of seven while one of the disputed had already been DECIDED — a claim-exposure question rendered as a pending action. `open + decided` also came to 5 of 7, with `decided_count`, `superseded_count` and `by_status` all undeclared, so a DECISION log could not say how many decisions had been made. The three states partition the register now and the alignment is a separate, labelled cut. Gated by `services/api/test_precon.py`)* · MEP-DISCIPLINE-DARK *(**CLOSED 2026-10-15** — `by_discipline` is the division a contractor buys MEP by and no screen could reach it, so the card counted in IFC classes. **The sharp-looking finding was WRONG and measuring it is the point**: the discipline fallback named a real trade for a class the classifier could not place, and all 25 classes resolve, so the branch is unreachable and nothing was ever mis-attributed — filed as a clean negative. The assertion is what keeps it clean, and the fallback now says `Unattributed`, because the half an unreachable branch can still get wrong is what it says if it fires. Gated by `services/api/test_mep.py`)* · DOCHEALTH-VACUOUS *(**CLOSED 2026-10-15** — two of the document-health strip's three percentages could not vary: `upload` generates every filed name and assigns every revision, so the naming and revision-control numbers answer whether this module worked rather than whether the document set is in order — 100% for a file uploaded as "Final final v2.pdf". `named_at_source_pct` is the project's number and was free from the `orig_name` already stored. **Probing the auto-namer with hostile titles found two live defects that reading it did not**: a long title pushed the revision and date off the end of the filed name, three fields in a revision-controlled CDE, and a whitespace revision landed in the name as a blank field. Gated by `services/api/test_docmanager.py`)* · CASCADE-DARK *(**CLOSED 2026-10-15** — the ISO 19650 flow-down's coverage percentage was `linked / total` while this module's own comment calls the top tier "legitimately unlinked" two lines above that denominator, so it could never reach 100% on a well-formed cascade: 66.7% for a textbook three-tier, and 0.0% for a register holding one top-level requirement and nothing else, printed beside a green tick in the same box. And a `derives_from` pointing at a DELETED record arrived in the same list as one nobody had ever linked, though one needs a first link and the other a broken reference re-pointed. **The tree was the dark half and the denominator was the defect**, and both are this cell's — the screen that could not show either is Lane B's. Gated by `services/api/test_cde.py`)* · NAMING-UNREAD *(**CLOSED 2026-10-15** — `naming.audit` scored compliance over the whole register while `container_id` is an OPTIONAL field, so it fell back to the required `title` and reported "no ISO 19650 ID recorded yet" as a naming violation: 20.0% on a register that is 50% compliant, with three human titles carrying character-for-character the issue string of the one genuinely misnamed file. `unnamed` is a third state now. **This cell is where the fix lands and not where the defect was visible** — the audit's violation list was computed correctly on every call and discarded by a panel, so the lane that could SEE it is B and the lane that had to change the denominator is this one. The PDF slice in `services/api/src/aec_api/report_builders/bim.py` is this cell's too, by this row's own glob, and the first draft of the entry filed it under Lane D for carrying a drawing-adjacent document — *the artifact a change produces is not the directory it lands in*. It is the worse copy of the defect: the same wrong percentage in a document somebody forwards to an auditor, with an `(all compliant)` fallback that fired over a register where nothing was named. Gated by `services/api/test_naming.py`)* · OPTION-DISAGREE *(**CLOSED 2026-10-15** — `option_economics`'s own header calls a scheme whose typed IRR its scenario does not solve to *"the single most useful thing this module can surface"*, and it surfaced it only on a route with no caller in the whole web tree. Measured on two schemes sharing one scenario, one typing nothing and one typing **45.0%** against a solved **32.16%**: both arrived at the wired join as `returns 32.16 · economics: derived`, byte-identical on the screen where a scheme is chosen, 1,284 basis points apart. The join had kept the basis label for the right reason and dropped the stronger version of the same concern — a basis says HOW a number was got, not that somebody is quoting a different one. Widened the join rather than wiring the dark route, since that route duplicates it on everything except the one field. Gated by `services/api/test_option_object.py`)* · HEALTH-WEIGHT-COVER *(**CLOSED 2026-10-15** — the Model Health composite is a WEIGHTED mean renormalised over the lenses that scored, so the coverage of that mean is a weight and the caption printed the COUNT: computed from `_WEIGHTS`, two scored lenses carry **30%** of the composite or **50%** depending on which two, and both read `2 of 5 checks scored` beside the same `80`. The thin-composite warning now fires on the weight, which is why it fires on one of those two and not the other at identical counts; the bound is asserted rather than claimed, since the three lightest weights sum to exactly 0.50. **And the caption had stopped counting the lenses** — it named four where the engine has five, because the code/permit readiness lens landed and the hardcoded sentence did not move, while the correct sentence was served in `note` and declared by nothing. Gated by `services/api/test_model_health.py`)* · PREQUAL-LAPSE *(**CLOSED 2026-10-15** — `coi_expiry`'s docstring promised *"plus prequals lapsing"* and its body read the `coi` table alone: measured, an approved prequalification lapsing in 10 days was absent from the one card that gives compliance documents a warning window, and the vendor gate reported `can_bid: True` with empty blockers and no date at all. An approved prequalification has no transition out of `approved`, so its date is the only thing that ends it, and the nudge list could only say `prequal not approved` — true after the approval had already died. Blockers and warnings are separate now, `expiring_soon` is on every branch including `missing`, and `compliance_feed`'s `within_days` — accepted, clamped to 1–365, echoed and used for nothing — is the actual horizon for both registers. Gated by `services/api/test_prequal.py` and `services/api/test_procurement_gate.py`)* · CX-CELL-FLAT *(**CLOSED 2026-10-15** — the commissioning system × phase wall chart rendered `accepted/total` plus a ✗ for fails, so a phase with ten tests ALL TESTED and awaiting the Owner read `0/10 ✗1` against `0/10` where nothing had been done; remove that one Fail and the cells were byte-identical, while `tested` sat declared on the client and read by nothing. `Conditional`, one of three declared results, was counted in neither bucket — seven of ten tests in no bucket at all — and because select options are suggestions rather than a closed enum, an unphased test was filed under Pre-Functional and a free-form phase was counted in the row total and shown in no column. **All three answers were already in `services/api/src/aec_api/closeout.py`**, whose rollup over the same module counts the third state, buckets a missing phase, and rates over the decided rather than the total — so the engine imports its constant rather than re-spelling it. Gated by `services/api/test_cx.py`)* · FLOW-BUFFER *(**CLOSED 2026-10-14** — the adapter never set `LinearTask.buffer_days`, so every line ran tight, `gap_days` was 0 on every pair and the engine's `LOB.OVERLAP` branch was dead from the product. **The lane call in this cell was right and the sizing was not**: it said the carrying-through is the adapter's and the input is Lane B's, and both held — but the S hid a crossing into four lanes, because the response had to learn to say what was ASKED for as well as what came out. *A lane assignment that names the load-bearing file can still understate how far the honest version of the change reaches.* Gated by `services/api/test_schedule_locations.py`)* · BOARD-SHIPPED *(**CLOSED 2026-10-15** — `modules.board()` read the SHIPPED workflow where every other workflow consumer routes through `workflow_config.effective`, so on a project with an overridden workflow the kanban board was INVERTED: measured, every drag it offered 409'd and the one the firm had configured it refused client-side. `services/api/test_workflow_config.py` CLAIMED that no-button-409s property in its own summary while checking only the routes somebody had looked at — *a property asserted for a test's population is not a property of the system* — and it is asserted by running both transitions now. Its column heads also printed a page length (205 records, 200 shown, head said 200; `counts` is the SQL truth and was undeclared). And a clean negative kept clean: a record in an undeclared state would be invisible rather than uncounted, unreachable today because `workflow_state` has exactly two writers, now asserted at 0 violations across 135 modules. Gated by `services/api/test_workflow_config.py`)* |
-| **D · Geometry & drawings** | `services/data/src/aec_data/`, `apps/web/src/drawings/` | WIDE-COLUMN · GROUND-USE · IFC-NINE |
+| **D · Geometry & drawings** | `services/data/src/aec_data/`, `apps/web/src/drawings/` | *no open items — WIDE-COLUMN, GROUND-USE, UNIT-ROOMS, EDGE-INSET, IFC-NINE and NO-MKTEMP all closed 2026-12-30; each entry below carries its measurement* |
 | **E · Authoring feel & viewer** | `apps/web/src/viewer/`, `inference.ts`, `apps/web/src/tree/` | R28-VIEWER ④ · R39-DECOMP-VIEWER ③ *(ratchet pinned; seams measured — see entry)* · R43-VIEWER-CONFORMANCE *(**CLASH-TRUNC closed here 2026-09-24** — the fix is one caller in this lane, but it needed a field added in Lane I's `apps/web/src/api/clash.ts` and a tally in Lane C's `services/api/src/aec_api/soft_clash.py` returned from Lane G's `services/api/src/aec_api/jobs.py`. Filed here because the DEFECT and its repair are the caller: the three other files gained a value, this one stopped drawing the wrong conclusion from one. *A lane goes by where the wrong answer is produced, not by how many files the evidence had to cross to reach it.*)* *(**SITE-1 left this cell 2026-09-24** — and the cell's own pointer was the clue nobody read: it named `apps/web/src/viewer/gis.ts`, which is where the DRAWING would go, while the gap was that `apps/web/src/proforma/massingTab.ts` never saved the ring. *A lane pointer records where an item was expected to land, which is not evidence about where its blocker is.*)* *(**PIN-OPEN-ROW left this cell 2026-09-24** — closed, and the cross-lane note it carried was the interesting part: the click handler is here, the screen it reaches is Lane B's, and the opener that joins them turned out to be in neither, sitting in `apps/web/src/main.ts` since the command palette shipped. *A cell that names two lanes for one item has already decided the work spans them, which is how nobody looked in the third place.*)* *(**UX-3 left this cell 2026-09-06: all five of its items now ship** — see its entry. The cell had pointed at `apps/web/src/viewer/tools/authoringSection.ts`, which is a real file and the WRONG one: every one of the five landed under `apps/web/src/viewer/draft/`. Lanes are assigned by directory, so a pointer that resolves is not the same as a pointer that is right — a tracked-path gate cannot catch this, and did not)* *(**ESTIMATE-DARK left this cell 2026-10-14, closed, and its pointer was wrong in the usual way.** The cell said *"here because the deliverable is the card"* and this lane owns the viewer — the card landed in `portal/panels/`, beside the two sibling estimates it exists to be compared with and in the lazy chunk, which the shell's 1.9 KB of headroom also required. *Lanes go by the directory the work touches*, for the fourth time in this table. The M was right and the reason was right: the blocker was a store, not a screen.)* · MODELOPT-DARK *(**CLOSED 2026-10-15** — the model-option BRANCHING family: snapshot a named branch, list with the byte-identical one flagged current, switch to one as a single undo step, diff it against the working model, drop it. Five routes over an engine tested end to end, with storage, an index and undo integration, and **no reference anywhere in `apps/web/src`**. Not the design-option register — that module's own header says it compares NUMBERS while this one carries the model FILES. The parts sat in three separate records, so nobody counted the capability: one frozen as uncalled, two as leaf-collision blind spots, one in no list at all. **Two gates were then wrong about it in opposite directions** — the reachability gate refuted my own write-up by failing on the two entries I had claimed were unlisted, and the wired-buttons gate reported a correctly-appended button as appended nowhere, because its lazy capture stopped at the first `)` and so only ever saw the FIRST nested builder call in an append. Mounted from `authoringSection.ts` because `apps/web/src/viewer/app.ts` is exactly on its size pin. Gated by `apps/web/src/viewer/tools/modelOptionRead.test.ts`)* |
 | **F · Docs & demo** | `README.md`, `docs/`, `apps/web/src/demo/` | ROADMAP-TRIM · keep the shipped surface honest (below) — no coded items. **`demoData.test.ts` now gates the shell's startup endpoints**; re-run `build_demo_data.py` and that test after adding one |
 | **G · API surface** | `services/api/src/aec_api/routers/`, `main.py` | VG-DARK *(**CLOSED 2026-10-15** — the payload half, and it is this cell's rather than Lane C's on purpose: `view_template_graphics` served the per-element graphic map unconditionally, measured at **8.9 MB in a viewer-role GET** on a 50,000-element model and read by nothing. The engine is right to resolve every element; the ROUTE is where a payload crosses to a caller, so the three modes, the cap and the `graphics_count`/`graphics_mode`/`graphics_truncated` triple live here. *The reading and the bound had to land in one change, because wiring a screen to this route without bounding it first turns a latent payload defect into a live one.* Gated by `services/api/test_vg_overrides.py`)* · *(this cell read "empty again" until VG-DARK arrived on 2026-10-15, and the three items that emptied it are the record: RMW-LOCKGAP closed 2026-09-14, RMW-TOKEN 2026-09-23, RFQ-IDEMPOTENT shipped 2026-09-13.)* **Both concurrency items needed a column in `models.py`, which is Lane C's, and neither turned out to need one** — they closed with a lock this lane's own files already imported. *A lane assignment that reserves a crossing for work the entry has not yet costed is a prediction, and this cell carried two of them.* It also once carried RFQ-IDEMPOTENT because the fix looked like it sat entirely inside a router's transaction boundary. **It did not**: the duplicate was a router ordering bug, but the race under it was in `modules.transition`, which is Lane C. *A lane assignment made from where a defect SHOWS is wrong whenever the cause is one layer down.* **The sentence below was true until 2026-09-11 and is kept because it still explains the lane's shape**: every lane normally routes its own work, which is why this is a lane rather than a shared file. |
 | **H · Registers** | `services/api/modules/*/module.json` | CAPTURE-SESSION *(**CLOSED 2026-10-15, and this cell was wrong about the one thing it was for.** It said the blocker is "a register this product does not have: a capture record carrying a date, a GUID set and a source" — and `field_verification` already carries a REQUIRED `guid` and an `observed_date`, so a capture at a moment is a cumulative FILTER over rows this product has had all along. No register was added and this lane contributed nothing: the work landed in Lanes C, G, I and B. *A lane assignment made from a blocker is only as good as the blocker, and this one named the right register two sentences before concluding it was not there.* Gated by `services/api/test_capture_derived.py`)* |
 | **I · API client** | `apps/web/src/api/` | SCHEMA-UNGENERATED *(**CLOSED 2026-09-25** — `schema.d.ts` declared 500 of the 947 paths the server serves and had done since the day it was generated, because `gen:api-types` read a gitignored `openapi.json`, so "regenerate" did not mean "read the server". The generator now dumps from the app into a temp file it deletes, and `services/api/test_schema_types_agree.py` asserts every live (path, method) is declared. **Filed as SCHEMA-STALE, and that name was the first thing wrong with it** — stale implies it was once right, and it sent the reader at the one action that could not fix it)* · RESPONSE-UNDECLARED *(**CLOSED 2026-09-11** — all 15 gaps declared and rendered, `KNOWN_GAPS` is empty and asserted empty. The finding came from `services/api/src/aec_api/routers/`, which is Lane G's, but the WORK is declaring the field on the client interface so something can read it — lanes go by the directory the work touches, the correction Lane E's cell already had to make. Rendering the newly-declared field afterwards is Lane B's)* · SCALE-SEAM *(the only open slice; ②–⓾ plus (81)–(91) have shipped. **Deliberately carries NO mark**: ⓾ is the last glyph in `MARKS` and the double-circled range it closes has no successor, so the next slice cannot be numbered at all — writing a mark the parser does not know would drop the item out of this table's own population.)* *(this cell said (81)–(87) until 2026-09-04, four slices after (88) landed — the same drift its own history below records, in the same cell, for the third time. It named ⓽ until 2026-09-03; ②–⓼ had shipped. This cell named ⑬–⑳ until 2026-08-24 — eight slices whose extractions had already landed — because the item regex could not see `㉒` at all, so nothing required this row to be right)* · DEADFIELD-INLINE *(**CLOSED** 2026-10-14 — the dead-field gate's population was a third of the client's response surface: 562 of 706 `this.json<T>` call sites declare their response inline, outside a walk that read exported interface declarations only, so 5,999 of 8,649 declared field keys were invisible to every audit built on those declarations. The walk now takes all three declaration forms, the partition assertions are scoped to NAMED keys so their meaning does not shift, and the inline bucket has its own one-way ceiling. Lane I and not B: the work is in `apps/web/src/api/deadFieldTyped.test.ts`, and the panels that benefit are only where the symptoms show — lanes go by the directory the change lands in, the same correction the Lane C cell above had to make)* |
-| **J · Build & tooling** | `apps/web/scripts/`, `apps/web/vite.config.ts`, `apps/web/src/style.css`, `apps/web/src/tooling/`, `services/api/test_file_sizes.py`, `services/api/run_tests.py` | R39-TSC-CACHE *(local typecheck once diverged from CI; cause unknown, prior explanation retracted — an OBSERVATION, not a defect with a known fix. Read the entry before "fixing" it: the proposed fix is named there and rejected)*  · DESKTOP-CONVERT-TIMEOUT *(**CLOSED 2026-09-24** — a COOPERATIVE deadline bounds the Python path at its phase boundaries and inside both loops, and the conversion now runs in a CHILD PROCESS the parent kills, which covers the two costs no checkpoint follows: `ifcopenshell.open`, and a single `create_shape` that never returns. **This row twice recorded a wrong REASON for the item being blocked** — first "process/packaging shape", which cost 13 days, then `multiprocessing`-under-PyInstaller, which cost another fortnight. Neither was true of process isolation as such: `services/api/desktop_entry.py` is the `Analysis` script for both specs, so an argv sentinel re-entering `sys.executable` serves frozen and unfrozen alike. *A blocker recorded as a property of the platform turned out to be a property of one approach to it.* Gated by `services/api/test_fragconvert_timeout.py` and `services/api/test_fragconvert_kill.py`)* · VERDICT-NAMEREAD *(exposure, no live instance: `test_verdict_coverage.py`'s consumer read is matched by NAME anywhere in the file, so another response's field of the same name satisfies it. Measured at 11 consumer/verdict pairs — 8 holder-scoped, 3 taking the response as a parameter — which is why the holder-scoped rule is not built yet: it would red three correct files. Here rather than Lane C because the subject is the GATE, not the engine it rules on.)* |
+| **J · Build & tooling** | `apps/web/scripts/`, `apps/web/vite.config.ts`, `apps/web/src/style.css`, `apps/web/src/tooling/`, `services/api/test_file_sizes.py`, `services/api/run_tests.py` | PAGES-GUARD *(**CLOSED** 2026-12-30 — the public configuration is built and measured on pull requests, and its budget is derived from `VITE_PAGES` in `bundle-budget.mjs` rather than written a second time in the workflow, so there is no override left to drift. **That half arrived from another lane first** — `7bec1fb2` fixed the number while this branch was rebuilding it, and its derivation is the better one, so this merge kept it and dropped the relative-allowance form drafted here. What was still undone, and is this item, is WHEN the check runs: the pull-request trigger, the gating that stops a PR publishing, and the per-event concurrency group that trigger makes necessary. The four-month failure was one number written down twice, coupled by a comment saying to move both. Same limit re-derived: 228 + 121 = 349, from default 226.7 / public 340.0 scaled to `DEMO_MAX_BYTES`. One `concurrency` group for every event would also have let a PR push cancel a live deploy. Gated by `apps/web/src/tooling/pagesBudget.test.ts`, 13 mutations, one of them required to stay green)* · R39-TSC-CACHE *(local typecheck once diverged from CI; cause unknown, prior explanation retracted — an OBSERVATION, not a defect with a known fix. Read the entry before "fixing" it: the proposed fix is named there and rejected)*  · DESKTOP-CONVERT-TIMEOUT *(**CLOSED 2026-09-24** — a COOPERATIVE deadline bounds the Python path at its phase boundaries and inside both loops, and the conversion now runs in a CHILD PROCESS the parent kills, which covers the two costs no checkpoint follows: `ifcopenshell.open`, and a single `create_shape` that never returns. **This row twice recorded a wrong REASON for the item being blocked** — first "process/packaging shape", which cost 13 days, then `multiprocessing`-under-PyInstaller, which cost another fortnight. Neither was true of process isolation as such: `services/api/desktop_entry.py` is the `Analysis` script for both specs, so an argv sentinel re-entering `sys.executable` serves frozen and unfrozen alike. *A blocker recorded as a property of the platform turned out to be a property of one approach to it.* Gated by `services/api/test_fragconvert_timeout.py` and `services/api/test_fragconvert_kill.py`)* · VERDICT-NAMEREAD *(exposure, no live instance: `test_verdict_coverage.py`'s consumer read is matched by NAME anywhere in the file, so another response's field of the same name satisfies it. Measured at 11 consumer/verdict pairs — 8 holder-scoped, 3 taking the response as a parameter — which is why the holder-scoped rule is not built yet: it would red three correct files. Here rather than Lane C because the subject is the GATE, not the engine it rules on.)* |
 
 **Parked — not available to pick up.** These are decisions or multi-release commitments, listed so
 nobody starts one thinking it is a sprint item: QUALITY-ROOM · R26-V-TIMING · R24-PERSONA-SHAPE ·
@@ -14945,9 +15323,116 @@ removed. Remaining, in priority order:
 
 - **SPRINT C — FIELD-PWA** *(L, frontend)* — offline-first mobile PWA: service-worker sheet sync, auto
   slip-sheeting, hyperlinked callouts. *Ships build/typecheck-verified under the preview-stall caveat.*
-- **PHOTO-PIN** *(L)* — photo/360 pinning to plan locations + timeline compare.
-- **CMMS-OPS** *(L)* — preventive-maintenance plans + work orders on the COBie assets (ASSET-REG
-  shipped the first slice).
+- ◧ **PHOTO-PIN** *(was L, now S–M; the COMPARE shipped 2026-12-31 — `apps/web/src/portal/panels/photoTimeline.ts`; 360 imagery remains)* — **photo/360 pinning to plan locations + timeline compare. The
+  PINNING HALF IS ALREADY SHIPPED, one layer down, and re-deriving that is what shrank this item**
+  (2026-12-31). `services/api/modules/photo/module.json` is the *Photo Library* register, `ref_prefix`
+  PH, and it declares **`"pinnable": true`** — so a photo record carries an anchor,
+  `apps/web/src/pins/pins.ts` draws it
+  over the model like any other pin, `apps/web/src/field/field.ts` captures "Progress photo" straight
+  into it, and `apps/web/src/api/client.ts::attachmentUrl` already builds its thumbnails. It also carries both a free
+  `location` and a `location_loc` reference to the `location` module. *A decision parked at the layer
+  that cannot take it, while the layer that could has already taken it* — the fourth item on the
+  BIG-TICKET list to leave that way, after AUTHORITY-SUPERSEDE, PORTAL-TXN-DARK and the one before
+  them. **What is actually left is TIMELINE COMPARE** — one place, two dates, side by side — plus 360
+  imagery. Nothing renders that today, and the data for it already exists (dated records, dated
+  attachments, a shared anchor).
+  *Measured, not assumed: the first draft of this re-derivation asked whether `photo` was a registered
+  module by grepping `modules_registry.py` and got "not in registry" — for `punchlist` and
+  `observation` too, which are obviously real. The catalog is **data-driven**, 139 directories under
+  `services/api/modules/`, and the Python file only loads it. Probing all three instead of only the
+  one under suspicion is what caught the wrong question; probing `photo` alone would have produced a
+  confident finding that the field app posts progress photos to a module that does not exist.*
+  **The compare SHIPPED the same day, and the load-bearing decision was where the EVIDENCE comes
+  from.** `apps/web/src/portal/panels/photoTimeline.ts` groups a register's photos by place and pairs
+  earliest against latest; it renders on the Schedule panel beside the CV bridge, because both read
+  the site-photo stream — the bridge turns one photo into a percent, this turns two into a
+  before/after. Three distinctions it refuses to flatten, each with a test in
+  `apps/web/src/portal/panels/photoTimeline.test.ts`: a linked `location_loc` is an IDENTITY while a
+  typed `location` is a guess (normalised, used as a fallback, and labelled as such on the row); a
+  shared `anchor` is NOT comparability, because proximity grouping needs a declared tolerance that
+  nobody has chosen, so the anchor is carried for display only; and *photographed once* is not
+  *nothing changed*, nor is it *nothing here is a photo at all* — a place whose only record carries no
+  image has ZERO usable shots, which is a third answer and gets a third sentence.
+  **A count over a partially-fetched set would have been the easy build, and it is the exact defect
+  these eighteen gates are about.** The register LIST route carries no attachments and the
+  single-record route does (`rec["attachments"]`), so "how many of these records carry an image" was
+  N+1 requests — and the bounded fan-out a card would naturally do makes every coverage number a
+  verdict over whatever it happened to reach. Widening the list row was refused (274 call sites;
+  COURT-SPLIT is the record of that cost), so
+  `GET /projects/{pid}/modules/{key}/attachment-counts` was added instead: one `GROUP BY`, same
+  defence-in-depth predicates as `list_attachments`, records with no attachment ABSENT from the map
+  rather than present as 0. *The narrowest place that can carry a fact is where it belongs.*
+  **Its position in the file is the whole of its correctness.** It is a LITERAL path under
+  `/{rid}`, so registered after that catch-all Starlette answers it with `get_record` and the route
+  returns 404 "record not found" for ever — which reads exactly like "this register has no
+  attachments". Hence the first assertion in `services/api/test_attachments.py` is the STATUS, not
+  the numbers; moving the registration below `/{rid}` was verified to red both it and
+  `services/api/test_route_shadow.py`, independently, from two unrelated derivations.
+  *And `services/api/test_route_reachability.py` saw the new route as unreachable the moment it
+  existed without a caller — which is the same gate that CANNOT see the BCF topic-attachment routes
+  filed beside this item, because their leaf `attachments` is shared with the module-record routes
+  that do have callers. A distinct leaf is visible and a shared one is not; the gate's reach is a
+  property of the URL, not of the work.*
+- ✅ **CMMS-OPS — the PM loop was already built; its two reads were a page of the OLDEST rows**
+  *(L — **CLOSED 2026-12-31**)*. Filed as "preventive-maintenance plans + work orders on the COBie
+  assets (ASSET-REG shipped the first slice)", which reads as a build. It was not one:
+  `services/api/src/aec_api/cmms.py` had `generate_pm` and `kpis`, both routed in
+  `services/api/src/aec_api/routers/operations.py`, both reached from
+  `apps/web/src/api/operations.ts` and rendered by `apps/web/src/portal/panels/operations.ts`.
+  *An item whose premise is "this does not exist" sends the next reader at the one thing that
+  cannot be checked by looking, which is whether anybody built it* — so the first move was to
+  measure, and what the measurement found was two defects of this session's recurring class.
+  **`modules_query.list_records` orders by `created_at` ASCENDING and applies its limit LAST**, so
+  `limit=10000` does not return "most of the work orders": it returns the OLDEST ten thousand, with
+  no signal of any kind. The two consequences run in opposite directions, and the write side is the
+  severe one. `generate_pm` built its idempotence guard — *"skips a schedule that already has an
+  open PM work order linked"*, its own docstring — from that page, and **the open PM work orders a
+  guard like that exists to find are by construction the NEWEST rows in the table.** Past the bound
+  it sees none of them, concludes every active schedule is due, and creates a duplicate preventive
+  work order for every one of them on every run while advancing `next_due` each time. *The guard
+  degrades to nothing exactly as a building accumulates history, which is when PM matters most* —
+  500 assets on monthly PM crosses 10,000 work orders inside two years. The schedule read had the
+  same shape at `limit=1000`, so past a thousand schedules the newest assets were never maintained
+  at all. `kpis` then returned `total: len(wos)`, the length of a page presented as the total, with
+  `open`, `overdue` and `pm_compliance_pct` all derived from the oldest slice — and because old
+  work orders are the ones most likely to be CLOSED, **the bias is not random**: `open` is
+  understated and compliance is measured against ancient work while the screen says "PM
+  compliance". Fixed by making the counts exact (`count_records`, which counts in SQL and cannot
+  truncate), reading the guard's population WHOLE — affordable because it is narrow by construction,
+  `pm_schedule nonempty` minus the done states being bounded by the schedule count, which is the
+  invariant the set maintains — and giving the two metrics that compare one field to ANOTHER
+  (`completed_date` vs `due_date`; `created_at` → `completed_date`), which no field-to-value filter
+  can express, a most-recent-N scan that **declares its own coverage**. `list_records` gained
+  `exclude_states` to do it, closing an asymmetry `count_records`' own docstring had warned about
+  from the other side: a caller could count the open rows but had to fetch the closed ones and drop
+  them in Python, which is correct only while the closed history fits inside `limit`.
+  **The gate (`services/api/test_cmms_trunc.py`) was wrong on its first pass, in the house way, and
+  the mutation is what said so.** `services/api/test_operations.py` already asserts that a second
+  `generate-pm` run creates nothing — with two schedules and one work order, which fits inside every
+  bound anybody has ever written, so it passes whatever the bound is. The new gate shrinks the page
+  size instead, which is sound only because the fix pages to exhaustion. But its first draft
+  asserted the OUTCOME (`generated == 0`), and `generate_pm` reads both populations through the same
+  helper: a regression that re-truncates it cuts the schedules and the guard to the **same prefix**,
+  so every schedule still considered is one the guard still knows about, `generated` stays 0, and the
+  check reports the tree clean. The shipped defect was ASYMMETRIC — 1,000 against 10,000 — which is
+  exactly why it was lethal; *but a check that can only see the asymmetric form is a check that can
+  only see the bug somebody already found.* Each population's SIZE is asserted directly now, across
+  five page sizes, and the symmetric mutation reds it. `apps/web/src/portal/panels/operationsCoverage.test.ts`
+  carries the other half, because the source-level coverage derivation cannot see a render wrapped in
+  `if (false)` — proved by wrapping it.
+  **And the client fix was larger than the change that needed it, which is the cheap direction.**
+  `apps/web/src/api/deadFieldTyped.test.ts` refused three added fields, correctly: three fields
+  arriving in an inline response type are three fields no audit over declarations can see, and
+  coverage fields are precisely the ones that go unread. Declaring `CmmsKpis` in
+  `apps/web/src/api/types.ts` to satisfy it moved **eleven** keys, because the other eight had been
+  inline since the method was written — *a ratchet aimed at the increment collects the backlog
+  behind it, and only if somebody re-measures the ceiling* (5,751/539 → 5,740/538).
+  *Not fixed, recorded:* `cmms._DONE` is the literal `("completed", "verified")` while
+  `services/api/modules/work_order/module.json` declares no states of its own, so the real ones come
+  from `workflow_config.effective` — the same disagreement COURT-SPLIT was about, in a second place,
+  and a separate item rather than a line in this one.
+- **A2 RAG index** *(M)* — an offline index over the ifcopenshell / IFC docs for the authoring
+  assistant.
 - **A2 RAG index** *(M)* — an offline index over the ifcopenshell / IFC docs for the authoring
   assistant.
 - ✅ **SITE-1 — the project's parcel boundary now draws on the model** *(S–M — Lane E; **CLOSED

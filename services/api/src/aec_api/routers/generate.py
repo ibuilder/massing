@@ -70,6 +70,7 @@ class MassingIn(BaseModel):
     systems: bool = Field(default=False)                      # pipes, sprinklers, ducts and feeders to every apartment, with a ground-floor lobby and service room
     soil_tsf: float = Field(default=3.0, ge=0.5, le=60)       # assumed soil bearing, tons per sq ft (3 = medium sand, NYC BC Table 1806.1)
     parking: int = Field(default=0, ge=0, le=2000)            # surface parking stalls as real IfcSpaces (A2)
+    ground_use: Literal["", "retail", "cafe", "office"] = ""  # a shop, cafe or office at street level
     jurisdiction: Literal["", "nyc"] = ""                     # "nyc" adds metrics.code_screen (cited checks)
     # --- acquisition proforma seed ---
     land_cost: float = Field(default=2_500_000.0, ge=0)
@@ -87,11 +88,66 @@ class MassingIn(BaseModel):
     rate: float = Field(default=0.075, ge=0)
 
 
+def _commercial_basis(p: MassingIn, m: dict, comm_sf: float, unpriced: bool) -> dict:
+    """How the shop's rent was arrived at, or why it could not be. Three states, never two.
+
+    A shop that is asked for and a shop that is priced are different facts, and before GROUND-SILENT
+    the seed reported both as the same `commercial_income_annual: 0`. The caller gets the state, the
+    area the rent was charged on, and -- when it could not be charged -- what to do about it.
+    """
+    if not p.ground_use:
+        return {"state": "none", "note": "no street-level shop was asked for."}
+    if comm_sf:
+        return {"state": "priced", "ground_use": p.ground_use,
+                "leasable_m2": float(m.get("commercial_m2") or 0),
+                "gross_m2": float(m.get("commercial_gross_m2") or 0),
+                "rent_psf_year": p.rent_psf_year,
+                "note": (f"rent is charged on {float(m.get('commercial_m2') or 0):,.1f} m2 of leasable "
+                         f"floor at ${p.rent_psf_year:,.2f}/sf/yr, and assumes the shop is let from "
+                         "the first month of operation. The gross ground floor is larger; its lobby, "
+                         "core and stair are not rentable.")}
+    if unpriced:
+        return {"state": "unpriced", "ground_use": p.ground_use,
+                "leasable_m2": None, "gross_m2": float(m.get("commercial_gross_m2") or 0),
+                "rent_psf_year": p.rent_psf_year,
+                "note": (f"the ground floor was taken out of the apartment program for a "
+                         f"{p.ground_use}, but no floor plan was drawn, so the leasable area is "
+                         "unknown and NO shop rent is in these returns. The apartment count and the "
+                         "yield are therefore both understated. Draw the plan (units with a corridor "
+                         "layout) to price it.")}
+    # ground_use asked for and nothing deducted -- a single-storey building, where the shop IS the
+    # building and `resi_gfa` was never reduced. Nothing is missing from the returns.
+    #
+    # UNREACHABLE FROM EVERY CALLER TODAY, and said plainly rather than left to look live: both doors
+    # into this function run `_structure` first, which refuses `floors < 2` with a ground use, so no
+    # route can hand us a deducted-nothing shop. It is kept because the deduction's condition
+    # (`ground_use and floors > 1`) and the refusal live in two different services, and if the
+    # refusal is ever relaxed this branch is what stops the function inventing a missing shop. The
+    # gate calls it DIRECTLY to prove the branch behaves, and separately pins the refusal -- so a
+    # change that makes this live reds the build with the reason, instead of silently promoting a
+    # branch nobody has run.
+    return {"state": "not_deducted", "ground_use": p.ground_use,
+            "note": "the building is one storey, so no apartment floor was given up for the shop."}
+
+
 def _proforma_seed(p: MassingIn, m: dict) -> dict:
     """Build a starter Assumptions payload from the generated program, then solve it. Numbers are
     transparent defaults the underwriter overrides — the point is an instant lot→deal first cut."""
     gfa_sf = m["buildable_gfa_sf"]
     hard = gfa_sf * p.hard_cost_psf
+    commercial_income = 0.0
+    # Bound BEFORE the branch, because both returns read them unconditionally. GROUND-SILENT
+    # assigned these inside the residential `else:` only, so every `use_type="commercial"` request
+    # raised `UnboundLocalError: comm_sf` -- a 500 on a path none of my own probes took, found by
+    # CI's fragment-conversion tests and not by any of the twelve arms I had written. *A variable
+    # introduced inside one branch of a pre-existing split is bound on that branch alone, and a
+    # reader three screens down cannot see which branch it came from.*
+    #
+    # `0.0` and `False` are also the right VALUES here, not just placeholders: a wholly commercial
+    # building has no street-level shop deducted from an apartment program, so there is no
+    # ground-floor shop to price and nothing unpriced to report. `_commercial_basis` reads that pair
+    # as "none", which is what such a building should say.
+    comm_sf, shop_unpriced = 0.0, False
     if p.use_type == "commercial":
         net_lsf = m["net_sellable_m2"] * M2_TO_SF
         pgi = net_lsf * p.rent_psf_year
@@ -99,6 +155,38 @@ def _proforma_seed(p: MassingIn, m: dict) -> dict:
         mix = p.rent_by_beds and m.get("mix")
         month = sum(n * p.rent_by_beds.get(k, p.rent_per_unit_month) for k, n in mix.items()) if mix else m["units"] * p.rent_per_unit_month
         pgi = month * 12
+        # A shop at street level is a SECOND income stream, not a different building: the apartments
+        # above still pay apartment rent. Its area is `commercial_m2`, which `reconcile_units` set to
+        # what the model DRAWS, so the rent is charged on the floor area a tenant could lease rather
+        # than on the ground floor's whole plate — the lobby, core and stair are not rentable.
+        comm_sf = float(m.get("commercial_m2") or 0) * M2_TO_SF
+        # GROUND-SILENT. `compute_massing` takes the ground floor out of the apartment program
+        # whenever `ground_use` is set -- on EVERY path -- but `commercial_m2` is set only by
+        # `plan_floors`, which runs only when a corridor plan with units is being drawn. On the
+        # DEFAULT path (`units=False`, `unit_layout="grid"`) and on `shape="dome"` the apartments
+        # went and no shop rent replaced them: 29 units -> 24 and yield on cost 5.71% -> 4.73% on a
+        # 30x30 m lot at FAR 3. Nothing failed and nothing said so.
+        #
+        # The repair is NOT to price `commercial_gross_m2`. That is the ground floor's whole plate,
+        # lobby, core and stair included -- 432.0 m2 against 249.8 m2 a tenant could lease on the
+        # same lot, so charging rent on it would overstate the shop by 73% and swap a quiet
+        # understatement for a loud overstatement. The rent stays on the DRAWN area, and when no
+        # plan exists the seed says the shop is unpriced instead of implying it is worthless.
+        shop_unpriced = bool(p.ground_use) and not comm_sf and bool(m.get("commercial_gross_m2"))
+        if comm_sf:
+            # COMMERCIAL-OCC: this is BASE RENT on a lease, so it seeds `commercial_income_annual`
+            # and not the ancillary bucket. GROUND-USE put it in the ancillary one, where three
+            # consumers multiply it by the RESIDENTIAL occupancy curve -- measured at $110,438 of
+            # year-1 NOI on a 5,000 sf shop. The ancillary field keeps meaning parking, laundry and
+            # storage, which genuinely do follow residents.
+            commercial_income = comm_sf * p.rent_psf_year
+            # and it costs a different amount to build. The ratio comes from this repo's own
+            # `conceptual_estimate.COST_PER_SF` table rather than a figure invented here, so the two
+            # estimates cannot quietly disagree about what a square foot of shop costs.
+            from ..conceptual_estimate import COST_PER_SF
+            ratio = COST_PER_SF.get("retail" if p.ground_use in ("retail", "cafe") else "office",
+                                    COST_PER_SF["multifamily"]) / COST_PER_SF["multifamily"]
+            hard = (gfa_sf - comm_sf) * p.hard_cost_psf + comm_sf * p.hard_cost_psf * ratio
     assumptions = {
         "timing": {"construction_months": 18, "leaseup_months": 6, "hold_years": 5},
         "cost_lines": [
@@ -113,7 +201,14 @@ def _proforma_seed(p: MassingIn, m: dict) -> dict:
         "equity": {"lp_pct": 0.9, "gp_pct": 0.1},
         "operations": {
             "potential_rent_annual": round(pgi),
-            "opex_annual": round(pgi * p.opex_ratio),
+            "commercial_income_annual": round(commercial_income),
+            # Stated rather than left to the schema default, so the seeded deal carries an occupancy
+            # the underwriter can SEE and lower. 1.0 is right for one shop on one lease; a landlord
+            # letting four suites sets it down, and nothing here infers that for them.
+            "commercial_occ": 1.0,
+            # unchanged in VALUE -- opex has always followed both streams, because a shop has running
+            # costs too, and this is the same figure under its proper name.
+            "opex_annual": round((pgi + commercial_income) * p.opex_ratio),
             "stabilized_occ": 0.95,
             "credit_loss_pct": 0.02,
         },
@@ -127,8 +222,9 @@ def _proforma_seed(p: MassingIn, m: dict) -> dict:
     except Exception:  # noqa: BLE001 — proforma is a bonus; never fail the generate
         # don't surface the raw exception text to the client (py/stack-trace-exposure); the proforma is a
         # best-effort seed, so a fixed note is enough — the caller still gets the assumptions to edit.
-        return {"assumptions": assumptions, "solve_error": "the starter proforma could not be solved"}
-    return {"assumptions": assumptions,
+        return {"assumptions": assumptions, "solve_error": "the starter proforma could not be solved",
+                "commercial_basis": _commercial_basis(p, m, comm_sf, shop_unpriced)}
+    return {"assumptions": assumptions, "commercial_basis": _commercial_basis(p, m, comm_sf, shop_unpriced),
             "returns": result.get("returns"), "sources_uses": result.get("sources_uses")}
 
 
@@ -693,13 +789,26 @@ def _structure(metrics: dict, body: MassingIn) -> tuple[dict, list | None]:
     rec["lateral_core"] = st.lateral_core(metrics["building_height_m"], metrics["floors"],
                                           float(metrics["plate_w"]), float(metrics["plate_d"]),
                                           rec["lateral_system"])
+    if body.ground_use:
+        # Asked BEFORE the units are reconciled, not after. A plate too narrow for a shop makes
+        # `plan_floors` return nothing, which collapses the drawn unit count to zero and then skips
+        # the block below entirely — so a refusal placed there never fired, and the caller got a
+        # building with no apartments and no shop instead of a sentence saying why.
+        from aec_data import ground_layout  # type: ignore
+        why = ground_layout.problem(float(metrics["plate_w"]), float(metrics["plate_d"]), body.ground_use)
+        if why or metrics["floors"] < 2:
+            raise HTTPException(422, why or f"{ground_layout.phrase(body.ground_use)} at street level needs at least two floors")
     reconcile_units(metrics, units=body.units, unit_layout=body.unit_layout, core=body.core,
-                    lat_core=rec["lateral_core"])
+                    lat_core=rec["lateral_core"], ground_use=body.ground_use)
     plans = None
     if body.units and metrics["units"] and uses_corridor(body.unit_layout, body.core):
         lat = rec["lateral_core"]
         plans = plan_floors({**metrics, "units": metrics["units_program"]}, core=body.core, lat_core=lat,
-                            core_wall=lat["wall_mm"] / 1000)
+                            core_wall=lat["wall_mm"] / 1000, ground_use=body.ground_use)
+        if body.ground_use and not plans:
+            from aec_data import ground_layout  # type: ignore
+            raise HTTPException(422, ground_layout.problem(float(metrics["plate_w"]), float(metrics["plate_d"]), body.ground_use)
+                                or f"{ground_layout.phrase(body.ground_use)} at street level needs at least two floors")
     if plans and body.frame:
         # columns follow the plan, so a bay can run longer than asked for: size for the span it really is
         from aec_data.frame_layout import plan_frame  # type: ignore
@@ -762,9 +871,9 @@ def _screen(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -> No
 
         from .. import nyc_code_screen
         metrics["code_screen"] = nyc_code_screen.screen(
-            metrics, plans, wwr=body.wwr, envelope=body.envelope, 
+            metrics, plans, wwr=body.wwr, envelope=body.envelope,
             front_setback_m=max(0.0, body.front_setback - (0.0 if body.walls_inside_lot else EXT_WALL / 2)),      # to the wall's outer face
-            slab_m=rec["members_mm"]["slab"] / 1000)
+            slab_m=rec["members_mm"]["slab"] / 1000, ground_use=body.ground_use)
 
 
 def _walkup(metrics: dict, body: MassingIn) -> tuple[dict, list]:
@@ -826,9 +935,10 @@ def _write_ifc(metrics: dict, rec: dict, body: MassingIn, path: str, name: str) 
                "lateral_core": rec["lateral_core"]}
     generate_ifc(metrics, path, name=name, frame=body.frame, bay=body.bay_m, units=body.units,
                  envelope=body.envelope, wwr=body.wwr, core=body.core, unit_layout=body.unit_layout,
-                 members=members, rooms=body.rooms, foundation=metrics.get("foundation"), systems=metrics.get("systems"),
-                 steel=metrics.get("steel"), erection=metrics.get("erection"),
-                 parking=body.parking, parcel_polygon=metrics.get("buildable_polygon"))
+                 members=members, rooms=body.rooms, foundation=metrics.get("foundation"),
+                 systems=metrics.get("systems"), steel=metrics.get("steel"),
+                 erection=metrics.get("erection"), parking=body.parking,
+                 parcel_polygon=metrics.get("buildable_polygon"), ground_use=body.ground_use)
 
 
 def compute_massing_only(body: MassingIn) -> dict:

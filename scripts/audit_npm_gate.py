@@ -65,12 +65,69 @@ or expired exemption goes red without needing the network.
 from __future__ import annotations
 
 import json
+import pathlib
 import shutil
 import subprocess
+import tempfile
 from datetime import date
 
 #: "package:GHSA-id" -> (expiry ISO date, reason). Near-empty is the target state.
 EXEMPT: dict[str, tuple[str, str]] = {}
+
+
+#: A package/version with long-standing advisories, used to prove the registry's advisory service
+#: is ANSWERING before an empty verdict on the real tree is believed. minimist@1.2.0 carries
+#: GHSA-vh95-rmgr-6w4m and GHSA-xvch-5gv4-984h, published 2020 and never withdrawn.
+CANARY: tuple[str, str] = ("minimist", "1.2.0")
+
+
+def _canary_sees_advisories() -> bool | None:
+    """Audit a throwaway lockfile pinning CANARY, with no install and no repo state.
+
+    True  -- the advisory service reported findings, so it is answering.
+    False -- it reported NONE for a package that certainly has some: it is not answering truthfully.
+    None  -- the canary could not be run at all (npm missing, offline, unparseable), which is
+             likewise not evidence of a clean tree.
+    """
+    name, version = CANARY
+    pkg = {"name": "audit-canary", "version": "1.0.0", "dependencies": {name: version}}
+    lock = {"name": "audit-canary", "version": "1.0.0", "lockfileVersion": 3, "requires": True,
+            "packages": {"": dict(pkg),
+                         f"node_modules/{name}": {"version": version}}}
+    with tempfile.TemporaryDirectory() as d:
+        (pathlib.Path(d) / "package.json").write_text(json.dumps(pkg))
+        (pathlib.Path(d) / "package-lock.json").write_text(json.dumps(lock))
+        npm = shutil.which("npm") or "npm"
+        try:
+            proc = subprocess.run([npm, "audit", "--json", "--package-lock-only"], cwd=d,
+                                  capture_output=True, text=True, shell=False, timeout=180)
+        except (OSError, subprocess.SubprocessError):
+            return None
+        try:
+            return bool(json.loads(proc.stdout).get("vulnerabilities"))
+        except (json.JSONDecodeError, AttributeError):
+            return None
+
+
+def empty_verdict_problem(vulns: dict, canary: bool | None) -> str | None:
+    """Why a report must not be believed, or None if it may be.
+
+    PURE on purpose: the guard has to be mutation-testable without reaching the registry, and
+    `services/api/test_audit_empty_guard.py` reds the build if any arm of it stops refusing.
+    A NON-empty report is self-evidencing -- the service plainly answered -- so the canary is
+    consulted only for the empty one, which costs nothing on the path that finds something.
+    """
+    if vulns:
+        return None
+    if canary is None:
+        return ("npm audit reported ZERO advisories and the CANARY COULD NOT BE RUN, so there is no "
+                "evidence the advisory service was reachable at all.")
+    if canary is False:
+        return (f"npm audit reported ZERO advisories, but auditing a lockfile pinning "
+                f"{CANARY[0]}@{CANARY[1]} ALSO came back clean -- that package certainly has "
+                f"advisories, so the service is not answering truthfully and this run's silence "
+                f"says nothing about the tree.")
+    return None
 
 
 def _audit() -> dict:
@@ -90,6 +147,13 @@ def _audit() -> dict:
     if "vulnerabilities" not in report:
         print("::error::npm audit returned JSON with no `vulnerabilities` key — the report format "
               f"changed. Treating as a failure rather than as zero findings.\n{proc.stdout[:1000]}")
+        raise SystemExit(2)
+    # The two checks above catch a report that is MISSING or UNREADABLE. An EMPTY one reads exactly
+    # like a clean tree and was the shape that actually shipped a false green -- see the docstring.
+    problem = empty_verdict_problem(report["vulnerabilities"], _canary_sees_advisories())
+    if problem is not None:
+        print(f"::error::{problem} This is a BROKEN CHECK, not a clean one — treating it as a "
+              f"failure. Re-run the job; if it persists, npm's advisory endpoint is down.")
         raise SystemExit(2)
     return report
 

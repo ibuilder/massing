@@ -14463,6 +14463,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/projects/{pid}/modules/{key}/attachment-counts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Module Attachment Counts
+         * @description Attachment count per record, for a register that needs to know which rows carry a file.
+         *
+         *     Registered HERE, with the other literal paths and ABOVE `/{rid}`, deliberately: Starlette
+         *     matches the first route whose regex accepts the path, so this placed after `/{rid}` would be
+         *     swallowed whole -- `rid="attachment-counts"` -- and answer 404 "record not found" for ever.
+         *     `services/api/test_route_shadow.py` exists because four such collisions shipped.
+         */
+        get: operations["module_attachment_counts_projects__pid__modules__key__attachment_counts_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/projects/{pid}/modules/{key}/bcf/export": {
         parameters: {
             query?: never;
@@ -20386,7 +20411,14 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** List Attachments */
+        /**
+         * List Attachments
+         * @description A topic's attachments, newest first, capped, with the topic's real total beside the page.
+         *
+         *     Was `.all()` in no order at all: SQLite and PostgreSQL are both free to return an unordered
+         *     query's rows however they like, so the same punch item could list its photos differently on two
+         *     requests, and nothing bounded the list for an item photographed daily for a year.
+         */
         get: operations["list_attachments_projects__pid__topics__tid__attachments_get"];
         put?: never;
         /** Add Attachment */
@@ -24214,6 +24246,12 @@ export interface components {
              */
             parking: number;
             /**
+             * Ground Use
+             * @default
+             * @enum {string}
+             */
+            ground_use: "" | "retail" | "cafe" | "office";
+            /**
              * Jurisdiction
              * @default
              * @enum {string}
@@ -24381,6 +24419,16 @@ export interface components {
              * @default 0
              */
             credit_loss_pct: number;
+            /**
+             * Commercial Income Annual
+             * @default 0
+             */
+            commercial_income_annual: number;
+            /**
+             * Commercial Occ
+             * @default 1
+             */
+            commercial_occ: number;
         };
         /**
          * OptimizeIn
@@ -24617,6 +24665,12 @@ export interface components {
              * @enum {string}
              */
             jurisdiction: "" | "nyc";
+            /**
+             * Ground Use
+             * @default
+             * @enum {string}
+             */
+            ground_use: "" | "retail" | "cafe" | "office";
             /** Land Cost */
             land_cost: number;
             /** Hard Cost Psf */
@@ -24780,6 +24834,24 @@ export interface components {
             hold_years: number;
             /** Start Date */
             start_date?: string | null;
+        };
+        /**
+         * TopicAttachmentsOut
+         * @description A topic's attachments, with the denominator the caller needs to be honest about them.
+         *
+         *     A bare `list[AttachmentOut]` was the old shape, and a screen built on it can only print the
+         *     length of the page it was handed — which is the TRUNC-COUNTED defect this repository has now
+         *     fixed on three separate screens. `total` is the topic's real count and `truncated` says whether
+         *     the list is all of it, so a caller cannot report a page as a total without ignoring two fields
+         *     that say otherwise.
+         */
+        TopicAttachmentsOut: {
+            /** Attachments */
+            attachments: components["schemas"]["AttachmentOut"][];
+            /** Total */
+            total: number;
+            /** Truncated */
+            truncated: boolean;
         };
         /** TopicIn */
         TopicIn: {
@@ -50255,6 +50327,43 @@ export interface operations {
             };
         };
     };
+    module_attachment_counts_projects__pid__modules__key__attachment_counts_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-user"?: string | null;
+                authorization?: string | null;
+            };
+            path: {
+                pid: string;
+                key: string;
+            };
+            cookie?: {
+                aec_token?: string | null;
+            };
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     export_module_bcf_projects__pid__modules__key__bcf_export_get: {
         parameters: {
             query?: {
@@ -60587,7 +60696,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["AttachmentOut"][];
+                    "application/json": components["schemas"]["TopicAttachmentsOut"];
                 };
             };
             /** @description Validation Error */

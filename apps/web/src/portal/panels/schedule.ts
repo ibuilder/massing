@@ -200,6 +200,17 @@ export async function renderScheduleViews(ctx: PanelContext, m: ModuleDef) {
     await renderCvBridge(ctx, cvSlot, pid);
   })().catch(() => {});
 
+  // PHOTO-PIN — the same place at two dates. It sits beside the CV bridge because both read the
+  // site-photo stream: the bridge turns a photo into a percent, this turns two photos into a
+  // before/after. The pinning half of PHOTO-PIN was already shipped (the `photo` module declares
+  // `"pinnable": true`), so what this adds is the COMPARE, which nothing rendered.
+  const photoSlot = document.createElement("div");
+  ctx.root.appendChild(photoSlot);
+  void (async () => {
+    const { renderPhotoTimeline } = await import("./photoTimeline");
+    await renderPhotoTimeline(ctx, photoSlot, pid);
+  })().catch(() => {});
+
   // a collapsible drawer the alerts / earned-schedule buttons fill on demand (kept out of the way)
   const interopDrawer = document.createElement("div"); interopDrawer.style.cssText = "display:none;margin:0 0 8px";
   ctx.root.appendChild(interopDrawer);

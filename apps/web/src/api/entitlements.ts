@@ -14,6 +14,8 @@ import type {
 export interface StartBrief {
   units: number | null; floors: number | null; avg_unit_m2: number | null;
   heard: string[]; not_drawn: string[]; other_use: string | null; steel?: boolean;
+  /** A use the page now DRAWS at street level, rather than refusing. Empty when none was asked for. */
+  ground_use: "" | "retail" | "cafe" | "office";
 }
 /** Whether the full building model is for sale, and for how much. */
 export interface StartOffer { priced: boolean; open: boolean; price_cents: number | null; currency: string; support: string | null; mail: boolean }
@@ -25,6 +27,7 @@ export interface StartRequest {
   lot_width: number; lot_depth: number; lot_area?: number; far: number; coverage_max: number;
   front_setback: number; rear_setback: number; side_setback: number; height_limit?: number;
   units?: number; floors?: number; avg_unit_m2?: number; jurisdiction?: "" | "nyc";
+  ground_use?: "" | "retail" | "cafe" | "office";
   land_cost: number; hard_cost_psf: number; rent_psf_month: number; exit_cap: number;
   /** A steel frame where the layout has a frame, instead of concrete. */
   steel?: boolean;
@@ -72,6 +75,11 @@ export interface StartOption {
    *  metres from the crane, working day]. `steps` run from lift `from` up to `to`, with the crane at `crane`. */
   steel?: SteelPlan | null;
   request: MassingParams; walkup: boolean; compact?: boolean; stairs?: number;
+  /** Present only with a shop, cafe or office at street level. `rent_year` stays APARTMENT rent on
+   *  every option, with or without one, so the commercial rent is a second figure rather than a
+   *  silent widening of the first. */
+  ground_use?: "retail" | "cafe" | "office"; commercial_sf?: number;
+  commercial_rent_year?: number; ground_floor_height_m?: number;
 }
 
 export interface SteelPlan {

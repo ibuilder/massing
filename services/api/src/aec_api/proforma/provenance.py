@@ -59,7 +59,11 @@ FIGURE_INPUTS: dict[str, tuple[str, ...]] = {
     # --- operations: NOI is the root of value, debt sizing and the exit -----------------------------
     "operations.stabilized_noi_annual": (
         "operations.potential_rent_annual", "operations.stabilized_occ", "operations.credit_loss_pct",
-        "operations.other_income_annual", "operations.opex_annual", "operations.reserves_annual"),
+        "operations.other_income_annual", "operations.opex_annual", "operations.reserves_annual",
+        # COMMERCIAL-OCC: the third income stream and its OWN occupancy. Both are read by the
+        # stabilized-NOI arithmetic in `solve()`, so both belong here -- this map's own header says
+        # the paths are "the keys solve() actually reads, verified by reading the arithmetic".
+        "operations.commercial_income_annual", "operations.commercial_occ"),
     "operations.reversion": ("exit.exit_cap", "exit.selling_cost_pct"),
     # --- debt sizing --------------------------------------------------------------------------------
     "debt_sizing.stabilized_value": ("operations.potential_rent_annual", "exit.exit_cap"),

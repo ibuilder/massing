@@ -544,6 +544,24 @@ def design(plans: list[dict[str, Any]], *, fw: float, fd: float, f2f: float, sla
     offsets = 0
     for i in range(floors - 1, -1, -1):
         here = [[x, y, float(dfu), 0.0] for h in homes[i] for x, y, dfu, *_ in h["wet"]]
+        if not here and falling:
+            # GROUND-SHOP-DRAIN: a floor with NO wet fixtures is a floor the stacks pass THROUGH on
+            # their way to the sewer. That is what a plumber does -- the stack drops through the
+            # retail ceiling in a chase and ties into nothing, because there is nothing on that floor
+            # to tie into. This loop assumed every floor carries a fixture to offset onto, so
+            # `min(here, ...)` over an empty list raised ValueError and the whole systems design 500d.
+            #
+            # A street-level shop is exactly that floor: `plan_ground` gives the ground storey to the
+            # shop, so `homes[0]` is empty while every floor above holds apartments. Measured: a shop
+            # on /start was a 500 on 5 of 8 lots and a 422 on the other 3 -- the option had never once
+            # been served.
+            #
+            # Each stack is run straight down, drawn and sized, and `up` rises by one so the floors
+            # below still size it for everything above. No offset is recorded, because none happens.
+            for x, y, dfu, up in falling:
+                run("drain", (x, y, (i + 1) * f2f), (x, y, i * f2f), stack_in(dfu, up), i, dfu)
+            falling = [[x, y, dfu, up + 1] for x, y, dfu, up in falling]
+            continue
         moved = []
         for x, y, dfu, up in falling:
             to = min(here, key=lambda s: (round(abs(s[0] - x) + abs(s[1] - y), 3), s[0], s[1]))

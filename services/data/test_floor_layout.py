@@ -187,7 +187,13 @@ try:
 finally:
     os.remove(path)
 cols = model.by_type("IfcColumn")
-level1 = [s for s in model.by_type("IfcSpace") if s.Name == "L1 Corridor"] + model.by_type("IfcTransportElement") + model.by_type("IfcStair")
+# `list(...)` round every by_type: ifcopenshell 0.9 returns a TUPLE where 0.8 returned a list, so a
+# bare `[...] + model.by_type(...)` is `list + tuple` and raises TypeError. Written to hold under both
+# versions rather than for whichever is installed, because `services/api/requirements.lock` still pins
+# 0.8.5 while this tree is being tested against 0.9 — a fix that only works on the new one would red
+# the build the moment the bump is reverted or the lock is reinstalled.
+level1 = ([s for s in model.by_type("IfcSpace") if s.Name == "L1 Corridor"]
+          + list(model.by_type("IfcTransportElement")) + list(model.by_type("IfcStair")))
 assert cols and len(level1) > 3
 boxes = [_bbox(e) for e in level1]
 assert not any(_overlap(_bbox(c), b, 1e-3) for c in cols for b in boxes), "a written column stands in a corridor, stair or lift"

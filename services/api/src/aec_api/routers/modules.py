@@ -835,6 +835,19 @@ def module_board(pid: str, key: str, db: Session = Depends(get_db),
     return mod_engine.board(db, key, pid)
 
 
+@router.get("/projects/{pid}/modules/{key}/attachment-counts")
+def module_attachment_counts(pid: str, key: str, db: Session = Depends(get_db),
+                             _: str = Depends(require_role("viewer"))):
+    """Attachment count per record, for a register that needs to know which rows carry a file.
+
+    Registered HERE, with the other literal paths and ABOVE `/{rid}`, deliberately: Starlette
+    matches the first route whose regex accepts the path, so this placed after `/{rid}` would be
+    swallowed whole -- `rid="attachment-counts"` -- and answer 404 "record not found" for ever.
+    `services/api/test_route_shadow.py` exists because four such collisions shipped.
+    """
+    return mod_engine.attachment_counts(db, key, pid)
+
+
 @router.get("/projects/{pid}/modules/{key}/{rid}")
 def get_record(pid: str, key: str, rid: str, db: Session = Depends(get_db),
                _: str = Depends(require_role("viewer"))):

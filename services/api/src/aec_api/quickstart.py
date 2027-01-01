@@ -43,16 +43,27 @@ _NUM = rf"(\d{{1,4}}|(?:{_WORDS})(?:[ -](?:{'|'.join(list(_ONES)[1:10])}))?|an?)
 _HOME = r"(?:apartments?|units?|homes|flats?|condos?|condominiums?|dwellings?|residences)"
 _BEDS = r"(?:studios?|(?:(?:\d|one|two|three|four)[ -]?(?:bed(?:room)?s?|brs?)))"
 
+#: Asked-for things at STREET LEVEL that the generator now draws, as its own floor with its own rent,
+#: cost and code checks. Matched before `_NOT_DRAWN`, longest-meaning first: a cafe is an assembly
+#: occupancy and a shop is mercantile, and the two need different numbers of doors to the street.
+_GROUND_USE = [
+    (r"caf[eé]s?|coffee shops?|restaurants?|bars?|bakery|bakeries", "cafe"),
+    (r"shops?|stores?|retail|grocery|groceries|storefronts?|bodegas?", "retail"),
+    (r"offices?|cowork\w*", "office"),
+]
+
 #: Asked-for things the generator does not draw. Said back to the person, never dropped quietly.
 _NOT_DRAWN = [
-    (r"caf[eé]s?|coffee shops?|shops?|stores?|retail|restaurants?|bars?|bakery|grocery|storefronts?",
-     "a ground-floor shop or cafe"),
-    (r"offices?|cowork\w*", "office space"), (r"parking|garages?|carport", "parking"),
+    (r"parking|garages?|carport", "parking"),
     (r"basements?|cellars?", "a basement"), (r"roof ?(?:deck|top|garden|terrace)s?", "a roof deck"),
     (r"balcon(?:y|ies)|terraces?|patios?", "balconies or terraces"), (r"gyms?|lounges?|amenit\w+", "shared amenities"),
     (r"courtyards?|gardens?", "a courtyard or garden"),
     (r"affordable|low[- ]income|section 8|supportive", "affordable or supportive housing rules"),
 ]
+#: How each ground use is said back to the person, in the same voice as the rest of `heard`.
+GROUND_HEARD = {"retail": "a shop at street level", "cafe": "a cafe at street level",
+                "office": "offices at street level"}
+
 _OTHER_USE = re.compile(r"\b(hotels?|warehouses?|schools?|hospitals?|clinics?|churches|church|factory|labs?|"
                         r"single[- ]family|house|townhouses?|duplex|office building|data cent(?:er|re)s?)\b", re.I)
 
@@ -117,8 +128,13 @@ def read_brief(text: str) -> dict[str, Any]:
     if size:
         heard.append(f"about {round(size * M2_TO_SF / 10) * 10:,} sq ft each")
     other = _OTHER_USE.search(t)
-    return {"units": units or None, "floors": floors, "steel": _wants_steel(t), "avg_unit_m2": round(size, 1) if size else None,
+    ground = next((use for pat, use in _GROUND_USE if re.search(rf"\b(?:{pat})\b", t, re.I)), "")
+    if ground:
+        heard.append(GROUND_HEARD[ground])
+    return {"units": units or None, "floors": floors, "steel": _wants_steel(t),
+            "avg_unit_m2": round(size, 1) if size else None,
             "heard": heard, "not_drawn": [what for pat, what in _NOT_DRAWN if re.search(rf"\b(?:{pat})\b", t, re.I)],
+            "ground_use": ground,
             "other_use": other.group(1).lower() if other and not units else None}
 
 
@@ -127,8 +143,11 @@ def _fits(plans: list[dict]) -> bool:
     """Every floor has an apartment, and a core that holds a stair people can use."""
     if plans and (plans[0].get("walkup") or plans[0].get("compact")):
         return all(p["units"] for p in plans)
-    return bool(plans) and all(p["units"] and p["stair2"] and p["core"]["w"] >= MIN_CORE_W
-                               and p["core"]["d"] >= MIN_CORE_D for p in plans)
+    # A shop at street level HAS no apartments, so the floor it sits on is held to the core and stair
+    # it owes the floors above instead of to a unit count it was never going to have.
+    resi = plans[1:] if plans and plans[0].get("ground_use") else plans
+    return bool(resi) and all(p["units"] for p in resi) and all(
+        p["stair2"] and p["core"]["w"] >= MIN_CORE_W and p["core"]["d"] >= MIN_CORE_D for p in plans)
 
 
 def _plans(metrics: dict, rec: dict, body: Any) -> list[dict]:
@@ -136,9 +155,13 @@ def _plans(metrics: dict, rec: dict, body: Any) -> list[dict]:
 
     from .routers.generate import _with_rooms
     lat = rec["lateral_core"]
+    # `_with_rooms` plans the frame to lay the rooms out around its columns, and `plan_frame` moves a
+    # door where a column would otherwise stand in it — so this one call is what keeps the plan on the
+    # option card showing the same door the downloaded model builds. It used to compute no frame at all.
     return _with_rooms(metrics, plan_floors({**metrics, "units": metrics.get("units_program") or metrics["units"]}, core=True, lat_core=lat,
                                             core_wall=lat["wall_mm"] / 1000, walkup=body.unit_layout == "walkup",
-                                            compact=body.unit_layout == "compact"), rec, body)
+                                            compact=body.unit_layout == "compact",
+                                            ground_use=body.ground_use), rec, body)
 
 
 #: Rent per square foot a month, and the monthly rents given for particular sizes ("Studio", "1BR", ...).
@@ -277,18 +300,46 @@ def options(base: dict, want: dict, rent_psf: float, rent_by_beds: dict[str, flo
     makes the corridor buildings steel; the narrow kinds have no frame."""
     rents = (rent_psf, rent_by_beds or {})
     base = {**base, "use_type": "residential", "units": True, "core": True, "envelope": True, "frame": True,
-            "rooms": True, "unit_layout": "corridor", "walls_inside_lot": True, "systems": True}
+            "rooms": True, "unit_layout": "corridor", "walls_inside_lot": True, "systems": True,
+            "ground_use": want.get("ground_use") or ""}
     allowed = int(base["height_limit"] // base["floor_to_floor"])
     size = want.get("avg_unit_m2") or 70.0
     found: dict[tuple, dict] = {}
+    # START-SHOP-DEAD: one refused SHAPE must not refuse the whole request. `_shapes` always offers a
+    # short scheme first -- on a 30x30 m lot at FAR 3 that is a 2-storey building under a 6.21 m
+    # limit -- and a street-level shop needs a 4.3 m ground storey, which leaves 1.91 m: less than one
+    # apartment floor. `_structure` rightly refuses that shape, and the refusal came straight out of
+    # `options()`, so the caller was told "a shop at street level needs at least two floors" about a
+    # building they had asked to be seven storeys tall. Measured before this change: a shop was
+    # refused or 500d on 8 of 8 lots, while the same lots without one returned three options each.
+    #
+    # A shape the engine refuses is dropped, not reported -- the page offers the schemes that work.
+    # But if NOTHING survives, the first refusal is re-raised rather than returning an empty list: the
+    # reason is the only useful thing left, and "no options" with no reason is the silence this repo
+    # keeps paying for. `_candidate` already returns falsy for a shape that merely does not suit;
+    # this handles the stronger case where it refuses outright.
+    refusal: HTTPException | None = None
     for shape in _shapes(base, min(allowed, want.get("floors") or allowed), want.get("floors")):
         for avg in sorted({size, 40.0, 45.0, 52.0, 60.0, 64.0, 75.0, 90.0, 110.0}):
-            c = _candidate(shape, avg, rents)
+            try:
+                c = _candidate(shape, avg, rents)
+            except HTTPException as e:
+                if refusal is None:
+                    refusal = e
+                continue
             if c:
                 found.setdefault(_same(c["metrics"]), c)
     # a narrow lot may only take one stair and no lift, and where both fit they are worth comparing
-    pool = [*found.values(), *_walkups(base, want, size, rents), *_compacts(base, want, size, rents)]
+    # A walk-up has one stair, no lift and — on the lots it is for — no frontage left for a shop; a
+    # compact building is for lots narrower still, and `compact_layout` has no ground-floor use at all.
+    # So when a shop is asked for, neither is offered: either would silently put a scheme with no shop
+    # beside ones that have one, with nothing on the page saying which of them answered.
+    extra = [] if base["ground_use"] else [*_walkups(base, want, size, rents),
+                                           *_compacts(base, want, size, rents)]
+    pool = [*found.values(), *extra]
     if not pool:
+        if refusal is not None:
+            raise refusal
         return []
     from .routers.generate import add_foundation, add_logistics, add_systems
     for c in pool:                                         # before the filter, which also asks whether the soil can carry it
@@ -433,7 +484,20 @@ def _public(key: str, title: str, c: dict, kept_shallow: bool) -> dict[str, Any]
         # `given` is false where the rent came from the size and the rent per square foot
         "rents": [{**row, "given": row["kind"] in c["given"]} for row in _rent_roll(c["plans"], body)],
         "height_ft": round(m["building_height_m"] / 0.3048), "gross_sf": m["buildable_gfa_sf"],
-        "avg_unit_sf": round(c["unit_sf"]), "far_used": m["far_achieved"], "notes": _notes(m, kept_shallow, body.unit_layout, stairs), "walkup": walkup,
+        "avg_unit_sf": round(c["unit_sf"]), "far_used": m["far_achieved"], "walkup": walkup,
+        # START-SHOP-BASIS. The card prints "Rent a year from the shop" as a figure, and until this
+        # line nothing on the page said the figure is the $38/sf DEFAULT on every square foot from
+        # the day the doors open, rather than a rate somebody entered and a letting-up they allowed
+        # for. `commercial_basis.note` has carried the sentence since GROUND-SILENT, in m2, and the
+        # start page reads neither it nor m2 -- *a basis stated in a field no consumer reads, in a
+        # unit the screen does not use, is a basis nobody has been told.* In sq ft, because that is
+        # what the area beside it is in.
+        "notes": [*_notes(m, kept_shallow, body.unit_layout, stairs),
+                  *([f"Shop rent is ${body.rent_psf_year:,.0f} a sq ft a year on "
+                     f"{round(m['commercial_m2'] * M2_TO_SF):,} sq ft, let from the day it opens. "
+                     "No rent-free fit-out and no empty months are allowed for, and a real lease "
+                     "usually has both. Change the rate or the area and this figure moves with it."]
+                    if m.get("ground_use") and m.get("commercial_m2") else [])],
         "compact": compact, "stairs": stairs,
         "plate": [m["plate_w"], m["plate_d"]], "floor_height_m": m["floor_to_floor"],
         "layouts": layouts, "layout_of": layout_of, "foundation": _below(m["foundation"]),
@@ -442,6 +506,12 @@ def _public(key: str, title: str, c: dict, kept_shallow: bool) -> dict[str, Any]
         "services": {"shapes": m["services"]["shapes"], "key": site_sheet.service_key(m["services"]), "notes": site_sheet.service_notes(m["services"]),
                      "needs": site_sheet.service_needs(m["services"]), "unknown": site_sheet.service_unknowns(m["services"])},
         "systems": systems_sheet.page(m["systems"], m["floors"], m["floor_to_floor"]),
+        # The shop is reported BESIDE the apartment rent, not folded into it. `rent_year` has meant
+        # apartment rent on every card ever rendered, and quietly widening it would change what an
+        # existing number means rather than add the new one.
+        **({"ground_use": m["ground_use"], "commercial_sf": round(m["commercial_m2"] * M2_TO_SF),
+            "commercial_rent_year": a["operations"]["commercial_income_annual"],
+            "ground_floor_height_m": m.get("ground_floor_to_floor")} if m.get("ground_use") else {}),
         "steel": steel_sheet.page(m["steel"], m["erection"]) if m.get("steel") else None,
         "cost": _plain(su.get("total_uses")), "equity": _plain(su.get("equity")), "rent_year": a["operations"]["potential_rent_annual"],
         # worth more than it costs only when the income beats the cap rate a buyer would pay
@@ -500,18 +570,50 @@ def _workbook(name: str, option_body: Any, metrics: dict, pf: dict, roll: list[d
     ws = wb.active
     ws.title = "Summary"
     r, a = pf["returns"], pf["assumptions"]
+    # GROUND-SILENT (workbook half): the JSON payload reports the shop BESIDE the apartment rent and
+    # says why; this sheet is the artifact a lender or a buyer actually opens, and it carried one
+    # "Rent, full year" row holding `potential_rent_annual` alone. `solve.operating_noi` adds
+    # `commercial_income_annual` as its OWN stream, so the returns three rows below already include
+    # shop income the rent row does not show — the sheet did not add up to its own yield. Worse on
+    # the unpriced path: the ground floor is out of the apartment program, so the rent row is the
+    # REDUCED figure with nothing beside it to say what replaced it.
+    #
+    # The existing label is qualified only where a shop exists, because for `use_type="commercial"`
+    # `potential_rent_annual` IS the whole building's commercial rent and "(apartments)" would be a
+    # new wrong statement in place of an incomplete one.
+    shop = (pf.get("commercial_basis") or {}) if metrics.get("ground_use") else {}
+    rent_label = "Rent, full year (apartments)" if shop else "Rent, full year"
     rows = [(csv_cell(name), None), (None, None), ("Apartments", metrics["units"]), ("Floors", metrics["floors"]),
             ("Gross floor area (sq ft)", metrics["buildable_gfa_sf"]),
-            ("Total cost", "=SUM(Costs!C2:C200)"), ("Rent, full year", a["operations"]["potential_rent_annual"]),
-            ("Yield on cost", r.get("yield_on_cost")), ("Project IRR", r.get("project_irr")),
-            ("Equity multiple", r.get("equity_multiple")), (None, None),
-            ("Total cost adds up the Costs sheet. The returns were calculated by Massing and do not "
-             "recalculate if you edit this file.", None)]
+            ("Total cost", "=SUM(Costs!C2:C200)"), (rent_label, a["operations"]["potential_rent_annual"])]
+    if shop:
+        if shop.get("state") == "priced":
+            rows.append(("Shop rent, full year", a["operations"]["commercial_income_annual"]))
+        else:
+            # A blank would read as zero, and 0 is what the defect looked like. The sheet says the
+            # figure is MISSING, in the cell where a number belongs.
+            rows.append(("Shop rent, full year", "not priced - see note below"))
+    rows += [("Yield on cost", r.get("yield_on_cost")), ("Project IRR", r.get("project_irr")),
+             ("Equity multiple", r.get("equity_multiple")), (None, None)]
+    if shop.get("note"):
+        rows.append((csv_cell(f"Street-level shop: {shop['note']}"), None))
+    rows.append(("Total cost adds up the Costs sheet. The returns were calculated by Massing and do not "
+                 "recalculate if you edit this file.", None))
     for row in rows:
         ws.append(row)
     ws["A1"].font = Font(bold=True, size=14)
-    for cell, fmt in {"B5": "#,##0", "B6": "$#,##0", "B7": "$#,##0", "B8": "0.00%", "B9": "0.00%", "B10": '0.00"x"'}.items():
-        ws[cell].number_format = fmt
+    # Formats are looked up by LABEL, not by cell address. They were keyed "B5".."B10", so inserting
+    # any row above them silently moved every format onto the wrong value -- a percentage rendered as
+    # a multiple, with no error. A row added here must not be able to do that again.
+    # ("Apartments" is deliberately absent: it carried no number format before this change, and a
+    # fix for the rent row is not a licence to restyle a cell nobody complained about.)
+    _fmt = {"Gross floor area (sq ft)": "#,##0", "Total cost": "$#,##0",
+            rent_label: "$#,##0", "Shop rent, full year": "$#,##0", "Yield on cost": "0.00%",
+            "Project IRR": "0.00%", "Equity multiple": '0.00"x"'}
+    for i, row in enumerate(rows, start=1):
+        fmt = _fmt.get(row[0])
+        if fmt and isinstance(row[1], int | float):
+            ws.cell(row=i, column=2).number_format = fmt
     costs = wb.create_sheet("Costs")
     costs.append(("Category", "Item", "Amount"))
     for ln in a["cost_lines"]:

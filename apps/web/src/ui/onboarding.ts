@@ -7,6 +7,10 @@
  */
 import { escapeHtml as esc } from "./feedback";
 
+/** The GitHub Pages build does not BUILD `start.html` (see `vite.config.ts`), so the link to it is
+ *  hidden there rather than offered as a 404. Spelled as `ui/empty.ts` spells it. */
+const IS_DEMO = !!import.meta.env.VITE_PAGES;
+
 const KEY = "aec-onboarded";
 const TOUR_AFTER_SIGNIN = "aec-tour-after-signin";
 
@@ -113,7 +117,13 @@ export function showWelcome(ctx: OnboardCtx): void {
     card.append(note);
   }
 
-  if (ctx.connected) {        // never true in the public demo, which does not ship the page
+  // START-LINK: `ctx.connected` was carrying this alone, with a comment reading "never true in the
+  // public demo, which does not ship the page" — which is a PROXY for the condition, not the
+  // condition. `vite.config.ts` omits the `start` rollup input when `VITE_PAGES` is set, so the page
+  // is not BUILT there; a server being down is a different fact, and keying on it alone hides a page
+  // that exists and works whenever the API is merely unreachable. Both are required: the build flag
+  // because the page may not exist, and `connected` because the page needs the API to answer.
+  if (ctx.connected && !IS_DEMO) {
     const start = document.createElement("a");
     start.href = "/start.html"; start.className = "ob-start"; start.style.cssText = "margin-top:12px;font-size:13px;color:var(--accent,#4a8cff)";
     start.textContent = "Just have a lot or a New York address? See what could be built on it →";

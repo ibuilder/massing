@@ -431,7 +431,8 @@ def _apply_sort(db: Session, stmt, t, mod: dict, sort: str | None, sort_dir: str
 def list_records(db: Session, key: str, project_id: str, state: str | None = None,
                  q: str | None = None, limit: int = 200, offset: int = 0,
                  filters: list[tuple[str, str, str]] | None = None,
-                 sort: str | None = None, sort_dir: str | None = None) -> list[dict]:
+                 sort: str | None = None, sort_dir: str | None = None,
+                 exclude_states: list[str] | None = None) -> list[dict]:
     """One page of a module's register: state + full-text + per-field filters + sort, all in SQL.
 
     Everything narrowing or ordering the result happens BEFORE the limit, which is the whole point —
@@ -443,6 +444,25 @@ def list_records(db: Session, key: str, project_id: str, state: str | None = Non
     scoped in its ON clause, so it can neither drop a row nor multiply one — the target id is a
     primary key — but it is a second table in the plan, and a caller sizing a query should know it is
     there.
+
+    `exclude_states` drops those workflow states (NULL states are kept, matching a Python `not in`
+    check). The `WHERE` is byte-identical to `count_records`' and to `modules.sum_field`'s, which is
+    the point: a list, its count and its sum that narrow differently disagree about their own
+    population. (`active_records` below is deliberately apart — it takes a REQUIRED `set[str]`,
+    because a lean dashboard read with no exclusion has no reason to exist.)
+
+    *Three drafts of the sentence above were wrong, and the way they were wrong is the lesson. The
+    FIRST one — naming `count_records` and `sum_field` — was correct, and two "corrections" broke it:
+    `sum_field` is absent from this module, which read as absent from the tree, and the interpreter
+    then showed it exists in `modules` WITH the argument. A claim about neighbouring code is as
+    checkable as the code; checking it is two commands, and guessing at it produced a confident
+    falsehood twice before the measurement. Re-verify this line with `inspect.signature`, not by
+    grepping one file.*
+    It exists here because a list and its count could not otherwise be narrowed on the SAME rule: `count_records`'s docstring warns that a
+    count ignoring a filter the list applied "reports a total the page cannot account for", and the
+    mirror of that is a caller who can count the open rows but has to fetch the closed ones too and
+    drop them in Python — which is only correct while the closed history fits inside `limit`. See
+    CMMS-TRUNC in `cmms.py` for what that cost when it did not.
     """
     if key not in TABLES:
         raise HTTPException(404, f"unknown module {key!r}")
@@ -450,6 +470,9 @@ def list_records(db: Session, key: str, project_id: str, state: str | None = Non
     stmt = select(t).where(t.c.project_id == project_id)
     if state:
         stmt = stmt.where(t.c.workflow_state == state)
+    if exclude_states:
+        stmt = stmt.where(or_(t.c.workflow_state.is_(None),
+                              t.c.workflow_state.notin_(exclude_states)))
     if q:
         # filter in SQL (before LIMIT) so search scales + returns the right rows, not just matches
         # within the first page. Postgres full-text ranks by relevance; SQLite falls back to LIKE.
@@ -463,10 +486,24 @@ def list_records(db: Session, key: str, project_id: str, state: str | None = Non
         stmt = _apply_filters(db, stmt, t, REGISTRY.get(key) or {}, filters, project_id)
     stmt, _explicit_sort = _apply_sort(db, stmt, t, REGISTRY.get(key) or {}, sort, sort_dir,
                                       project_id)
-    # `created_at` stays as the last ordering key even when an explicit sort is given, so a page is
-    # STABLE across requests. Without a tiebreak, two rows with equal sort values can swap between
-    # pages and a row is then either shown twice or never — the classic pagination hole.
-    stmt = stmt.order_by(t.c.created_at).limit(limit).offset(offset)
+    # `created_at` stays as the last ordering key even when an explicit sort is given, and `id`
+    # after it, so a page is STABLE across requests. Without a tiebreak, two rows with equal sort
+    # values can swap between pages and a row is then either shown twice or never — the classic
+    # pagination hole.
+    #
+    # ORDER-TIE: the three lines above said exactly that and `created_at` WAS the tiebreak, which
+    # does not close the hole, because `created_at` is not unique. A bulk import writes many rows
+    # inside one timestamp — `modules.import_rows` stamps a batch from one `now` — and on Postgres
+    # the order within an equal key is whatever the plan happens to produce, so it can differ
+    # between two executions of the same query. A row then appears on two pages or on none.
+    # `cmms._every` walks this function with `offset` until a short page, so there the hole is not a
+    # cosmetic shuffle: it silently drops work orders out of the very population whose whole point is
+    # to be read completely, which is what CMMS-TRUNC was about.
+    #
+    # `id` is the primary key on all 139 register tables (measured, not assumed), so appending it
+    # makes the ordering TOTAL and every page a partition of the result. *A tiebreak that is not
+    # unique is not a tiebreak*, and naming the hazard in a comment is not closing it.
+    stmt = stmt.order_by(t.c.created_at, t.c.id).limit(limit).offset(offset)
     return [dict(r._mapping) for r in db.execute(stmt)]
 
 #: R22-REPORT-BUILDER — the aggregate functions a grouped query may ask for.

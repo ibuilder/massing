@@ -27,6 +27,23 @@ on:
       - "!docs/roadmap-completed.md"
       - "!docs/internal/**"
       - ".github/workflows/pages.yml"
+
+  # PAGES-GUARD: build and MEASURE the public configuration on pull requests, publishing nothing.
+  # The budget above is right now, but until this trigger existed the only thing that ever built this
+  # configuration was a push to `main` — so the audience for a failure was `main` itself, and a red
+  # `main` from a site nobody watches is a red nobody reads. That is how a wrong budget went four
+  # months unseen: a check that runs only after the merge reports a defect to the one person who can
+  # no longer prevent it. The paths are narrower than the deploy filter on purpose: only what can
+  # change the ARTEFACT's size, so a docs-only PR does not pay for a build that cannot tell it
+  # anything. The root lockfile is here and in neither deploy filter — a dependency bump is shell
+  # bytes and is worth measuring, while it publishes nothing of its own.
+  pull_request:
+    paths:
+      - "apps/web/**"
+      - "package.json"
+      - "package-lock.json"
+      - ".github/workflows/pages.yml"
+
   workflow_dispatch:
 
 permissions:
@@ -46,8 +63,16 @@ permissions:
 # rather than patching the live one: a cancelled deploy leaves the previous version served intact,
 # and the run that superseded it publishes newer content. The failure mode this guards against
 # (a half-written site) is not reachable with a full-artefact publish.
+#
+# PAGES-GUARD: and the group is per-EVENT, which the pull-request trigger above makes load-bearing.
+# Everything written above is about deploys and is right about them; one shared group would have
+# extended `cancel-in-progress: true` to pull requests too — so a push to ANY open pull request would
+# cancel a live deploy of `main`, the one run whose interruption the paragraph above argues is safe
+# only because it republishes the whole site. A pull-request run publishes nothing, so it has nothing
+# to protect and is keyed per ref: a second push to one PR supersedes its own earlier measurement and
+# leaves every other run alone.
 concurrency:
-  group: pages
+  group: ${{ github.event_name == 'pull_request' && format('pages-pr-{0}', github.ref) || 'pages' }}
   cancel-in-progress: true
 
 jobs:
@@ -103,14 +128,19 @@ jobs:
           touch _site/.nojekyll
           echo massing.build > _site/CNAME
 
+      # PAGES-GUARD: a pull request builds and measures; these three publish, so they are skipped.
+      # The measurement is the whole point of the run, and it has already happened by here.
       - uses: actions/configure-pages@v5
+        if: github.event_name != 'pull_request'
 
       - uses: actions/upload-pages-artifact@v5
+        if: github.event_name != 'pull_request'
         with:
           path: _site
 
   deploy:
     needs: build
+    if: github.event_name != 'pull_request'    # PAGES-GUARD: a PR checks the artefact, never publishes it
     runs-on: ubuntu-latest
     environment:
       name: github-pages

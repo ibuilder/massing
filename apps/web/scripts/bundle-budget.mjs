@@ -83,7 +83,15 @@ const APP_KB = 228;
 // ceiling test_file_sizes.py allows it. Kept as a sum so the two budgets cannot drift apart: they did, and every
 // deploy of the public site failed for months.
 const DEMO_DATA_KB = 121;
-const BUDGET_KB = Number(process.env.BUNDLE_BUDGET_KB || (process.env.VITE_PAGES === "1" ? APP_KB + DEMO_DATA_KB : APP_KB));
+const OVERRIDE = (process.env.BUNDLE_BUDGET_KB || "").trim();
+// An unparseable override is REFUSED, not coerced. `Number("abc")` is NaN and `total > NaN` is false,
+// so a typo in the variable turns this gate into a no-op that still prints OK — which is the same
+// class of defect as the budget that drifted below its artefact: a check that quietly stops checking.
+if (OVERRIDE && !/^\d+(?:\.\d+)?$/.test(OVERRIDE)) {
+  console.error(`bundle-budget: BUNDLE_BUDGET_KB=${JSON.stringify(OVERRIDE)} is not a number.`);
+  process.exit(2);
+}
+const BUDGET_KB = Number(OVERRIDE || (process.env.VITE_PAGES === "1" ? APP_KB + DEMO_DATA_KB : APP_KB));
 
 // The eager shell = exactly what index.html loads up front: the entry chunk + its CSS, plus the split
 // first-party `app-*` chunk the entry statically imports. Everything else is a lazy chunk that doesn't

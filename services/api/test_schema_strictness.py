@@ -50,6 +50,68 @@ MONEY_MODELS = ["Timing", "CostLine", "Debt", "Equity", "Ops", "Exit", "Tier", "
 #: truth measures the threshold, not the code.
 MAX_UNDECLARED = 43
 
+#: The baseline as a SET, not only a count — added 2026-12-31 because the count alone could not
+#: support the message printed beside it.
+#:
+#: **The failure message said "New since baseline: [...]" and printed `sorted(undeclared)[:6]`** —
+#: the first six names ALPHABETICALLY, which on this tree are six models that have been undeclared
+#: since the ratchet was written. A new model added anywhere later in the alphabet was never shown.
+#: Measured: `schemas.TopicAttachmentsOut` took the count to 44 and the message named
+#: `routers.auth.UserPatch` first, so the reader's next action — declare a policy on `UserPatch` —
+#: would have left the count at 44 and the real one untouched. *A check whose failure message can
+#: misdiagnose is worse than one that stays silent, because somebody acts on it.*
+#:
+#: The set is also STRICTLY STRONGER than the count. A swap — one model gains a policy while
+#: another loses one — holds the count at 43 and passed invisibly; it now names both sides. Keep
+#: `MAX_UNDECLARED` as well: the count is what a human edits when deliberately tightening, and the
+#: two are checked against each other below so neither can drift from the other.
+UNDECLARED_BASELINE: frozenset[str] = frozenset({
+    "aec_api.routers.auth.UserPatch",
+    "aec_api.routers.bim.MarkupBulkIn",
+    "aec_api.routers.bim.MarkupIn",
+    "aec_api.routers.bim.MarkupItemIn",
+    "aec_api.routers.bim.MemberIn",
+    "aec_api.routers.connections.ConnectionIn",
+    "aec_api.routers.generate.BlankModelIn",
+    "aec_api.routers.generate.MassingIn",
+    "aec_api.routers.generate.MassingOptioneerIn",
+    "aec_api.routers.generate.MassingRecipesIn",
+    "aec_api.routers.generate.OptimizeIn",
+    "aec_api.routers.generate.StructureIn",
+    "aec_api.routers.generate.TestFitIn",
+    "aec_api.routers.modules.ScheduleIn",
+    "aec_api.routers.proforma.Actual",
+    "aec_api.routers.proforma.Axis",
+    "aec_api.routers.proforma.DevBudgetIn",
+    "aec_api.routers.proforma.Distribution",
+    "aec_api.routers.proforma.DrawPackageIn",
+    "aec_api.routers.proforma.EntitlementIn",
+    "aec_api.routers.proforma.EntitlementRiskIn",
+    "aec_api.routers.proforma.ForecastIn",
+    "aec_api.routers.proforma.MonteCarloIn",
+    "aec_api.routers.proforma.MonteCarloVar",
+    "aec_api.routers.proforma.ScenarioIn",
+    "aec_api.routers.proforma.SensitivityIn",
+    "aec_api.routers.proforma.SpecialtyMonteCarloIn",
+    "aec_api.routers.research.ProdActualsIn",
+    "aec_api.routers.research.TaktIn",
+    "aec_api.routers.research.TaktProgressIn",
+    "aec_api.routers.templates.TemplateIn",
+    "aec_api.schemas.AttachmentOut",
+    "aec_api.schemas.CommentIn",
+    "aec_api.schemas.CommentOut",
+    "aec_api.schemas.ElementProps",
+    "aec_api.schemas.ProjectIn",
+    "aec_api.schemas.ProjectOut",
+    "aec_api.schemas.ProjectPatch",
+    "aec_api.schemas.TopicIn",
+    "aec_api.schemas.TopicOut",
+    "aec_api.schemas.TopicPatch",
+    "aec_api.schemas.ViewpointIn",
+    "aec_api.schemas.ViewpointOut",
+})
+
+
 
 def _all_models() -> dict[str, type[BaseModel]]:
     out: dict[str, type[BaseModel]] = {}
@@ -107,12 +169,37 @@ def test_a_typo_in_a_money_field_is_refused_not_defaulted():
 
 def test_undeclared_policy_count_does_not_grow():
     """The ratchet. New request models should declare a policy; existing ones are grandfathered."""
-    undeclared = [k for k, m in _all_models().items() if (m.model_config or {}).get("extra") is None]
+    undeclared = {k for k, m in _all_models().items() if (m.model_config or {}).get("extra") is None}
+
+    # The two records must agree, or the message below can name the wrong thing again.
+    assert len(UNDECLARED_BASELINE) == MAX_UNDECLARED, (
+        f"the baseline set holds {len(UNDECLARED_BASELINE)} names and MAX_UNDECLARED says "
+        f"{MAX_UNDECLARED}. Lowering the ratchet means deleting the name AND decrementing the "
+        "count in the same edit — a count that no longer matches its own set is how this check "
+        "started naming models alphabetically instead of naming the new one.")
+
+    added = sorted(undeclared - UNDECLARED_BASELINE)
+    assert not added, (
+        f"{len(added)} model(s) declare no `extra` policy and are not in the baseline: {added}. "
+        f"A model with no policy SILENTLY DROPS unknown fields and returns 200. "
+        f"Set `model_config = ConfigDict(extra='forbid')` on it. These are the ACTUAL new ones, "
+        f"derived by set difference — an earlier version of this message printed the first six "
+        f"names alphabetically under the label 'New since baseline' and sent the reader at a "
+        f"grandfathered model instead.")
+
+    # The other direction. A model that GAINS a policy is good news the baseline must record,
+    # otherwise the set rots into a fiction and a later regression on that same name passes.
+    fixed = sorted(UNDECLARED_BASELINE - undeclared)
+    assert not fixed, (
+        f"{len(fixed)} baseline model(s) now DECLARE a policy: {fixed}. Good news — delete each "
+        f"from UNDECLARED_BASELINE and lower MAX_UNDECLARED by that many, in the same edit. "
+        f"Leaving them freezes a name that no longer refers to anything undeclared, and a swap "
+        f"against a stale name is exactly what the count-only ratchet could not see.")
+
     assert len(undeclared) <= MAX_UNDECLARED, (
         f"{len(undeclared)} models declare no `extra` policy, up from {MAX_UNDECLARED}. "
-        f"A model with no policy SILENTLY DROPS unknown fields and returns 200. "
-        f"Set `model_config = ConfigDict(extra='forbid')` on the new one, or lower the baseline. "
-        f"New since baseline: {sorted(undeclared)[:6]}")
+        f"Unreachable while the two set checks above hold; kept so the count cannot silently "
+        f"disagree with the population it describes.")
 
 
 if __name__ == "__main__":

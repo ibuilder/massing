@@ -134,6 +134,33 @@ class AttachmentOut(BaseModel):
     created_at: datetime
 
 
+#: ATTACH-SEALED. A topic's attachment list is capped, and the cap keeps the NEWEST rows — the
+#: hand-audit rule this repository already runs on every payload cap ("`order_by(asc).limit()`
+#: silently hides everything created after row N"). A punch item photographed on every visit
+#: accumulates for the life of the job, and the newest photo is the one somebody opened the item to
+#: see.
+MAX_TOPIC_ATTACHMENTS = 200
+
+
+class TopicAttachmentsOut(BaseModel):
+    """A topic's attachments, with the denominator the caller needs to be honest about them.
+
+    A bare `list[AttachmentOut]` was the old shape, and a screen built on it can only print the
+    length of the page it was handed — which is the TRUNC-COUNTED defect this repository has now
+    fixed on three separate screens. `total` is the topic's real count and `truncated` says whether
+    the list is all of it, so a caller cannot report a page as a total without ignoring two fields
+    that say otherwise.
+    """
+    # `extra="forbid"`, which `services/api/test_schema_strictness.py` ratchets repo-wide: a model
+    # with no policy silently DROPS an unknown key and answers 200. On a response model that is a
+    # weaker risk than on a request one, but the count is the gate and the right move on a new model
+    # is to comply rather than raise the baseline.
+    model_config = ConfigDict(from_attributes=True, extra="forbid")
+    attachments: list[AttachmentOut]
+    total: int
+    truncated: bool
+
+
 # --- properties index (Phase 1 data, served read-only) ----------------------
 class ElementProps(BaseModel):
     guid: str
