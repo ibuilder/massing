@@ -44,7 +44,7 @@
     "geotiff": "^3.0.5",
     "laz-perf": "^0.0.7",
     "pdf-lib": "^1.17.1",
-    "pdfjs-dist": "6.3.289",
+    "pdfjs-dist": "6.5.438",
     "qrcode": "^1.5.4",
     "three": "0.186.1",
     "web-ifc": "0.0.81"
