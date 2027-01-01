@@ -644,18 +644,19 @@ def add_logistics(metrics: dict, plans: list | None, rec: dict, body: MassingIn)
     """Plan how the building goes up on its lot and put it in `metrics`. Only a rectangular lot has a known street side."""
     if not body.lot_width or not body.lot_depth or body.lot_polygon:
         raise HTTPException(422, "Site logistics needs a rectangular lot: give its width and depth.")
-    from aec_data import foundation_layout, site_logistics  # type: ignore
+    from aec_data import foundation_layout, ground_layout, site_logistics  # type: ignore
     fw, fd, slab = float(metrics["plate_w"]), float(metrics["plate_d"]), rec["members_mm"]["slab"] / 1000
     narrow = bool(plans and (plans[0].get("walkup") or plans[0].get("compact")))
     front = body.front_setback + (foundation_layout.EXT_WALL / 2 if body.walls_inside_lot else 0.0)
     found = metrics.get("foundation")
-    roof = metrics["floors"] * float(metrics["floor_to_floor"])
+    extra = ground_layout.taller(plans, float(metrics["floor_to_floor"]))
+    roof = metrics["floors"] * float(metrics["floor_to_floor"]) + extra
     house = bool(found and found["bulkheads"])
     try:
         metrics["logistics"] = site_logistics.plan(
             fw=fw, fd=fd, floors=metrics["floors"], f2f=float(metrics["floor_to_floor"]), slab_m=slab, wall=foundation_layout.EXT_WALL,
             room={"side": max(0.0, (body.lot_width - fw) / 2), "front": front, "rear": max(0.0, body.lot_depth - front - fd)},
-            framed=body.frame and not narrow, steel=bool(metrics.get("steel")), nyc=body.jurisdiction == "nyc",
+            framed=body.frame and not narrow, steel=bool(metrics.get("steel")), nyc=body.jurisdiction == "nyc", ground_extra=extra,
             top_m=roof + slab + foundation_layout.ROOFING + foundation_layout.BULKHEAD + 0.2 if house else None,
             mat_m3=max((f["volume"] for f in found["footings"]), default=0.0) if found else 0.0)
     except ValueError as e:
@@ -676,7 +677,7 @@ def add_logistics(metrics: dict, plans: list | None, rec: dict, body: MassingIn)
 
 def _add_services(metrics: dict, plans: list | None, top_m: float, nyc: bool) -> None:
     """Fire access and the lines to the street, on the lot and building the logistics plan has just drawn."""
-    from aec_data import site_services  # type: ignore
+    from aec_data import ground_layout, site_services  # type: ignore
     from aec_data.floor_layout import unit_area  # type: ignore
     rects = {s["kind"]: s["rect"] for s in metrics["logistics"]["shapes"] if s["kind"] in ("lot", "building")}
     homes = [u for p in plans or [] for u in p["units"]]
@@ -686,6 +687,7 @@ def _add_services(metrics: dict, plans: list | None, top_m: float, nyc: bool) ->
         units=len(homes) or metrics["units"], baths=sum((u.get("rooms") or {}).get("baths") or 1 for u in homes) or metrics["units"],
         homes_m2=sum(unit_area(u) for u in homes) or float(metrics["net_sellable_m2"]), gross_m2=float(metrics["buildable_gfa_m2"]),
         lift=not (plans and plans[0].get("walkup")), bulkheads=found.get("bulkheads"), footings=found.get("footings"),
+        ground_extra=ground_layout.taller(plans, float(metrics["floor_to_floor"])),
         room=tuple(plans[0]["service"]["front"]) if plans and (plans[0].get("service") or {}).get("front") else None)
     if screen := metrics.get("code_screen"):
         from .. import nyc_code_screen
@@ -706,7 +708,7 @@ def _slim(metrics: dict) -> dict:
 def add_systems(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -> None:
     """Route the pipes, sprinklers, ducts and feeders and put them in `metrics`, where the model writer reads them. They
     start where the utility lines come in, so the logistics plan comes first."""
-    from aec_data import frame_layout, systems_layout  # type: ignore
+    from aec_data import frame_layout, ground_layout, systems_layout  # type: ignore
     s, found = metrics.get("services"), metrics.get("foundation") or {}
     if not s or not body.rooms or not plans or not (plans[0].get("walkup") or plans[0].get("compact") or plans[0].get("core")):
         raise HTTPException(422, "Building systems need planned apartments with rooms, a service core and the site logistics plan. "
@@ -725,7 +727,7 @@ def add_systems(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -
         plans, fw=fw, fd=fd, f2f=float(metrics["floor_to_floor"]), slab_m=rec["members_mm"]["slab"] / 1000,
         lines={n["kind"]: n["x"] for n in s["lines"]}, columns=columns, bulkheads=found.get("bulkheads"),
         roof_paths=[tuple(p) for p in (s["roof"] or {}).get("paths") or [] if p], amps=s["electric"]["amps"], standpipe=bool(s["fire"]["standpipe"]),
-        beams=steel_frame.flanges(steel) if steel else None)
+        beams=steel_frame.flanges(steel) if steel else None, ground_extra=ground_layout.taller(plans, float(metrics["floor_to_floor"])))
     if steel:
         runs = metrics["systems"]["runs"]
         metrics["systems"]["beams"] = steel_frame.pierce(steel, runs, [systems_layout.box(r) for r in runs])
@@ -733,7 +735,7 @@ def add_systems(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -
 
 def add_foundation(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -> None:
     """Size the foundation the building stands on and put it in `metrics`, where the model writer reads it."""
-    from aec_data import foundation_layout, frame_layout  # type: ignore
+    from aec_data import foundation_layout, frame_layout, ground_layout  # type: ignore
     from aec_data.massing import _open_core, _open_stair2  # type: ignore
     fw, fd, lat = float(metrics["plate_w"]), float(metrics["plate_d"]), rec["lateral_core"]
     side = max(s["side_mm"] for s in rec["column_schedule"]) / 1000
@@ -756,7 +758,8 @@ def add_foundation(metrics: dict, plans: list | None, rec: dict, body: MassingIn
         found = foundation_layout.design(
             fw=fw, fd=fd, floors=metrics["floors"], f2f=float(metrics["floor_to_floor"]), slab_m=rec["members_mm"]["slab"] / 1000,
             plan=plans[0] if plans else None, columns=columns, column_m=side, core=core, core_wall=lat["wall_mm"] / 1000, stair2=stair2,
-            room={"side": body.side_setback + edge, "front": body.front_setback + edge, "rear": body.rear_setback + edge}, soil_tsf=body.soil_tsf)
+            room={"side": body.side_setback + edge, "front": body.front_setback + edge, "rear": body.rear_setback + edge}, soil_tsf=body.soil_tsf,
+            ground_extra=ground_layout.taller(plans, float(metrics["floor_to_floor"])))
     except ValueError as e:
         raise HTTPException(422, str(e)) from None
     if found is None:
@@ -826,7 +829,7 @@ def _structure(metrics: dict, body: MassingIn) -> tuple[dict, list | None]:
 def _steel(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -> None:
     """Swap the concrete frame for a steel one. The columns have to clear the doors with their fireproofing on, so the
     column lines are laid out again until the widest section fits the space kept for it."""
-    from aec_data import frame_layout, steel_frame  # type: ignore
+    from aec_data import frame_layout, ground_layout, steel_frame  # type: ignore
     fw, fd, f2f = float(metrics["plate_w"]), float(metrics["plate_d"]), float(metrics["floor_to_floor"])
     if body.use_type == "commercial" or not plans or not plans[0].get("core") or not plans[0].get("stair2"):
         # its loads are for apartments, and only a planned floor has walls round the second stair for beams to bear on
@@ -835,7 +838,7 @@ def _steel(metrics: dict, plans: list | None, rec: dict, body: MassingIn) -> Non
     try:
         for side in (0.35, 0.4, 0.45, 0.5, 0.55, 0.6):
             frame = frame_layout.plan_frame(fw, fd, plans, bay=body.bay_m, side=side)
-            steel = steel_frame.design(frame, blocks, plate=(fw, fd), floors=metrics["floors"], f2f=f2f)
+            steel = steel_frame.design(frame, blocks, plate=(fw, fd), floors=metrics["floors"], f2f=f2f, ground_extra=ground_layout.taller(plans, f2f))
             if steel["column_m"] + steel_frame.FINISH <= side + 1e-9:
                 break
     except ValueError as e:

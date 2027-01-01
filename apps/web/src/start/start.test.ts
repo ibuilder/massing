@@ -68,7 +68,7 @@ describe("start page", () => {
     api.startBrief.mockResolvedValue({ ...brief, ground_use: "cafe", heard: ["30 apartments", "a cafe at street level"] });
     fill(); send();
     await vi.waitFor(() => expect(api.startOptions).toHaveBeenCalled());
-    expect(api.startOptions.mock.lastCall![0]).toMatchObject({ ground_use: "cafe" });
+    expect(api.startOptions.mock.lastCall![0]).toMatchObject({ ground_use: "cafe", rent_psf_year: 38 });
   });
 
   it("asks for no ground use when the sentence named none", async () => {
@@ -87,11 +87,22 @@ describe("start page", () => {
     await vi.waitFor(() => expect(root.textContent).toContain("Yield on cost"));
     const said = root.textContent!;
     expect(said).toContain("Shop at street level");
-    expect(said).toContain("3,278 sq ft, floor 4.3 m high");
+    expect(said).toContain("3,278 sq ft, floor 14.1 ft high");
     expect(said).toContain("Rent a year from the shop");
     // the apartment rent keeps its own row and its own number: the shop is not folded into it
     expect(said).toContain("Rent a year from the apartments");
     expect(said).not.toContain("Rent a year from the shop$880,000");
+    expect(said).toContain("building cost, rent, street-level rent and cap rate");
+  });
+
+  it("sends the street-level rent that was typed, and stops doubting it", async () => {
+    const { root, api, send, fill, type } = mount();
+    api.startBrief.mockResolvedValue({ ...brief, ground_use: "retail" });
+    api.startOptions.mockResolvedValue({ options: [option({ ground_use: "retail", commercial_sf: 3278 })], reason: null });
+    fill(); type("shop", "62.50"); send();
+    await vi.waitFor(() => expect(root.textContent).toContain("Yield on cost"));
+    expect(api.startOptions.mock.lastCall![0]).toMatchObject({ rent_psf_year: 62.5 });
+    expect(root.textContent).toContain("Not your numbers yet: land price, building cost, rent and cap rate.");
   });
 
   it("says nothing about a shop on a building that has none", async () => {
@@ -339,6 +350,12 @@ describe("start page", () => {
     const bare = { ...floor(0), units: [{ ...floor(0).units[0]!, rooms: [], partitions: [], fixtures: [] }] };
     expect(drawFloor(option({ layouts: [bare] }))!.textContent).toContain("Not laid out");
     expect(drawFloor(option({ layouts: [] }))).toBeNull();
+    // a street level with a cafe has rooms with names and no apartments
+    const street = drawFloor(option({ layouts: [{ ...bare, units: [], rooms: [
+      { name: "Cafe", rect: [-9, -9, 14, 0], area_m2: 200 }, { name: "Residential lobby", rect: [-14, -9, -9, 0], area_m2: 20 }], storefront: [[-9, -8.9], [14, -8.9]] }] }))!;
+    expect([...street.querySelectorAll("text")].map((t) => t.textContent)).toEqual(["Cafe", "2,153 sq ft", "Lobby"]);
+    expect(street.getAttribute("aria-label")).toContain("cafe, residential lobby");
+    expect(street.outerHTML).not.toMatch(/Infinity|NaN/);
     // a walk-up: no elevator cross, a way in at the ground floor, and a label clear of the stair
     const flat = floor(2), tall = { walkup: true, layouts: [{ ...flat, lift: null, stairs: [[-14, 1, -11, 5]], entry: [-14, -9, -12, 1],
       units: [{ ...flat.units[0]!, poly: [[-4, 1], [-4, 10], [-14, 10], [-14, 5], [-11, 5], [-11, 1]] as [number, number][] }] }] }, svg = drawFloor(option(tall as never))!;

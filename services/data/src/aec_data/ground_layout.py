@@ -24,7 +24,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from .floor_layout import EXT_WALL, PARTITION, STAIR_W, core_plan
+from .floor_layout import EXT_WALL, PARTITION, STAIR_W, core_outline, core_plan, wall_lines
 
 #: Floor-to-floor of a ground floor that holds a shop. A retail tenant wants a 3 m ceiling and the
 #: duct, sprinkler and light layer above it takes most of a metre; at a residential 3.2 m the clear
@@ -118,13 +118,23 @@ def plan_ground(fw: float, fd: float, *, use: str = "retail", lat_core: dict | N
             "commercial_m2": round(shop["area_m2"] + (boh["area_m2"] if boh else 0.0), 1)}
 
 
+def taller(plans: list | None, f2f: float) -> float:
+    """How much higher the ground storey is than the ones above, in metres: 0 without a use at street level. Everything
+    over the ground floor sits this much higher than a whole number of `f2f`, and every layout that has heights adds it."""
+    return plans[0]["f2f"] - f2f if plans and plans[0] and plans[0].get("ground_use") else 0.0
+
+
 def outline(fw: float, fd: float, plan: dict[str, Any]) -> dict[str, Any]:
-    """The ground floor for a drawing: the rooms, the walls and the shopfront, in plan coordinates."""
-    rooms = [{"name": plan["use_name"], "rect": plan["shop"], "area_m2": plan["shop"]["area_m2"]},
-             {"name": "Residential lobby", "rect": plan["lobby"], "area_m2": plan["lobby"]["net_m2"]}]
+    """The ground floor in the same shape as `floor_layout.outline` gives the floors above, which every drawing reads:
+    the lobby takes the corridor's place, and `rooms` and `storefront` (the glass, as a line) are its own."""
+    def rect(r: dict) -> list[float]:
+        return [round(v, 3) for v in (r["cx"] - r["w"] / 2, r["cy"] - r["d"] / 2, r["cx"] + r["w"] / 2, r["cy"] + r["d"] / 2)]
+    rooms = [{"name": plan["use_name"], "rect": rect(plan["shop"]), "area_m2": plan["shop"]["area_m2"]},
+             {"name": "Residential lobby", "rect": rect(plan["lobby"]), "area_m2": plan["lobby"]["net_m2"]}]
     if plan["boh"]:
-        rooms.append({"name": "Stockroom", "rect": plan["boh"], "area_m2": plan["boh"]["area_m2"]})
-    return {"units": [], "rooms": rooms, "walls": [list(w) for w in plan["walls"]],
-            "core": plan["core"], "stair2": plan["stair2"],
-            "storefront": [-(fd / 2 - EXT_WALL / 2), plan["shop"]["cx"] - plan["shop"]["w"] / 2,
-                           plan["shop"]["cx"] + plan["shop"]["w"] / 2]}
+        rooms.append({"name": "Stockroom", "rect": rect(plan["boh"]), "area_m2": plan["boh"]["area_m2"]})
+    core, parts, walls = core_outline(plan["core"])
+    front, shop = round(-(fd / 2 - EXT_WALL / 2), 3), rooms[0]["rect"]
+    return {"units": [], "rooms": rooms, "entry": None, "service": None, "corridor": rooms[1]["rect"],
+            "core": core, "lift": rect(parts["lift"]), "stairs": [rect(parts["stair1"]), rect(plan["stair2"])],
+            "walls": [*wall_lines(plan), *walls], "storefront": [[shop[0], front], [shop[2], front]]}

@@ -134,7 +134,7 @@ def plan(frame: dict[str, Any], *, crane: dict[str, Any], lot: list[float], bldg
                 day += 1 / LIFTS_A_DAY
             day += bundles / LIFTS_A_DAY
             ready[z] = day + BOLT_DAYS + share * (high - low) / DECK_M2_A_DAY
-            top = max(max(q["a"][2], q["b"][2]) for q in made) if made else high * frame["f2f"]
+            top = max(max(q["a"][2], q["b"][2]) for q in made) if made else high * frame["f2f"] + frame.get("ground_extra", 0.0)
             near = max(1.0, bldg[1] - spot[1]) if street else radius
             need = boom(radius, top, near, bldg[3] - spot[1])
             steps.append({"n": len(steps) + 1, "tier": t + 1, "levels": [low + 1, high], "zone": k + 1, "x": [round(v, 2) for v in cut[z]], "spot": spot, "pieces": len(made), "bundles": bundles,

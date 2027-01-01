@@ -58,13 +58,15 @@ def boom(radius: float, top: float, near: float, far: float) -> dict[str, float]
 
 
 def plan(*, fw: float, fd: float, floors: int, f2f: float, slab_m: float, room: dict[str, float], wall: float = 0.2,
-         framed: bool = False, steel: bool = False, top_m: float | None = None, mat_m3: float = 0.0, nyc: bool = False) -> dict[str, Any]:
+         framed: bool = False, steel: bool = False, top_m: float | None = None, mat_m3: float = 0.0, nyc: bool = False,
+         ground_extra: float = 0.0) -> dict[str, Any]:
     """The site plan. `room` is the open ground from the plate's edge to the lot line at the "side", "front" and "rear".
-    `top_m` is the highest thing on the roof, and `mat_m3` the largest foundation pour."""
+    `top_m` is the highest thing on the roof, `mat_m3` the largest foundation pour and `ground_extra` how much
+    taller the ground storey is than the others."""
     lot: Rect = (-fw / 2 - room["side"], -fd / 2 - room["front"], fw / 2 + room["side"], fd / 2 + room["rear"])
     out = wall / 2
     bldg: Rect = (-fw / 2 - out, -fd / 2 - out, fw / 2 + out, fd / 2 + out)
-    line, frontage, roof = lot[1], lot[2] - lot[0], floors * f2f
+    line, frontage, roof = lot[1], lot[2] - lot[0], floors * f2f + ground_extra
     top = max(top_m or 0.0, roof + 1.4)
     yard = max(0.0, bldg[1] - line)                        # open ground between the building and the sidewalk
     curb = line - SIDEWALK
@@ -114,7 +116,7 @@ def plan(*, fw: float, fd: float, floors: int, f2f: float, slab_m: float, room: 
     reach = _far(turn, bldg)
     pump, served = None, 0
     for n in range(1, floors + 1):                         # the slab over each storey in turn; the last one is the roof
-        got = _pump(reach, n * f2f + slab_m)
+        got = _pump(reach, n * f2f + ground_extra + slab_m)
         if not got:
             break
         pump, served = got, n
@@ -126,7 +128,7 @@ def plan(*, fw: float, fd: float, floors: int, f2f: float, slab_m: float, room: 
     if pump:
         shapes.append({"kind": "pump_reach", "circle": [round(turn[0], 3), round(turn[1], 3), round(reach, 3)], "label": ""})
     deck = (bldg[2] - bldg[0]) * (bldg[3] - bldg[1]) * slab_m * (0.85 if steel else 1.35 if framed else 1.1)      # ribs of the deck, beams, or thickenings
-    walls = 0.0 if framed else 2 * fd * wall * (f2f - slab_m)
+    walls = 0.0 if framed else 2 * fd * wall * (f2f + max(0.0, ground_extra) - slab_m)
     pour = max(deck, walls)
     curb_m = pump_x[1] - mixer[0]
     street = (pump[3] if pump and pump[3] else 7.0) + 0.3

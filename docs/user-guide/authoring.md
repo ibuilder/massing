@@ -20,6 +20,7 @@ Viewer IDs are transient and are never used to identify anything durable.
 ## Starting a model
 
 **New model** creates a blank IFC with levels and a grid datum — a real project, not an empty scene.
+The flat ground plane you see is only a reference. It is not counted in takeoffs, handover data or energy results.
 You can also start from a template, or from a generated massing (see [Generating a building](#generating-a-building-from-a-zoning-envelope)).
 
 Manage levels as you go; the level a thing belongs to is part of its IFC identity, not a display filter.
@@ -109,6 +110,12 @@ also get an elevator building with its stairs in the middle. The building depart
 are laid out with bedrooms, a living room, kitchen, baths and storage, and the bedroom mix counts what was drawn. Under
 **Rent by bedrooms**, enter a monthly rent for each size you know. A blank one uses the rent per square foot. Read the
 list under **Check before relying on this** first: it names every limit and price that is still a starting value.
+
+Say "over a shop", "over a cafe" or "over offices" to put one at street level, such as "30 apartments over a shop". It
+gets a taller ground floor (14.1 ft), a street door and its own rent, next to the apartments' lobby. The rent starts at $38 a
+square foot a year. Change it under **Shop, cafe or office rent**. A building gets one street-level use, so if you ask for
+two the page says which one it left out. Narrow lots do not get one, and parking is not drawn. The shop has no pipes, ducts
+or power of its own yet: its tenant's design adds those.
 
 Say "in steel" in the sentence, or choose **Steel** under **The frame**, for a steel frame. Narrow lots do not get one: those
 buildings stand on their side walls. The tabs above the drawing show one building in different ways:
