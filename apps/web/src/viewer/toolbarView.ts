@@ -64,7 +64,7 @@ export function installToolbarView(host: HTMLElement): ToolbarView {
   };
   moreBtn.onclick = (e) => {
     e.stopPropagation();
-    const opening = menu.hidden;
+    const opening = Boolean(menu.hidden);
     // Opening dismisses every other popup first. Without this the More menu stacked on top of an
     // open Open/Save panel, two dropdowns over the model with neither yielding.
     if (opening) closeMenus(menu);
