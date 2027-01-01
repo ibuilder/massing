@@ -113,8 +113,12 @@ describe("start page", () => {
     await vi.waitFor(() => expect(root.textContent).toContain("Yield on cost"));
     expect(api.startOptions.mock.lastCall![0]).not.toHaveProperty("rent_psf_year");
     expect(root.textContent).toContain("street-level rent");
-    type("shop", "50"); send(); type("shop", "");
+    send(); type("shop", "50");                       // typed too late: this run used the starting rate, and says so
     await vi.waitFor(() => expect(api.startOptions).toHaveBeenCalledTimes(2));
+    await vi.waitFor(() => expect(root.textContent).toContain("You changed something"));
+    expect(root.textContent).toContain("street-level rent");
+    send(); type("shop", "");
+    await vi.waitFor(() => expect(api.startOptions).toHaveBeenCalledTimes(3));
     expect(api.startOptions.mock.lastCall![0]).toMatchObject({ rent_psf_year: 50 });
   });
 

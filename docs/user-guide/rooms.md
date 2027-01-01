@@ -73,7 +73,7 @@ Time, and the field that consumes it. CPM schedule, resource loading, equipment,
 turnover. If you are asking *when*, you are in Schedule.
 
 **Photo timeline** lists places that were photographed on two or more dates, with the earliest and latest photo records,
-the days between them and the number of shots. It shows the eight places with the most photos, and lists the records, not
+the days between them and the number of shots. It shows the eight places with the most photo records, and lists the records, not
 the pictures. It reads up to 10,000 Photo Library records, so in a bigger library the earliest or latest photo can be missed.
 
 ### Cost

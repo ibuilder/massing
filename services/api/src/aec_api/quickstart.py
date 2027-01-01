@@ -390,7 +390,9 @@ def options(base: dict, want: dict, rent_psf: float, rent_by_beds: dict[str, flo
             same["title"] += f", and the {title[0].lower()}{title[1:]}"
         else:
             out.append({"id": key, "title": title, "_c": c})
-    if len(out) < 3 and (rest := [c for c in pool if all(o["_c"] is not c for o in out)]):
+    # a third building is there to compare, so it still has to be near the number of homes asked for
+    enough = out[0]["_c"]["metrics"]["units"] / 2 if want.get("units") else 0
+    if len(out) < 3 and (rest := [c for c in pool if c["metrics"]["units"] >= enough and all(o["_c"] is not c for o in out)]):
         roomy = max(rest, key=lambda c: c["unit_sf"])
         small = min(rest, key=lambda c: c["metrics"]["buildable_gfa_m2"])
         if roomy["unit_sf"] > 1.05 * max(o["_c"]["unit_sf"] for o in out):

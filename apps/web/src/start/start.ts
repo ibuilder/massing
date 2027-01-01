@@ -367,6 +367,7 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
         ...(same && nyc.area ? { lot_area: nyc.area } : {}), ...(nyc ? { jurisdiction: "nyc" as const } : {}), ...(inputs.height.value.trim() ? { height_limit: num("height") * FT } : {}),
       };
       const shopRent = inputs.shop.value.trim() ? { rent_psf_year: num("shop") } : {};      // blank: the server's starting value
+      const unsure = FIELDS.money.filter((f) => !touched.has(f.key) || !inputs[f.key].value.trim()).map((f) => f.money!);
       const picked = framePicked ? steelToo.checked : null;
       const brief = await api.startBrief(idea.value);
       const inSteel = picked ?? brief.steel === true;
@@ -395,7 +396,7 @@ export function mountStart(root: HTMLElement, api: Api, go: (url: string) => voi
       tell(say, heard);
       lotShown = askedLot;
       const loose = FIELDS.limits.filter((f) => !touched.has(f.key) && !settled.has(f.key)).map((f) => f.limit!);
-      guessed = FIELDS.money.filter((f) => !touched.has(f.key) || !inputs[f.key].value.trim()).map((f) => f.money!);
+      guessed = unsure;
       const want = brief.units, near = r.options[0]!;
       doubts = [
         ...(want && Math.abs(near.units - want) / want > 0.1 ? [`You asked for ${want} apartments. The closest that fits these limits is ${near.units}.`] : []),
