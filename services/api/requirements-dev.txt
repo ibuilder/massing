@@ -8,7 +8,7 @@ pytest>=9.2.0          # optional: collects the run_tests gate
 pypdf>=4.0           # NOT test-only: 7 shipped modules import it (doc_text, drawingset, pdfops,
                      # review, sheet_extract, sheet_recover, stamps). Production installs it from
                      # requirements.lock; this line only makes it available to the dev venv.
-ruff>=0.16.3         # static-analysis gate (config in ruff.toml): dead code + real defects
+ruff>=0.17.8         # static-analysis gate (config in ruff.toml): dead code + real defects
                      # Raised from >=0.6 at v0.3.1054. A linter floor is not a normal bump:
                      # a new major flags code that has been fine for a year, and this file
                      # is covered by NO lock, so nothing would have caught it. Validated by
