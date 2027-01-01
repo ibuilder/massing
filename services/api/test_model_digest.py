@@ -148,7 +148,15 @@ if changed:
     check("  with before and after values", changed[0]["before"]["origin"] != changed[0]["after"]["origin"])
 check("  nothing was added or removed",
       not dd["elements"]["added"] and not dd["elements"]["removed"])
-check("  the rest are reported unchanged", dd["elements"]["unchanged"] == len(guids) - 1 + 1)  # +1 ground slab
+# GROUND-DATUM. This read `len(guids) - 1 + 1` with the comment "+1 ground slab", so the
+# assertion encoded the defect and said so: the blank model's "Ground reference" datum was being
+# counted as one of the building's elements, and somebody had noticed the extra row and accounted
+# for it rather than asked what it was. *A comment explaining a constant you had to add is the
+# defect describing itself.* The datum is now excluded at `physical_elements`, so the digest sees
+# only authored work and the `+ 1` is gone -- the count is the other authored element, the one that
+# did not move.
+check("  the rest are reported unchanged (and the datum is not among them)",
+      dd["elements"]["unchanged"] == len(guids) - 1, dd["elements"]["unchanged"])
 
 # --- 6. a property change is caught, with no geometric change at all ----------------------------
 tagged = os.path.join(TMP, "tagged.ifc")

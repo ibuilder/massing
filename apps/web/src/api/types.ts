@@ -750,6 +750,29 @@ export interface EnergyResult {
   annual_kwh: { heating: number; cooling: number; total: number };
   eui_kwh_m2_yr: number;
   element_counts: Record<string, number>;
+  /**
+   * GROUND-DATUM — what the figures above were measured over.
+   *
+   * `eui_kwh_m2_yr` is `annual total / conditioned floor area`, and the engine returns **0.0**
+   * when that denominator is zero. An EUI of zero reads as a perfect building, not as a sum
+   * nobody could do, so `eui_meaningful` is the field a screen must consult before printing the
+   * headline. The engine has reported all of this since GROUND-DATUM; this interface not carrying
+   * it is why no property access resolved and no type error could point at the omission.
+   */
+  basis?: {
+    /** False => no geometry was read at all; every area and load above is a zero standing in. */
+    geometry_read: boolean;
+    /** "footprint x storeys" | "ground-floor slab" | "nothing measurable" */
+    floor_area_from: string;
+    storeys: number;
+    /** Drawing datums left out on purpose — a datum plane is not a floor. */
+    datums_excluded: number;
+    has_walls: boolean;
+    has_windows: boolean;
+    /** Read this before rendering `eui_kwh_m2_yr` as a number anyone should act on. */
+    eui_meaningful: boolean;
+    note: string;
+  };
 }
 
 export interface Dashboard {

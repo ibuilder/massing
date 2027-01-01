@@ -17,7 +17,7 @@ import ifcopenshell.geom as geom
 import numpy as np
 
 from .geomconf import bounded_iterator
-from .ifc_loader import open_model
+from .ifc_loader import is_datum, open_model
 
 # default constructions (SI, W/m²K) + climate — all overridable
 DEFAULTS = {
@@ -40,6 +40,13 @@ class _Areas:
     floor: float = 0.0
     footprint: float = 0.0  # ground-floor footprint (largest horizontal slab)
     counts: dict = field(default_factory=dict)
+    # GROUND-DATUM. Whether any geometry was READ at all. `envelope_areas` returns an all-zero
+    # `_Areas()` when the iterator will not initialise, and an all-zero envelope is byte-identical
+    # to a building that genuinely has no walls -- so every number downstream, the EUI included,
+    # was computed from zeros with nothing saying the measurement never happened.
+    measured: bool = False
+    #: Drawing datums left out of the envelope (see `ifc_loader.is_datum`).
+    datums: int = 0
 
 
 def _bbox_dims(verts: np.ndarray) -> tuple[float, float, float]:
@@ -56,7 +63,10 @@ def envelope_areas(model: ifcopenshell.file) -> _Areas:
     settings = geom.settings()
     it = bounded_iterator(geom, settings, model)
     if not it.initialize():
+        # Still `measured = False`, which is the whole point: the caller can now tell this apart
+        # from a measured building whose envelope happens to be nothing.
         return a
+    a.measured = True
     while True:
         shape = it.get()
         el = model.by_guid(shape.guid)
@@ -65,6 +75,22 @@ def envelope_areas(model: ifcopenshell.file) -> _Areas:
         # below the ground or above the roof: none of these encloses a heated room
         outside = el is not None and (getattr(el, "ObjectType", None) in ("FOUNDATIONWALL", "MAT", "ROOFDECK", "BULKHEAD")
                                       or getattr(el, "PredefinedType", None) == "PARAPET")
+        # GROUND-DATUM: a drawing datum is not "outside the heated envelope", it is not part of the
+        # building at all, so it is counted separately rather than folded into `outside`. On a blank
+        # project the 30x30 m datum was the only geometry present, and the arithmetic below charged
+        # the SAME plane as both roof and ground floor: `roof = max(roof - footprint, footprint)` is
+        # 900 when there is one slab, so a 10x8 m building on two storeys reported 1,800 m2
+        # conditioned instead of 160 -- and the same building with and without its walls differed by
+        # 2.4%, because the datum dwarfed the envelope either way.
+        #
+        # `physical_elements` already excludes datums, and that is not enough here: this function
+        # walks the GEOMETRY ITERATOR, not that list. *Two readers of the same model reach it by
+        # different doors, and a filter on one door is not a filter on the other.*
+        if is_datum(el):
+            a.datums += 1
+            if not it.next():
+                break
+            continue
         if verts.size and not outside:
             dx, dy, dz = _bbox_dims(verts)
             dims = sorted([dx, dy, dz], reverse=True)
@@ -88,6 +114,29 @@ def envelope_areas(model: ifcopenshell.file) -> _Areas:
         a.floor = a.footprint
         a.roof = max(a.roof - a.footprint, a.footprint)  # remaining horizontal ≈ roof
     return a
+
+
+def _basis_note(a: _Areas, cond_floor_area: float) -> str:
+    """Why the figures can or cannot be read, in the order a reader needs it."""
+    if not a.measured:
+        return ("No geometry could be read from this model, so every area and load above is a zero "
+                "standing in for a measurement that did not happen -- not a building with no envelope.")
+    if cond_floor_area <= 0:
+        bits = ["No floor or roof was found, so there is no conditioned floor area and the EUI "
+                "cannot be computed. The figure shown is zero because the arithmetic has no "
+                "denominator, NOT because the building performs well."]
+        if a.wall > 0:
+            bits.append(f"There are walls ({a.wall:,.0f} m2 gross) but nothing horizontal to enclose "
+                        "-- draw the floor slab or the roof.")
+        if a.datums:
+            bits.append(f"{a.datums} drawing datum(s) were left out on purpose; a datum is not a floor.")
+        return " ".join(bits)
+    note = [f"Conditioned floor area is the {a.footprint:,.0f} m2 footprint, carried across every storey."]
+    if a.datums:
+        note.append(f"{a.datums} drawing datum(s) excluded.")
+    if a.wall <= 0:
+        note.append("No walls were found, so the fabric heat loss is windows, roof and floor only.")
+    return " ".join(note)
 
 
 def analyze(model: ifcopenshell.file, params: dict | None = None) -> dict[str, Any]:
@@ -130,6 +179,34 @@ def analyze(model: ifcopenshell.file, params: dict | None = None) -> dict[str, A
         "annual_kwh": {"heating": annual_heat, "cooling": annual_cool, "total": total_annual},
         "eui_kwh_m2_yr": eui,
         "element_counts": a.counts,
+        # GROUND-DATUM. Everything above is arithmetic over whatever geometry was found, and until
+        # this block nothing said what that was. Three ways the numbers can be unreadable and all
+        # three printed as confident figures:
+        #
+        #   * the geometry iterator would not initialise  -> every area 0, `eui` 0.0
+        #   * no floor or roof was found                  -> `conditioned_floor_area` 0, `eui` 0.0
+        #   * the only horizontal plane was a DRAWING DATUM -> the 30x30 m plane counted as BOTH
+        #     roof and ground floor, so a 10x8 m building on two storeys reported 1,800 m2
+        #     conditioned instead of 160
+        #
+        # The third was the loud one and the first two are the ones that survive fixing it: an
+        # `eui` of **0.0 reads as a perfect building**, not as "not computed". The datum was
+        # MASKING the second -- a model with walls and no slab used to borrow the datum's footprint
+        # and look plausible. *Removing a wrong input does not give you a right answer, it gives
+        # you an honest absence, and the absence needs saying out loud.*
+        "basis": {
+            # False => no geometry was read AT ALL; every figure above is zeros.
+            "geometry_read": a.measured,
+            # How `conditioned_floor_area` was arrived at.
+            "floor_area_from": ("footprint x storeys" if a.footprint else
+                                "ground-floor slab" if a.floor else "nothing measurable"),
+            "storeys": storeys,
+            "datums_excluded": a.datums,
+            "has_walls": a.wall > 0, "has_windows": a.window > 0,
+            # The one a screen must consult before printing the headline number.
+            "eui_meaningful": bool(a.measured and cond_floor_area > 0),
+            "note": _basis_note(a, cond_floor_area),
+        },
     }
 
 

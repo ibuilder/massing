@@ -246,11 +246,52 @@ def seed_model_cache(path: str, model: ifcopenshell.file) -> bool:
     return _open_cached.seed(path, model)
 
 
+#: `ObjectType` value marking an element as a drawing datum rather than built work.
+DATUM_OBJECT_TYPE = "DATUM"
+#: The datum `generate_blank_ifc` authored BEFORE the marker existed. All three must match.
+_LEGACY_DATUM = ("IfcSlab", "Ground reference", "BASESLAB")
+
+
+def is_datum(el) -> bool:
+    """Is this element a drawing aid rather than built work?
+
+    `generate_blank_ifc` authors a 30x30 m, 50 mm slab named "Ground reference" at z = -0.05 so
+    there is a visible plane to draw on. It is a datum, not a floor -- nobody pours it, nobody
+    maintains it, and no room sits on top of it -- and nothing said so, which is GROUND-DATUM.
+
+    Two ways in, deliberately. The MARKER (`ObjectType`) is the one that scales: it is what
+    `generate_blank_ifc` now sets, and it says what the element is FOR. The LEGACY SIGNATURE covers
+    every model already authored from a blank project, where the marker cannot appear -- those files
+    are on disk and re-saving them is not something this repository can make happen.
+
+    The legacy arm requires ALL THREE of class, name and predefined type, and that is the whole
+    care in it: a firm that draws a real slab-on-grade and happens to name it "Ground reference"
+    keeps it, because it will not also be BASESLAB *and* match the class -- and if it does match all
+    three it is indistinguishable from the datum by any means this function has. `PredefinedType`
+    alone was the tempting rule and it is wrong: BASESLAB is correct for real slab-on-grade, so
+    keying on it would delete real ground floors from every takeoff in the tree.
+    """
+    if el is None:
+        return False
+    if (getattr(el, "ObjectType", None) or "").strip().upper() == DATUM_OBJECT_TYPE:
+        return True
+    cls, name, pre = _LEGACY_DATUM
+    return (el.is_a(cls)
+            and (getattr(el, "Name", None) or "") == name
+            and getattr(el, "PredefinedType", None) == pre)
+
+
 def physical_elements(model: ifcopenshell.file) -> Iterable:
     """All physical building elements (walls, slabs, members, doors, equipment...).
 
     IfcBuildingElement covers IFC4; IfcElement is the broader supertype used as a
     fallback for distribution/MEP elements not under IfcBuildingElement.
+
+    GROUND-DATUM: drawing datums are excluded HERE rather than in each consumer. Seven modules read
+    this function -- qto, cobie, lod, schedule, properties_index, model_digest and the classify
+    route -- and every one of them was counting the blank-project datum as built work. *Filtering at
+    the one place they all come through fixes seven screens in one line and leaves no consumer that
+    can forget*, which an eighth consumer written next month would otherwise do.
     """
     seen = set()
     for cls in ("IfcBuildingElement", "IfcElement"):
@@ -258,6 +299,8 @@ def physical_elements(model: ifcopenshell.file) -> Iterable:
             for el in model.by_type(cls):
                 if el.id() not in seen:
                     seen.add(el.id())
+                    if is_datum(el):
+                        continue
                     yield el
         except RuntimeError:
             # class not in this schema

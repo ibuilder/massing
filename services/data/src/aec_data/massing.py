@@ -1017,6 +1017,8 @@ def generate_blank_ifc(out_path: str, name: str = "New Model", storeys: int = 3,
     import ifcopenshell.api
     import numpy as np
 
+    from . import ifc_loader
+
     storeys = max(1, int(storeys))
     storey_height = max(2.0, float(storey_height))
 
@@ -1033,6 +1035,19 @@ def generate_blank_ifc(out_path: str, name: str = "New Model", storeys: int = 3,
     # a thin ground-reference slab at level 0 — a visible datum/ground plane to draw on (deletable)
     slab = ifcopenshell.api.run("root.create_entity", model, ifc_class="IfcSlab",
                                 name="Ground reference", predefined_type="BASESLAB")
+    # GROUND-DATUM. Declare it non-physical AT CREATION. Until this line the datum was an ordinary
+    # IfcSlab to every reader, and `ifc_loader.physical_elements` yielded it as the building's only
+    # element on a blank project: `energy.envelope_areas` counted the same 30x30 m plane as BOTH the
+    # roof and the ground floor (900 m2 each), `qto.measure` reported 45 m3 of concrete and 900 m2
+    # of slab before anybody drew anything, and COBie handed the owner a Component row for "Ground
+    # reference" awaiting a serial number and a warranty date.
+    #
+    # `PredefinedType` CANNOT carry this. BASESLAB is also the right type for a real slab-on-grade,
+    # so a rule keyed on it would exclude real ground floors -- *the marker has to say what the thing
+    # IS FOR, and no existing field says that.* `ObjectType` is free text in IFC4 and is already
+    # used that way two files over, where `energy.envelope_areas` reads FOUNDATIONWALL and ROOFDECK
+    # off it to decide what encloses a heated room.
+    slab.ObjectType = ifc_loader.DATUM_OBJECT_TYPE
     m = np.eye(4); m[2, 3] = -0.05
     ifcopenshell.api.run("geometry.edit_object_placement", model, product=slab, matrix=m)
     rep = ifcopenshell.api.run("geometry.add_profile_representation", model, context=body,
