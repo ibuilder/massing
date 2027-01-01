@@ -113,6 +113,14 @@ class Waterfall(_StrictModel):
     # is money — over three unpaid periods at 10% it is ~10% more owed to the LP — so it is stated
     # rather than assumed. Defaults to the behaviour the waterfall has always documented.
     pref_accrual: Literal["compounding", "simple"] = "compounding"
+    # WF-SPLIT's whole point is that the split basis is a PROJECT term, and this model is
+    # `extra=forbid`, so without this field `Waterfall(..., split_basis="contributed")` raised
+    # "Extra inputs are not permitted" and the setting could not be saved at all. Only the
+    # per-request override worked — and the card told the reader "this project sets it with
+    # waterfall.split_basis", which the API refused. *A setting the UI names and the schema forbids
+    # is worse than an absent one: the reader believes it took.* The tests covered the override and
+    # so never attempted a save, which is why nothing went red.
+    split_basis: Literal["commitment", "contributed"] = "commitment"
     tiers: list[Tier]
 
 

@@ -6,6 +6,7 @@ import { LayerManager } from "../../tools/layers";
 import { LogisticsOverlay } from "../draft/logisticsOverlay";
 import { kvTable, resultNote, showResult } from "../../ui/result";
 import { citedAnswerButton } from "./citedAnswer";
+import { remotenessReading, sprinklerCell } from "./codeAnalysisRead";
 import {
   sequenceCoverage, sequenceHeadline, sequenceTone, supportCoverageNote,
   unscheduledGuids, unscheduledPageNote, unscheduledRows,
@@ -281,7 +282,11 @@ export function buildAnalyseSection(d: AnalyseDeps): void {
               { k: "Occupancy group", v: `${r!.occupancy.group}${r!.occupancy.primary && r!.occupancy.primary !== "—" ? ` — ${r!.occupancy.primary}` : ""}` },
               { k: "Occupancy mix", v: r!.occupancy.mix.length ? r!.occupancy.mix.join(", ") : "—" },
               { k: "Construction type", v: r!.construction_type },
-              { k: "Sprinklered (NFPA-13)", v: r!.sprinklered ? "yes" : "no" },
+              // SPRINKLER-UNASKED: this read `r.sprinklered ? "yes" : "no"` over a value this panel
+              // has never sent and the route defaulted to `false` — so every model ever analysed here
+              // printed "no", and the §506/§504 increase read "not applied" on every project. The
+              // three-state reading lives in `codeAnalysisRead.ts` so something can assert it.
+              { k: "Sprinklered (NFPA-13)", v: sprinklerCell(r!).text },
               { k: "Stories", v: String(r!.building.stories) },
               { k: "Gross area", v: `${r!.building.gross_area_ft2.toLocaleString()} ft²` },
               { k: "Computed occupant load", v: `${r!.building.occupant_load} occ` },
@@ -291,6 +296,14 @@ export function buildAnalyseSection(d: AnalyseDeps): void {
               + `Doors checked ${r!.doors.checked}${r!.doors.below_min_32in ? ` · ${r!.doors.below_min_32in} below 32 in` : ""}.`,
               r!.egress.adequate === false || r!.doors.below_min_32in ? "bad" : "ok"));
             if (r!.occupant_load_by_occupancy.length) body.appendChild(kvTable(r!.occupant_load_by_occupancy.map((o) => ({ k: o.occupancy, v: `${o.load} occ · ${o.area_ft2.toLocaleString()} ft²` }))));
+            // EXIT-REMOTE: remoteness of the exits, measured from the model's own stairs. Rendered
+            // ABOVE allowable area because it is the only life-safety verdict on this panel, and the
+            // withheld verdict is shown as the open question it is rather than folded into a pass.
+            // `storey` names and the engine's note are file-derived free text reaching an innerHTML
+            // sink, so the whole headline is escaped.
+            const xr = remotenessReading(r!.exit_separation);
+            body.appendChild(resultNote(escapeHtml(xr.headline), xr.tone));
+            body.appendChild(resultNote(escapeHtml(`Coverage: ${xr.coverage}.`), ""));
             body.appendChild(resultNote(`<b>Allowable area & height</b> — ${r!.allowable.note} Sprinkler increase: <b>${r!.allowable.sprinkler_increase}</b>. `
               + `Governing sections: ${r!.allowable.sections.join("; ")}.`, ""));
             // CODE-1/3: set the jurisdiction → re-run the analysis edition-aware (cites the adopted IBC).

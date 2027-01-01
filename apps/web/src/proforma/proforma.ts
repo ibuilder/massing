@@ -1009,6 +1009,25 @@ export class ProformaUI {
     const ctl = document.createElement("div"); ctl.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-top:8px";
     const amt = document.createElement("input"); amt.type = "number"; amt.placeholder = "Exit / distribution $"; amt.setAttribute("aria-label", "Exit or distribution amount"); amt.style.cssText = "width:160px;padding:4px";
     const yrs = document.createElement("input"); yrs.type = "number"; yrs.value = "5"; yrs.title = "Years held (contribution → exit)"; yrs.setAttribute("aria-label", "Years held"); yrs.style.cssText = "width:70px;padding:4px";
+    // WF-SPLIT. Which share a distribution follows is an operating-agreement TERM, and the engine
+    // now reads it (`assumptions.waterfall.split_basis`) instead of hardcoding commitments. A term
+    // only the engine can read is a term nobody can set, which is the dark-capability pattern this
+    // repository keeps closing — so the screen where the money is decided can state it per run.
+    //
+    // The first option sends NOTHING, so the default path is byte-identical to what shipped and the
+    // project's own stored term still governs. *A control that cannot be left alone is a change of
+    // default wearing a dropdown.* Persisting the choice belongs with the scenario assumptions,
+    // which is where `pref_rate` and `style` live; this is the compare-then-decide step before it.
+    const basisSel = document.createElement("select");
+    basisSel.setAttribute("aria-label", "Distribution split basis");
+    basisSel.title = "Which share each investor's distribution follows — an operating-agreement term";
+    basisSel.style.cssText = "padding:4px";
+    for (const [value, label] of [["", "Split: per this project's agreement"],
+                                  ["commitment", "Split: pro-rata to commitments"],
+                                  ["contributed", "Split: pro-rata to capital funded"]] as const) {
+      const o = document.createElement("option"); o.value = value; o.textContent = label;
+      basisSel.appendChild(o);
+    }
     const go = document.createElement("button"); go.className = "file-btn"; go.textContent = "Run waterfall";
     const out = document.createElement("div"); out.className = "meta"; out.style.marginTop = "6px";
     go.onclick = async () => {
@@ -1019,7 +1038,10 @@ export class ProformaUI {
       const exit = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-01`;
       go.disabled = true;
       try {
-        const w = await this.api.waterfallScenario(pid, { exit_amount: n, contribution_date: c0, exit_date: exit });
+        const w = await this.api.waterfallScenario(pid, {
+          exit_amount: n, contribution_date: c0, exit_date: exit,
+          ...(basisSel.value ? { split_basis: basisSel.value } : {}),
+        });
         if (w.note) { out.innerHTML = `<span class="meta">${escapeHtml(w.note)}</span>`; return; }
         // WF-BASIS. This printed the distributions, both IRRs, both multiples, the pref and the
         // style — and not the capital base all five rest on. The engine falls back from contributed
@@ -1041,7 +1063,7 @@ export class ProformaUI {
       } catch (e) { out.textContent = (e as Error).message; }
       finally { go.disabled = false; }
     };
-    ctl.append(amt, yrs, go); card.append(ctl, out); host.appendChild(card);
+    ctl.append(amt, yrs, basisSel, go); card.append(ctl, out); host.appendChild(card);
   }
 
   /** Deliverables tab: the investor outputs (investment memo + pitch deck PDFs). */

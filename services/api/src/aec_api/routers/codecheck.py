@@ -67,7 +67,7 @@ async def code_check(pid: str, description: str = Body("", embed=True),
 
 
 @router.get("/projects/{pid}/codecheck/egress")
-def codecheck_egress(pid: str, db: Session = Depends(get_db), _: str = Depends(require_role("viewer"))):
+def codecheck_egress(pid: str, sprinklered: bool | None = None, db: Session = Depends(get_db), _: str = Depends(require_role("viewer"))):
     """W9-2: COMPUTED occupancy load (IBC 1004) + egress capacity (IBC 1005) from the model's
     IfcSpaces/IfcDoors — the depth layer above the presence-only /elements/code-check. Reads spaces
     straight from the source IFC (they aren't in the physical-element index). CODE-3: the IBC
@@ -81,7 +81,8 @@ def codecheck_egress(pid: str, db: Session = Depends(get_db), _: str = Depends(r
     if not p.source_ifc:
         raise HTTPException(409, "no source IFC — occupancy/egress needs a model with IfcSpaces")
     edition = _project_ibc_edition(p)
-    out = codecheck.egress_from_model(open_model(p.source_ifc), edition=edition)
+    out = codecheck.egress_from_model(open_model(p.source_ifc), edition=edition,
+                                      sprinklered=sprinklered)
     out["jurisdiction"] = p.jurisdiction
     if edition:
         out["ibc_edition"] = edition
@@ -177,11 +178,17 @@ def put_code_amendments(pid: str, amendments: list[dict] = Body(...),
 
 @router.get("/projects/{pid}/codecheck/analysis")
 def code_analysis(pid: str, occupancy_group: str = "", construction_type: str = "",
-                  sprinklered: bool = False, jurisdiction: str = "", db: Session = Depends(get_db),
+                  sprinklered: bool | None = None, jurisdiction: str = "",
+                  db: Session = Depends(get_db),
                   _: str = Depends(require_role("viewer"))):
     """W11 D1: the IBC **code-analysis summary** for the G-series code sheet — occupancy classification,
     construction type, gross area + stories, computed occupant load + egress, and the governing sections
-    for allowable area/height and fire ratings. Pre-check assist; verify allowable area with the AHJ."""
+    for allowable area/height and fire ratings. Pre-check assist; verify allowable area with the AHJ.
+
+    `sprinklered` is **tri-state**: omit it and the model answers (any fire-suppression element →
+    sprinklered; none → `null`, meaning the IFC does not say — NOT "no"). That premise moves the
+    IBC 1007.1.1 exit-separation threshold by 50% and decides the §506/§504 area increase, so the
+    old silent `false` default was a wrong answer on every call rather than a missing one."""
     from aec_data.ifc_loader import open_model  # type: ignore
 
     p = db.get(Project, pid)
@@ -210,7 +217,7 @@ def approvability(pid: str, db: Session = Depends(get_db), _: str = Depends(requ
 
 @router.get("/projects/{pid}/permit/readiness")
 def permit_readiness(pid: str, occupancy_group: str = "", construction_type: str = "",
-                     sprinklered: bool = False, jurisdiction: str = "",
+                     sprinklered: bool | None = None, jurisdiction: str = "",
                      db: Session = Depends(get_db), _: str = Depends(require_role("viewer"))):
     """PERMIT-CHECK: permit-submission readiness — the intake report a permit tech would produce.
     Composes the computed egress check (rejection-grade), the approvability pre-flight, the code-analysis

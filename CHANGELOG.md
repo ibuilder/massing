@@ -4,7 +4,109 @@ All notable changes to Massing. Releases are signed, auto-updating desktop build
 (Windows / macOS / Linux); the updater always serves the latest. Format loosely follows
 [Keep a Changelog](https://keepachangelog.com/).
 
+
 ## Unreleased
+
+**EXIT-REVIEW — six review findings on the egress and waterfall work.**
+
+- **Sprinklers are read from `PredefinedType`, not the IFC class.** `IfcFireSuppressionTerminal`
+  also covers hydrants, hose reels and the fire-department connection, and this product's own MEP
+  tool authors all three with it — so a yard hydrant was reported as a sprinkler system and earned
+  the building the IBC 1007.1.1 one-third exit-separation exception. Heads typed on the type object
+  are counted too, and the note no longer claims a few heads substantiate NFPA-13 coverage.
+- **The blank project's "Ground reference" datum is no longer measured as a floor plate.** It
+  inflated a 16 × 12 m plate's diagonal from 20.00 m to 42.43 m and failed buildings that comply.
+- **A single exit is no longer a failure by itself.** IBC 1006.3.3 allows one exit from a small
+  Group R-2 storey — the shape this product's own walk-up generator draws. The row asks for that
+  allowance to be confirmed, and fails only where a one-stair storey also holds a space over 49
+  occupants. Each space now carries its containing storey, by GlobalId, so that question can be
+  asked at all.
+- **An exit-remoteness verdict no longer reads "compliant" over the storeys it could measure.** A
+  storey it refused to score now withholds the building verdict instead of being left out of it, and
+  the coverage is published beside the answer.
+- **A project can actually store its distribution split basis.** The stored waterfall rejected the
+  field the screen told users to set it with, so only the per-request override ever worked.
+- **Co-GP investors keep the split-basis warning.** The side is derived from the class once, on the
+  server, and published per row; both the server and the screen had dropped the third option.
+
+### EXIT-REMOTE / SPRINKLER-UNASKED — the exits are measured against IBC 1007.1.1, and the premise that decides it is asked
+
+The code-analysis route took `sprinklered: bool = False`, so "the caller said no" and "the caller
+said nothing" were the same value — and the one screen that renders it, the viewer's section/code
+panel, has never passed it. Every call this route has ever served reported **"Sprinklered
+(NFPA-13): no"** and an area increase of **"not applied"**, forgoing the §506/§504 increase on every
+project, while the model could have answered. It is tri-state now at both doors
+(`/codecheck/analysis`, `/permit/readiness`): omit it and the model answers, and `null` means the IFC
+does not say — which is not `false`.
+
+That premise decides a rule nothing was measuring. **IBC 1007.1.1** wants exits at least half the
+served area's diagonal apart, a third with an approved automatic sprinkler system. On the default
+5-storey residential model — 24 × 30 m plate, 38.42 m diagonal, 10 stairs, **no fire-suppression
+elements** — the stairs are **13.97 m** apart against **19.21 m** (½) and **12.81 m** (⅓): it clears
+the exception and misses the base rule, so the verdict *is* the sprinkler question. `exit_remoteness`
+returns per-storey separations, a worst storey, and `compliant: null` with
+`depends_on_sprinklers: true` when the two thresholds disagree. A storey it could not measure is
+`unevaluated` with a reason, never a pass.
+
+The test-fit egress screen was also over-stating the separation it checked: `plate_w * 0.8`, on the
+assumption that stairs sit at opposite corridor ends, which this product's own floor layout does not
+do. Across fourteen plates it over-states the built separation on **all fourteen** (1.01–6.06 m) and
+on two deep plates — 26 × 16 and 30 × 30 — reported the base rule met on a building the generator
+draws below it. It now derives the placement from the same layout function the IFC generator uses, so
+the screen and the model cannot disagree, and prints both sides to two decimals (at 19.20 vs 19.21 the
+old rounding read "≈ 19 m apart, below the 19 m rule").
+
+The old default had a test asserting it — `sprinklered is False` on a call that states nothing — so
+the suite was green because the question went unasked. That assertion is corrected rather than
+deleted, since it is the only record that the wrong answer was once the expected one.
+
+Also: the approvability pre-flight no longer claims "exit count isn't modeled" — it reports the stairs
+it found, and fails a storey that models only one. Gated by `services/api/test_exit_remote.py` and `apps/web/src/viewer/tools/codeAnalysisRead.test.ts`.
+
+### WF-SPLIT — the distribution split is an operating-agreement term, and a firm can now state it
+
+`distwaterfall.scenario` allocated every distribution pro-rata to COMMITMENTS while `run_waterfall`
+priced the pref and the return of capital on CONTRIBUTED capital — two readings of one cap table, so
+on a $20m exit over LP Big ($8m committed / $1m funded) and LP Small ($2m / $2m) the investor who
+funded twice as much took a quarter as much ($13,490,617 against $3,372,654). The roadmap filed it
+as **"NEEDS A DECISION, not a patch"** and named three options; this ships the third, a per-project
+term, because it is the only one that does not re-decide somebody's operating agreement.
+
+- `assumptions.waterfall.split_basis` (`commitment` | `contributed`), read by `_wf_params` with a
+  per-request override, **defaulted to `commitment` — what shipped — so no existing project's
+  figures move.** The same table under `contributed`: **$5,621,085 / $11,242,186**, total conserved
+  to the cent. The waterfall card carries a selector whose first option sends nothing.
+- **The warning's meaning changed, which is the load-bearing half.** `split_mismatch` (the shares
+  differ) is now a fact about the cap table; `basis_split` (the split basis vs. the basis the
+  waterfall ran on) is the verdict. They were one statement only while the split was always by
+  commitment; keeping the old trigger would have warned about exactly the deals somebody had just
+  configured properly.
+- `contributed` over a class that has called nothing has no denominator: the commitment share is
+  substituted and `split_basis_notes` says which class and why — named rather than silent, which is
+  the WF-BASIS `or` being avoided. `basis_split` is empty in that case, because a matching pair does
+  not imply the request was met.
+- `basis_split` is the conjunction of two facts, not the name comparison alone: on a fully funded
+  deal the split basis (`commitment`) and the waterfall basis (`contributed`) genuinely differ while
+  every share is 1.0 either way, so the dollars are identical under both — the first draft flagged
+  the commonest deal shape there is. A side is listed only when somebody on it holds differing
+  shares, so the disagreement can actually move money.
+- An empty investor class says nothing: an LP-only deal asking for `contributed` used to report
+  "GP: nothing has been called on this class" — a warning about a class the cap table does not
+  have. An absent class and an unfunded one share a zero denominator and are not the same fact.
+- An unrecognised basis is validated away on both the stored and the override path, so it reaches
+  neither `_slice` as a denominator selector nor the response as though honoured.
+- The selector is gated by something that clicks it: the neutral option must send no
+  `split_basis` at all, so the default path is byte-identical to what shipped. The engine gate and
+  the response-reading gate could neither of them see whether the control was wired.
+- Fixed in the same change: the first draft compared the two vocabularies (`committed` vs
+  `commitment`) on a 7-character prefix, and they share only six, so a correctly configured
+  committed deal reported a disagreement with itself; and it divided by the published 6-dp share
+  instead of the raw ratio, which moved $1.86 of a $1.86m LP pot — caught by this suite's existing
+  "Alpha == 2 x Beta" arm, not by any of the new ones.
+- The roadmap's WF-SPLIT cap table said $800k/$100k/$200k against dollars only the $8m table
+  produces; corrected, with the measurement recorded. A ratio is invariant to the scale error
+  underneath it, which is why the shares stayed right while the commitments drifted.
+
 
 ### Fixed
 - **OPTION-NEAR — asking for 60 apartments could offer a building of two.** The third option, "Larger apartments" or

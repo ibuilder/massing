@@ -83,17 +83,42 @@ export function uncalledNote(w: WaterfallScenario): string | null {
     + `one fully funded.`;
 }
 
-/** The split-basis disagreement, with the two shares for each investor it affects. */
+/**
+ * The split-basis disagreement, with the two shares for each investor it affects.
+ *
+ * WF-SPLIT, 2027-01-01. This used to fire on `split_mismatch` — investors whose two shares differ —
+ * and hardcode the sentence *"and the waterfall ran on contributed capital"*. Both were sound only
+ * while the split was ALWAYS by commitment: the allocation's footing was a constant, so a
+ * difference between the shares always meant the figure rested on the wrong one. The basis is now a
+ * per-project term, and those two statements have come apart. A deal whose operating agreement says
+ * contributed, on a funded cap table, has differing shares and a correct allocation — and keeping
+ * the old trigger would warn about exactly the deals somebody has just configured properly.
+ * *A warning that fires on the right answer is how a reader learns to dismiss it.*
+ *
+ * So the trigger is `basis_split`, the server's own comparison of the basis the money was SPLIT by
+ * against the basis the waterfall RAN on, and the hardcoded clause is replaced by what each side
+ * actually did. The shares are still named, because they are what a reader checks the figure with.
+ */
 export function splitNote(w: WaterfallScenario): string | null {
+  const disagree = w.basis_split ?? [];
+  const notes = w.split_basis_notes ?? [];
+  if (disagree.length === 0 && notes.length === 0) return null;
+  const parts: string[] = [];
+  for (const d of disagree) {
+    parts.push(`${d.side} distributions are split pro-rata to ${d.split_basis} while the waterfall `
+      + `priced that side on ${d.waterfall_basis} capital`);
+  }
+  // A class that could not honour the configured basis is a SEPARATE fact from a disagreement, and
+  // it is stated even when the two bases happen to agree afterwards: the reader asked for one thing
+  // and got another, which they cannot infer from a matching pair.
+  parts.push(...notes);
   const mm = w.split_mismatch ?? [];
-  if (mm.length === 0) return null;
-  const named = mm.map((m) =>
-    `${m.investor} (${pct(m.commitment_share)} of commitments vs `
-    + `${pct(m.contributed_share)} of capital in)`).join(" · ");
-  return `The per-investor split below is pro-rata to ${w.split_basis ?? "commitment"}, and the `
-    + `waterfall ran on contributed capital. ${mm.length} investor(s) differ: ${named}. Each `
-    + `figure below therefore rests on the share the waterfall did not use — confirm against the `
-    + `operating agreement before distributing.`;
+  const named = mm.length === 0 ? "" : ` ${mm.length} investor(s) hold different shares of the two: `
+    + mm.map((m) => `${m.investor} (${pct(m.commitment_share)} of commitments vs `
+      + `${pct(m.contributed_share)} of capital in)`).join(" · ") + ".";
+  return `${parts.join("; ")}.${named} Confirm the basis against the operating agreement before `
+    + `distributing — it is a term of the agreement, not a property of the model, and this project `
+    + `sets it with \`waterfall.split_basis\`.`;
 }
 
 /** One row per investor, with both shares so the figure can be checked against either. */
@@ -101,14 +126,33 @@ export function investorRows(w: WaterfallScenario): {
   investor: string; distribution: string; commitment: string; contributed: string;
   shares: string; tone: Tone;
 }[] {
+  // WF-SPLIT: toned off `basis_split`, not `split_mismatch`, for the same reason `splitNote` is —
+  // the shares differing is a fact about the cap table, and on a deal whose agreement says
+  // contributed it differs on every row of a CORRECT allocation. Ambering all of them is the
+  // warning-on-the-right-answer failure one function over.
+  //
+  // `basis_split` carries SIDES (`"LP"`/`"GP"`), which is what the server can soundly decide: a
+  // side's rows are on the wrong footing together or not at all. Falls back to the old per-investor
+  // set when `basis_split` is absent — a response from before this shipped, where the split was
+  // always by commitment and the old trigger was the correct one. *An absent field is not an
+  // answer; the rule that was right when it was written still is, for the data it was written for.*
+  const sides = w.basis_split ? new Set(w.basis_split.map((b) => b.side)) : null;
   const mismatched = new Set((w.split_mismatch ?? []).map((m) => m.investor));
   return w.per_investor.map((p) => ({
     investor: p.investor,
     distribution: usd(p.distribution),
     commitment: usd(p.commitment),
     contributed: usd(p.contributed),
-    shares: `${pct(p.commitment_share)} committed / ${pct(p.contributed_share)} funded`,
-    tone: mismatched.has(p.investor) ? "warn" : "",
+    // WF-SPLIT: the row names which of the two shares its OWN dollars came from. Both shares were
+    // already here and neither was marked, so a reader holding two percentages had no way to tell
+    // which one the money followed — the question the whole item is about, on the row where it is
+    // answerable. `·` and not a second sentence, because this sits inside a one-line row.
+    shares: `${pct(p.commitment_share)} committed / ${pct(p.contributed_share)} funded`
+      + (p.split_basis ? ` · split by ${p.split_basis === "contributed" ? "capital funded" : "commitments"}` : ""),
+    // `p.side`, the side the SERVER derived, not the raw class. `investor_class` is LP, GP or
+    // Co-GP, and `sides` holds only "LP"/"GP", so a Co-GP row silently lost its warning tone.
+    // Falls back to the class for a response published before the field existed.
+    tone: (sides ? sides.has(p.side ?? p.investor_class) : mismatched.has(p.investor)) ? "warn" : "",
   }));
 }
 
